@@ -36,7 +36,7 @@ import time
 import numpy as np
 from datetime import datetime, timedelta
 
-from .input_proxy import autoit
+import autoit
 from .base_support import PREP_MOUSE_EXTRA_DELAY
 
 try:
@@ -2365,6 +2365,10 @@ class MemoryMatchMixin:
             # have started between the enqueue and this turn. We run INSIDE
             # a scheduled action, so exclude our own scheduler bit.
             if self._macro_busy_reason(include_scheduler=False):
+                return
+            # The board is opened with clicks in the game world; on the menu
+            # or the loading screen that input goes nowhere.
+            if not self._game_ready_for_actions():
                 return
             res = self.play_memory_match()
             try:

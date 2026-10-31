@@ -4,60 +4,95 @@ class RemoteMixin:
     # Live state for the panel: True while the Discord gateway is connected.
     _remote_bot_running = False
 
-    # The features the remote bot can switch. The key is the config entry,
-    # the name is what the user types in Discord.
+    # name -> (config key, what it does), for the /toggle command
     REMOTE_TOGGLE_FEATURES = {
-        "fishing": "fishing_mode",
-        "dryrun": "dry_run",
-        "idle": "enable_idle_mode",
-        "potion": "enable_potion_crafting",
-        "reconnect": "auto_reconnect",
-        "aura": "enable_aura_detection",
-        "record": "enable_aura_record",
-        "obby": "enable_obby_path",
-        "snowman": "enable_snowman_path",
-        "autopop_glitched": "auto_pop_glitched",
-        "autopop_cyberspace": "auto_pop_cyberspace",
-        "autopop_dreamspace": "auto_pop_dreamspace",
-        "buff_glitched": "enable_buff_glitched",
-        "roll": "auto_roll_biome_enabled",
-        "failsafe": "enable_ocr_failsafe",
-        "glitchfx": "enable_glitch_effect",
+        "fishing": ("fishing_mode", "Fishing mode - the macro fishes instead of the normal features"),
+        "idle": ("enable_idle_mode", "Idle mode - stays in the background, only acts on rare biomes"),
+        "potion": ("enable_potion_crafting", "Potion crafting - crafts potions on a schedule"),
+        "reconnect": ("auto_reconnect", "Auto reconnect - rejoins the server after a disconnect"),
+        "aura": ("enable_aura_detection", "Aura detection - announces every rolled aura"),
+        "record": ("enable_aura_record", "Aura recording - saves rolled auras to a file"),
+        "obby": ("enable_obby_path", "Obby path - plays the obby route"),
+        "snowman": ("enable_snowman_path", "Snowman path - claims the snowman event"),
+        "autopop_glitched": ("auto_pop_glitched", "Auto-pop the buffs in Glitched"),
+        "autopop_cyberspace": ("auto_pop_cyberspace", "Auto-pop the buffs in Cyberspace"),
+        "autopop_dreamspace": ("auto_pop_dreamspace", "Auto-pop the buffs in Dreamspace"),
+        "buff_glitched": ("enable_buff_glitched", "Use the luck buffs in Glitched"),
+        "roll": ("auto_roll_biome_enabled", "Auto-roll - rolls on its own in the chosen biomes"),
+        "failsafe": ("enable_ocr_failsafe", "OCR failsafe - recovers when the game gets stuck"),
+        "idle_start": ("auto_start_on_idle", "Auto start - starts the macro after a long idle"),
+        "fishing_rejoin": ("fishing_failsafe_rejoin", "Fishing failsafe - rejoins the game after a fishing error"),
+        "nonvip": ("non_vip_movement_path", "Non-VIP walking speed - slows the recorded paths down"),
     }
 
-    def remote_set_feature(self, name, state):
-        """Switch a macro feature from the remote bot.
+    def remote_feature_list(self) -> list[tuple[str, str, bool]]:
+        """(name, description, current state) of every switchable feature."""
+        out = []
+        for name, (key, desc) in self.REMOTE_TOGGLE_FEATURES.items():
+            try:
+                state = bool(self.config.get(key, False))
+            except Exception:
+                state = False
+            out.append((name, desc, state))
+        return out
 
-        state=None flips the switch, True/False set it.
-        Returns (ok, message).
+    def remote_feature_help(self) -> str:
+        """A readable list of the switchable features for Discord."""
+        lines = []
+        for name, desc, state in self.remote_feature_list():
+            mark = "ON " if state else "off"
+            lines.append(f"{mark}  {name:<18} {desc}")
+        return "\n".join(lines) or "No switchable features."
+
+    def remote_feature_chunks(self, limit: int = 1000) -> list[str]:
+        """The feature list cut into embed-sized pieces.
+
+        Discord allows 1024 characters per embed field and the whole list is
+        longer than that, so it goes out in pieces.
         """
+        out: list[str] = []
+        cur = ""
+        for line in self.remote_feature_help().splitlines():
+            if cur and len(cur) + len(line) + 1 > limit:
+                out.append(cur)
+                cur = ""
+            cur += line + "\n"
+        if cur.strip():
+            out.append(cur.rstrip("\n"))
+        return out
+
+    def remote_set_feature(self, name, state):
+        """Switch a feature. state=None flips it, True/False set it."""
         wanted = str(name or "").strip().lower()
-        key = self.REMOTE_TOGGLE_FEATURES.get(wanted)
-        if not key:
+        entry = self.REMOTE_TOGGLE_FEATURES.get(wanted)
+        if not entry:
             known = ", ".join(sorted(self.REMOTE_TOGGLE_FEATURES))
-            return False, f"Unknown feature '{name}'. Known: {known}"
+            return False, f"Unknown feature '{name}'.\nKnown features: {known}"
+        key = entry[0]
         try:
             current = bool(self.config.get(key, False))
         except Exception:
             current = False
         new = (not current) if state is None else bool(state)
         self.config[key] = new
-        try:
-            from .config import save_config as core_save_config
-            core_save_config({key: new})
-        except Exception:
+        # Go through the panel's own save path: it applies the hot-swaps
+        # (starting/stopping the fishing worker, the potion thread, ...) that a
+        # plain config write would skip.
+        saved = False
+        hook = getattr(self, "on_remote_save_config", None)
+        if callable(hook):
             try:
-                self.save_config()
+                hook({key: new})
+                saved = True
+            except Exception:
+                saved = False
+        if not saved:
+            try:
+                from .config import save_config as core_save_config
+                core_save_config({key: new})
             except Exception:
                 pass
-        # The dry-run switch lives in the input layer, not in the config only.
-        if key == "dry_run":
-            try:
-                from .input_proxy import set_dry_run
-                set_dry_run(new)
-            except Exception:
-                pass
-        # Some features are read through a ConfigVar — keep it in step.
+        # Some features are read through a ConfigVar - keep it in step.
         var = getattr(self, f"{key}_var", None)
         if var is not None and hasattr(var, "set"):
             try:
@@ -178,7 +213,13 @@ class RemoteMixin:
                     import asyncio
                     bot_loop = getattr(self.remote_bot_obj, "loop", None)
                     if bot_loop and bot_loop.is_running():
-                        asyncio.run_coroutine_threadsafe(self.remote_bot_obj.close(), bot_loop)
+                        # wait for the close, otherwise the loop is torn down
+                        # with the task still pending ("Task was destroyed")
+                        fut = asyncio.run_coroutine_threadsafe(self.remote_bot_obj.close(), bot_loop)
+                        try:
+                            fut.result(timeout=15)
+                        except Exception:
+                            pass
                     else:
                         loop = asyncio.new_event_loop()
                         asyncio.set_event_loop(loop)
@@ -191,6 +232,11 @@ class RemoteMixin:
                 self.remote_status_label.config(text="Bot: stopped")
             except Exception:
                 pass
+            # wait for the bot thread to finish its shutdown, otherwise it is
+            # still alive while the panel already says "stopped"
+            thread = getattr(self, "remote_bot_thread", None)
+            if thread and thread.is_alive() and thread is not threading.current_thread():
+                thread.join(timeout=6)
         except Exception:
             pass
 
@@ -303,30 +349,36 @@ class RemoteMixin:
                     return False
                 return user_id == allowed_id_int
 
-            async def _safe_respond(ctx, content, ephemeral=False):
+            async def _safe_respond(ctx, content, ephemeral=False, embed=None):
                 try:
                     if ctx.response.is_done():
-                        await ctx.followup.send(content, ephemeral=ephemeral)
+                        await ctx.followup.send(content, embed=embed, ephemeral=ephemeral)
                     else:
-                        await ctx.response.send_message(content, ephemeral=ephemeral)
+                        await ctx.response.send_message(content, embed=embed, ephemeral=ephemeral)
                 except Exception:
                     try:
-                        await ctx.followup.send(content, ephemeral=ephemeral)
+                        await ctx.followup.send(content, embed=embed, ephemeral=ephemeral)
                     except Exception:
                         pass
+
+            async def _notice(ctx, title, text, color=0x5865F2, ephemeral=False):
+                """Everything the bot says goes out as an embed, plain text
+                looks broken next to the rest."""
+                embed = discord.Embed(title=title, description=str(text)[:4000], color=color)
+                await _safe_respond(ctx, None, embed=embed, ephemeral=ephemeral)
 
             @bot.tree.command(name="start", description="Start the macro (biome detection)")
             async def start_macro(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     if getattr(self, "on_remote_start", None):
                         self.on_remote_start()
                         embed = discord.Embed(title="Macro Started", description="Biome detection has been started.", color=0x00FF00)
                         await ctx.response.send_message(embed=embed)
                     else:
-                        await _safe_respond(ctx, "Start callback not configured.", ephemeral=True)
+                        await _notice(ctx, "Not ready", "The macro core is not running yet.", 0xFF0000, ephemeral=True)
                 except Exception:
                     pass
 
@@ -334,14 +386,14 @@ class RemoteMixin:
             async def stop_macro(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     if getattr(self, "on_remote_stop", None):
                         self.on_remote_stop()
                         embed = discord.Embed(title="Macro Stopped", description="Biome detection has been stopped.", color=0xFF0000)
                         await ctx.response.send_message(embed=embed)
                     else:
-                        await _safe_respond(ctx, "Stop callback not configured.", ephemeral=True)
+                        await _notice(ctx, "Not ready", "The macro core is not running yet.", 0xFF0000, ephemeral=True)
                 except Exception:
                     pass
 
@@ -349,7 +401,7 @@ class RemoteMixin:
             async def status_macro(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     
                     is_running = getattr(self, "detection_running", False)
@@ -403,20 +455,40 @@ class RemoteMixin:
                 except Exception:
                     pass
 
-            @bot.tree.command(name="toggle", description="Turn a macro feature on or off")
-            async def toggle_feature(ctx: discord.Interaction, feature: str, state: str = "toggle"):
+            @bot.tree.command(name="toggle", description="Turn a macro feature on or off (run without a name to see the list)")
+            async def toggle_feature(ctx: discord.Interaction, feature: str = "", state: str = "toggle"):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                        return
+                    # No name -> show every switchable feature with its state.
+                    if not str(feature or "").strip():
+                        embed = discord.Embed(
+                            title="== Switchable Features ==",
+                            description=(
+                                "Use `/toggle <name> [on|off]` to change one.\n"
+                                "Without `on`/`off` the switch flips.\n\n"
+                                + self.remote_feature_help()
+                            ),
+                            color=0x5865F2,
+                        )
+                        await ctx.response.send_message(embed=embed)
                         return
                     want = None
-                    if str(state).strip().lower() in ("on", "true", "1", "yes", "enable"):
+                    low = str(state).strip().lower()
+                    if low in ("on", "true", "1", "yes", "enable", "enabled"):
                         want = True
-                    elif str(state).strip().lower() in ("off", "false", "0", "no", "disable"):
+                    elif low in ("off", "false", "0", "no", "disable", "disabled"):
                         want = False
                     ok, message = self.remote_set_feature(feature, want)
-                    color = 0x00FF00 if ok and "ON" in message else (0xFF0000 if not ok else 0xFFAA00)
-                    embed = discord.Embed(title="Feature Switch", description=message, color=color)
+                    if not ok:
+                        embed = discord.Embed(title="Feature Switch", description=message, color=0xFF0000)
+                    else:
+                        embed = discord.Embed(
+                            title="Feature Switch",
+                            description=message,
+                            color=0x00FF00 if "ON" in message else 0xFFAA00,
+                        )
                     await ctx.response.send_message(embed=embed)
                 except Exception:
                     pass
@@ -425,7 +497,7 @@ class RemoteMixin:
             async def show_logs(ctx: discord.Interaction, lines: str = "20"):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     try:
                         count = max(1, min(80, int(str(lines).strip() or 20)))
@@ -445,7 +517,7 @@ class RemoteMixin:
             async def biome_info(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     embed = discord.Embed(title="== Current Biome ==", color=0x00AAFF)
                     embed.add_field(name="Biome", value=str(getattr(self, "current_biome", "None") or "None"), inline=True)
@@ -455,10 +527,14 @@ class RemoteMixin:
                     embed.add_field(name="Macro", value="Running" if running else "Stopped", inline=True)
                     counts = {k: v for k, v in (getattr(self, "biome_counts", {}) or {}).items() if v}
                     if counts:
-                        top = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:8]
+                        rows = sorted(counts.items(), key=lambda x: x[1], reverse=True)
+                        lines = [f"{k.title()}: {v}" for k, v in rows]
+                        body = "\n".join(lines)
+                        if len(body) > 1000:
+                            body = body[:1000] + "…"
                         embed.add_field(
-                            name="Biome Counts",
-                            value="\n".join(f"{k.title()}: {v}" for k, v in top),
+                            name=f"Biome Counts ({len(rows)})",
+                            value=body,
                             inline=False,
                         )
                     await ctx.response.send_message(embed=embed)
@@ -469,7 +545,7 @@ class RemoteMixin:
             async def stats_today(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     embed = discord.Embed(title="== Stats ==", color=0x00AAFF)
                     try:
@@ -489,7 +565,7 @@ class RemoteMixin:
             async def restart_macro(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     embed = discord.Embed(title="Restarting the macro", color=0xFFAA00)
                     await ctx.response.send_message(embed=embed)
@@ -506,7 +582,7 @@ class RemoteMixin:
             async def close_roblox_and_stop_macro(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     embed = discord.Embed(title="🛑 Terminating Roblox", description="Stopping the macro and forcefully killing Roblox processes...", color=0xFF0000)
                     await ctx.response.send_message(embed=embed)
@@ -521,7 +597,7 @@ class RemoteMixin:
             async def equip_aura(ctx: discord.Interaction, name: str):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                         
                     is_blocked = bool(self._macro_busy_reason(include_remote=False)) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked())
@@ -540,10 +616,10 @@ class RemoteMixin:
             async def rejoin(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     if not self.config.get("auto_reconnect"):
-                        await _safe_respond(ctx, "Auto Reconnect is disabled. Enable it in settings to use /rejoin.", ephemeral=True)
+                        await _notice(ctx, "Rejoin is not available", "Auto Reconnect is disabled. Enable it in the panel to use /rejoin.", 0xFFAA00, ephemeral=True)
                         return
                     self.remote_command_queue.put(("__rejoin__", ""))
                     embed = discord.Embed(title="Rejoining", description="Closing Roblox and forcing a server rejoin...", color=0x00FF00)
@@ -568,7 +644,19 @@ class RemoteMixin:
                         usage = cmd[1] if len(cmd) > 1 else ""
                         desc = cmd[2] if len(cmd) > 2 else ""
                         embed.add_field(name=f"/{name} {usage}", value=desc, inline=False)
-                        
+
+                    # The switchable features belong to /toggle - listing them
+                    # here means nobody has to guess a parameter name.
+                    try:
+                        chunks = self.remote_feature_chunks()
+                        for i, chunk in enumerate(chunks, 1):
+                            head = ("Switchable features (for /toggle)"
+                                    if len(chunks) == 1 else
+                                    f"Switchable features (for /toggle) {i}/{len(chunks)}")
+                            embed.add_field(name=head, value=chunk, inline=False)
+                    except Exception:
+                        pass
+
                     embed.set_footer(text=f"Page {p}/{total}")
                     await ctx.response.send_message(embed=embed)
                 except Exception:
@@ -578,7 +666,7 @@ class RemoteMixin:
             async def use(ctx: discord.Interaction, item: str, amount: int = 1):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                         
                     is_blocked = bool(self._macro_busy_reason(include_remote=False)) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked())
@@ -592,7 +680,7 @@ class RemoteMixin:
                     await ctx.response.send_message(embed=embed)
                 except Exception:
                     try:
-                        await _safe_respond(ctx, "\u274c Something went wrong.", ephemeral=True)
+                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
                     except Exception:
                         pass
 
@@ -600,15 +688,15 @@ class RemoteMixin:
             async def check_merchant(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     uid = str(time.time()).replace(".", "")
                     self._remote_check_merchant_results[uid] = None
-                    await _safe_respond(ctx, "\U0001f50d Teleporting to merchant and checking...", ephemeral=False)
+                    await _notice(ctx, "Checking the merchant", "Teleporting to the merchant and looking for it...", 0x00AAFF)
                     self.remote_command_queue.put(("__check_merchant__", uid))
                 except Exception:
                     try:
-                        await _safe_respond(ctx, "\u274c Something went wrong.", ephemeral=True)
+                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
                     except Exception:
                         pass
 
@@ -622,7 +710,7 @@ class RemoteMixin:
             async def screenshot(ctx: discord.Interaction, target: str = None):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     t = (target or "").strip().lower()
                     if not t or t not in ("full", "inventory", "aura"):
@@ -641,7 +729,7 @@ class RemoteMixin:
                     await ctx.response.send_message(embed=embed)
                 except Exception:
                     try:
-                        await _safe_respond(ctx, "Something went wrong.", ephemeral=True)
+                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
                     except Exception:
                         pass
 
@@ -649,7 +737,7 @@ class RemoteMixin:
             async def screenshot_all(ctx: discord.Interaction):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     if not bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False)):
                         embed = discord.Embed(
@@ -668,7 +756,7 @@ class RemoteMixin:
                     await ctx.response.send_message(embed=embed)
                 except Exception:
                     try:
-                        await _safe_respond(ctx, "Something went wrong.", ephemeral=True)
+                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
                     except Exception:
                         pass
 
@@ -682,15 +770,15 @@ class RemoteMixin:
             async def reroll_quest(ctx: discord.Interaction, quest: str):
                 try:
                     if not _check_auth(ctx):
-                        await _safe_respond(ctx, "Unauthorized", ephemeral=True)
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     quest_value = str(quest)
                     quest_name = {"1": "Quest 1", "2": "Quest 2", "3": "Quest 3"}.get(quest_value, f"Quest {quest_value}")
                     self.remote_command_queue.put(("__reroll__", quest_value))
-                    await _safe_respond(ctx, f"\U0001f3b2 Rerolling {quest_name}...", ephemeral=False)
+                    await _notice(ctx, "Rerolling a quest", f"Rerolling **{quest_name}**...", 0x00AAFF)
                 except Exception:
                     try:
-                        await _safe_respond(ctx, "\u274c Something went wrong.", ephemeral=True)
+                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
                     except Exception:
                         pass
 
@@ -714,6 +802,12 @@ class RemoteMixin:
                 try:
                     loop.run_until_complete(bot.start(token))
                     break  # clean stop (close() was called)
+                except asyncio.CancelledError:
+                    # The user turned Remote Access off - the connection task
+                    # gets cancelled. It is a clean stop, not a lost
+                    # connection, so nothing is logged as an error.
+                    self._remote_bot_running = False
+                    break
                 except discord.LoginFailure as e:
                     self._remote_bot_running = False
                     print(f"[Remote] Login failed - not retrying: {e}")
@@ -754,6 +848,22 @@ class RemoteMixin:
                 pass
             self.remote_bot_obj = None
             self.remote_worker_running = False
+            # drain what is left on the loop, a closed loop with pending
+            # tasks prints "Task was destroyed but it is pending!"
+            try:
+                import asyncio
+                pending = asyncio.all_tasks(loop)
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                loop.run_until_complete(loop.shutdown_asyncgens())
+            except Exception:
+                pass
+            try:
+                loop.close()
+            except Exception:
+                pass
 
     def _remote_queue_worker(self):
         while getattr(self, "remote_worker_running", False):

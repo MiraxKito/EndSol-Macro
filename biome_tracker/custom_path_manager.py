@@ -82,11 +82,8 @@ def _client_rect_now() -> tuple[int, int, int, int] | None:
 
 def refit_path_events(events: list[dict], meta: dict | None) -> list[dict]:
     """Move the mouse coordinates of a recorded path onto the current client
-    area.
-
-    A path that was recorded on another resolution or in another window mode
-    would otherwise drag the camera to the wrong spot. Only the mouse moves
-    are moved — the walk itself is keyboard only and stays untouched.
+    area, so a path from another resolution does not drag the camera away.
+    The walk itself is keyboard only and stays as it is.
     """
     if not isinstance(events, list) or not isinstance(meta, dict):
         return events
@@ -207,9 +204,8 @@ def save_custom_path(
         meta["trigger"] = trigger
     if recorded_nonvip is not None:
         meta["recorded_nonvip"] = bool(recorded_nonvip)
-    # The client area the path was recorded on. The mouse moves are moved onto
-    # the current client area when the path is replayed, so a shared path
-    # still works on another resolution or in another window mode.
+    # the client area the path was recorded on, so a shared path still works
+    # on another resolution
     if isinstance(client_rect, (list, tuple)) and len(client_rect) >= 4:
         try:
             meta["client_rect"] = [int(client_rect[0]), int(client_rect[1]),

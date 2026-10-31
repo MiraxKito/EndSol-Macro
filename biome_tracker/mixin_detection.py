@@ -9,6 +9,24 @@ AURA_VIDEO_EXT = (
     ".m4v", ".mkv", ".avi", ".flv", ".3gp",
 )
 
+# Tail sizes tried by is_in_game_now: a failing session can flood the log
+# with TLS/HTTP errors, pushing the last client-state line megabytes back.
+IN_GAME_READ_STEPS = (262144, 1048576, 4194304, 8388608)
+IN_GAME_STATE_RE = re.compile(rb'"state"\s*:\s*"([^"\\]*)')
+IN_GAME_DROP_MARKERS = (
+    b"[FLog::Network] Lost connection",
+    b"Client:Disconnect",
+    b"[FLog::Network] Sending disconnect",
+)
+
+# Incremental client-state scanner used by the disconnect loop. The whole log is
+# never re-read: the first pass scans a bounded tail, every later pass reads
+# only the bytes appended since the previous one.
+CLIENT_STATE_INIT_BYTES = 32 * 1024 * 1024
+CLIENT_STATE_MAX_DELTA = 8 * 1024 * 1024
+CLIENT_STATE_MENU_MARKER = b'"state":"In Main Menu"'
+CLIENT_STATE_EQUIPPED_RE = re.compile(rb'"state"\s*:\s*"Equipped', re.IGNORECASE)
+
 class DetectionMixin:
     def load_logs(self):
         log_path = APPDATA_BASE / "logs" / "macro_logs.txt"
@@ -409,9 +427,13 @@ class DetectionMixin:
         # Hidden biomes (passive mechanics like TIME) never reach the UI,
         # stats, or webhooks — they stay in the parse output for aura links.
         # The name check also covers stale caches written before the flag.
+        try:
+            from .base_support import NON_BIOME_STATES
+        except Exception:
+            NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
         data = {
             k: v for k, v in data.items()
-            if not (isinstance(v, dict) and (v.get("hidden") or k.strip().upper() == "TIME"))
+            if not (isinstance(v, dict) and (v.get("hidden") or k.strip().upper() in NON_BIOME_STATES))
         }
 
         # Final sanitation for icons/previews: the bundled snapshot's older
@@ -463,18 +485,6 @@ class DetectionMixin:
                     log.write(f"Custom Message: {custom_message}\n")
                 log.write(f"Traceback:\n{stack_trace}\n")
                 log.write("-" * 40 + "\n")
-
-    def save_logs(self):
-        log_file_path = APPDATA_BASE / "logs" / "macro_logs.txt"
-        with self._log_lock:
-            if log_file_path.exists() and log_file_path.stat().st_size > 10 * 1024 * 1024:
-                backup = log_file_path.with_suffix(".txt.bak")
-                try:
-                    if backup.exists():
-                        backup.unlink()
-                    log_file_path.rename(backup)
-                except Exception:
-                    pass
 
     def take_aura_screenshot_now(self, force=False):
         try:
@@ -697,39 +707,15 @@ class DetectionMixin:
         timestamp = datetime.now().strftime("%d/%m/%y %H:%M:%S")
         stamped = f"[{timestamp}] {message}"
         self.logs.append(stamped)
-        # Single source of truth: the print goes through LoggerWriter, which
-        # persists it into macro_logs.txt. The old _flush_log_save ALSO wrote
-        # the same line into the same file - every message appeared twice
-        # (once with the "[log]" console prefix, once plain).
+        # LoggerWriter writes this line and owns the 10 MB rotation; nothing
+        # else appends to macro_logs.txt.
         try:
             print(stamped)
         except (UnicodeEncodeError, UnicodeDecodeError):
             print(stamped.encode("ascii", "replace").decode("ascii"))
-        self._schedule_log_save()
         if hasattr(self, "logs_text"):
             self.display_logs()
             self.logs_text.see(ttk.END)
-
-    def _schedule_log_save(self):
-        if self._log_timer is not None:
-            self._log_timer.cancel()
-        self._log_timer = threading.Timer(2.0, self._flush_log_save)
-        self._log_timer.daemon = True
-        self._log_timer.start()
-
-    def _flush_log_save(self):
-        # Messages reach macro_logs.txt through the stdout LoggerWriter
-        # (main.py), so this timer only maintains the file size rotation.
-        log_file_path = APPDATA_BASE / "logs" / "macro_logs.txt"
-        with self._log_lock:
-            if log_file_path.exists() and log_file_path.stat().st_size > 10 * 1024 * 1024:
-                backup = log_file_path.with_suffix(".txt.bak")
-                try:
-                    if backup.exists():
-                        backup.unlink()
-                    log_file_path.rename(backup)
-                except Exception:
-                    pass
 
     def show_reconnect_info(self):
         messagebox.showinfo(
@@ -748,6 +734,12 @@ class DetectionMixin:
             if self.detection_running: return
             now = datetime.now()
             self.detection_running = True
+            # A fresh run clears the previous reconnect flag, but the offline
+            # watcher's rejoin must keep features blocked until the new client
+            # is in the game (anti-AFK/items would click the menu).
+            self.reconnecting_state = bool(getattr(self, "_join_pending", False))
+            self._reconnect_in_progress = False
+            self.has_sent_disconnected_message = False
             # New run generation: zombie loop threads left over from a quick
             # Stop->Start keep sleeping with their old generation and will
             # see detection_running == False and exit instead of duplicating
@@ -803,17 +795,29 @@ class DetectionMixin:
         self._session_window_reset_performed = False
         self.stop_sent = False
 
-        # reset disconnect tracking so the macro doesnt log old disconnect 
+        # reset disconnect tracking so the macro doesnt log old disconnect
         self._disconnect_log_file = None
         self._last_position_disconnect = 0
         self._last_disconnect_time = 0
         self._disconnect_handled = False
+        # a disconnect line right after the client came back on its own is
+        # the tail of the same event, not a new one
+        self._disconnect_recovered_at = 0.0
         self.has_sent_disconnected_message = False
+        # client-state tracking for the menu/home detection in the disconnect loop
+        self._client_state_scan = None
+        self._client_state_cache = None
+        self._ingame_lost_since = 0.0
+        self._last_in_game_probe = 0.0
+        self._farm_client_seen_at = 0.0
+        self._farm_missing_since = 0.0
+        self._mi_dead_probe_at = 0.0
         self._roblox_fullscreened = False
         self._roblox_fullscreen_last_try = 0.0
 
-        # Force fullscreen attempt on macro start if enabled
-        if self.config.get("auto_roblox_fullscreen", False):
+        # Force fullscreen on macro start when the setting is on or when the
+        # active calibration was made in fullscreen (the bundled preset).
+        if self.config.get("auto_roblox_fullscreen", False) or self._calibration_requires_fullscreen():
             self._force_roblox_fullscreen()
 
         if not self.session_window_start:
@@ -967,6 +971,17 @@ class DetectionMixin:
             if not getattr(self, "detection_running", False): return
             self.detection_running = False
 
+        # a stopped macro is not reconnecting, the flag would survive
+        # Stop -> Start and block every feature
+        try:
+            self.reconnecting_state = False
+            self._reconnect_in_progress = False
+            self._join_pending = False
+            self.has_sent_disconnected_message = False
+            self._ingame_lost_since = 0.0
+        except Exception:
+            pass
+
         # Stop the multi-instance secondary support with the macro cycle.
         try:
             if bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False)):
@@ -1025,6 +1040,21 @@ class DetectionMixin:
         print("Biome detection stopped.")
 
     def get_latest_log_file(self):
+        """Newest usable client log, resolved at most once per 2 s.
+
+        Biome, aura and disconnect loops all ask for it every 0.6-1 s; each
+        call used to list the logs directory and stat every .log file, i.e.
+        several full directory scans per second for a path that changes only
+        when the client (re)launches."""
+        now = time.time()
+        cached = getattr(self, "_latest_log_cache", None)
+        if isinstance(cached, tuple) and (now - float(cached[1])) < 2.0:
+            return cached[0]
+        path = self._resolve_latest_log_file()
+        self._latest_log_cache = (path, now)
+        return path
+
+    def _resolve_latest_log_file(self):
         # Multi-instance mode: the detector MUST read the MAIN window's own
         # log. With several Roblox clients running, "newest mtime" can pick
         # a secondary instance's log and the whole detector would track the
@@ -1042,13 +1072,16 @@ class DetectionMixin:
                         if warned != main_log:
                             self._mi_rejected_log_warned = main_log
                             self.append_log(
-                                "[Log Guard] The MAIN instance log was rejected (username mismatch) - "
+                                "[Log Guard] The MAIN instance log was rejected (account mismatch) - "
                                 "detection would be blind. Check 'Main window PID' on the "
                                 "Multi-Instances page and the roblox_username setting.")
                     return main_log
         except Exception:
             pass
-        files = [os.path.join(self.logs_dir, f) for f in os.listdir(self.logs_dir) if f.endswith('.log')]
+        # CrashHandler logs are tiny death reports, not the client session -
+        # they are created next to every real log and can be the newest file.
+        files = [os.path.join(self.logs_dir, f) for f in os.listdir(self.logs_dir)
+                 if f.lower().endswith('.log') and 'crashhandler' not in f.lower()]
         latest_file = None
         latest_mtime = -1
         for f in files:
@@ -1062,24 +1095,86 @@ class DetectionMixin:
         if latest_file is None:
             raise FileNotFoundError("No valid Roblox log files found")
         # Account-aware: with several accounts running, the newest log can
-        # belong to a different account than the configured one. The account
-        # is read from the log itself (cached), so this only scans once.
+        # belong to a different account than the configured one. With a
+        # single client the newest log IS the current session even before the
+        # username marker is written - falling back to an older matching log
+        # made the detector read a dead session after a relaunch.
         target = self._get_target_roblox_username()
-        if target:
+        multiple_instances = bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False))
+        if target and multiple_instances:
             try:
                 from . import multi_instance
+                target_uid, target_name = multi_instance.get_configured_identity()
                 candidates = sorted(
                     (f for f in files if os.path.exists(f)),
                     key=lambda f: os.path.getmtime(f),
                     reverse=True,
                 )[:6]
+                unknown = None
                 for f in candidates:
-                    name = str(multi_instance._log_username(f) or "").strip().lower()
-                    if name and name == target:
+                    uid, name = multi_instance._log_identity(f)
+                    match = multi_instance.identity_matches(uid, name, target_uid, target_name)
+                    if match is True:
                         return f
+                    if match is None and unknown is None:
+                        # The client has not joined yet: no userid written.
+                        # An unmarked newest log is our account booting, while
+                        # a log of another account is not.
+                        unknown = f
+                if unknown is not None:
+                    return unknown
             except Exception:
                 pass
         return latest_file
+
+    def get_log_created_since(self, since_ts, target_username=None):
+        """Newest client log created at/after since_ts, or None.
+
+        Used after a relaunch: only a file born after the launch may prove
+        that the NEW client reached the game. CrashHandler reports are never
+        considered. An unknown username is fine here - the marker is written
+        minutes into the session, and the newer file is still the only log
+        that belongs to the relaunched client.
+        """
+        try:
+            since = float(since_ts or 0.0)
+            candidates = []
+            for f in self._client_log_files():
+                try:
+                    ctime = os.path.getctime(f)
+                except OSError:
+                    continue
+                if ctime + 10.0 < since:
+                    continue
+                candidates.append((ctime, f))
+            if not candidates:
+                return None
+            candidates.sort(reverse=True)
+            target = str(target_username or self._get_target_roblox_username() or "").strip().lower()
+            if target:
+                try:
+                    from . import multi_instance
+                    target_uid, target_name = multi_instance.get_configured_identity()
+                    for _ctime, f in candidates:
+                        uid, name = multi_instance._log_identity(f)
+                        if multi_instance.identity_matches(uid, name, target_uid, target_name) is True:
+                            return f
+                    for _ctime, f in candidates:
+                        uid, name = multi_instance._log_identity(f)
+                        if multi_instance.identity_matches(uid, name, target_uid, target_name) is None:
+                            return f
+                except Exception:
+                    pass
+            return candidates[0][1]
+        except Exception:
+            return None
+
+    def _client_log_files(self):
+        try:
+            return [os.path.join(self.logs_dir, f) for f in os.listdir(self.logs_dir)
+                    if f.lower().endswith('.log') and 'crashhandler' not in f.lower()]
+        except Exception:
+            return []
 
     def _get_target_roblox_username(self):
         try:
@@ -1090,40 +1185,192 @@ class DetectionMixin:
         except Exception:
             return ""
 
-    def _extract_tutorial_cursor_username(self, line):
+    def is_in_game_now(self, force: bool = False) -> bool:
+        """True when the newest client log says the client is in the game.
+
+        The place writes "In Main Menu" while the client sits on the login
+        screen and "Equipped ..." only after Start. Both come from the
+        place's own rich-presence call, which the client logs as
+        [BloxstrapRPC] - the tag does not mean the RPC app is installed.
+        Only "Equipped" counts as in-game. The last state wins unless a
+        network drop line follows it: after a disconnect the client sits in
+        the menu and writes no new state, so a stale "Equipped" must not
+        count.
+        """
+        now = time.time()
+        try:
+            log_path = self.get_latest_log_file()
+        except Exception:
+            log_path = None
+        cache = getattr(self, "_in_game_state_cache", None)
+        if (not force and isinstance(cache, tuple) and cache[0] == log_path
+                and (now - float(cache[1])) < 1.0):
+            return bool(cache[2])
+        state = False
+        if log_path and os.path.exists(log_path):
+            try:
+                size = os.path.getsize(log_path)
+                # A dead session's last state is also Equipped - only trust a
+                # log that is still being written.
+                fresh = (now - os.path.getmtime(log_path)) <= 600.0
+
+                def _read_tail(limit):
+                    with open(log_path, "rb") as f:
+                        if limit < size:
+                            f.seek(size - limit)
+                        return f.read()
+
+                # A dying session can write megabytes of TLS/HTTP errors after
+                # the last client-state line, so grow the window until it holds
+                # a state and remember the size that worked for this log.
+                window = IN_GAME_READ_STEPS[0]
+                cached = getattr(self, "_in_game_window_cache", None)
+                if isinstance(cached, tuple) and cached[0] == log_path:
+                    window = max(window, min(int(cached[1]), IN_GAME_READ_STEPS[-1]))
+                data = _read_tail(window)
+                for limit in IN_GAME_READ_STEPS:
+                    if limit <= window or window >= size:
+                        continue
+                    if b'"state"' in data:
+                        break
+                    window = limit
+                    data = _read_tail(limit)
+                try:
+                    self._in_game_window_cache = (log_path, window)
+                except Exception:
+                    pass
+
+                last_drop = max(data.rfind(marker) for marker in IN_GAME_DROP_MARKERS)
+                states = list(IN_GAME_STATE_RE.finditer(data))
+                if states:
+                    last_state = states[-1]
+                    state = (fresh
+                             and last_state.group(1).strip().lower().startswith(b"equipped")
+                             and last_state.start() > last_drop)
+            except OSError:
+                state = False
+        try:
+            self._in_game_state_cache = (log_path, now, state)
+        except Exception:
+            pass
+        return state
+
+    def client_session_state(self) -> str:
+        """'in_game', 'menu' or 'unknown' for the newest client log.
+
+        Cheaper than is_in_game_now for the disconnect loop: the tail is read
+        once and afterwards only appended bytes, so a 35 MB session costs a
+        delta read per probe. 'in_game' requires the place's "Equipped" state;
+        'menu' means an explicit "In Main Menu" or a network drop after the
+        last Equipped marker; 'unknown' means no evidence either way and the
+        caller must NOT act (the client may not have logged its state yet).
+        """
+        now = time.time()
+        cache = getattr(self, "_client_state_cache", None)
+        if isinstance(cache, tuple) and (now - float(cache[0])) < 1.0:
+            return str(cache[1])
+        state = self._scan_client_session_state()
+        try:
+            self._client_state_cache = (now, state)
+        except Exception:
+            pass
+        return state
+
+    def _game_ready_for_actions(self) -> bool:
+        """True only when the client is demonstrably inside the game.
+
+        Every click/keypress sequence must pass this: the loading screen and
+        the place menu are a live Roblox window, but input there does nothing
+        or lands in the menu (2026-10-29: Anti-AFK jumped into the login
+        screen during a relaunch). 'unknown' is not proof - stay blocked.
+        """
+        if getattr(self, "reconnecting_state", False) or getattr(self, "_join_pending", False):
+            return False
+        try:
+            return self.client_session_state() == "in_game"
+        except Exception:
+            return False
+
+    def _scan_client_session_state(self) -> str:
+        try:
+            log_path = self.get_latest_log_file()
+            if not log_path or not os.path.exists(log_path):
+                self._client_state_scan = None
+                return "unknown"
+            size = os.path.getsize(log_path)
+        except Exception:
+            return "unknown"
+
+        scan = getattr(self, "_client_state_scan", None)
+        reset = (
+            not isinstance(scan, dict)
+            or scan.get("path") != log_path
+            or size < int(scan.get("offset", 0) or 0)
+            or (size - int(scan.get("offset", 0) or 0)) > CLIENT_STATE_MAX_DELTA
+        )
+        if reset:
+            start = max(0, size - CLIENT_STATE_INIT_BYTES)
+            scan = {"path": log_path, "offset": start, "state": "unknown"}
+            self._client_state_scan = scan
+        else:
+            start = int(scan.get("offset", 0) or 0)
+
+        if start >= size:
+            return str(scan.get("state") or "unknown")
+        try:
+            with open(log_path, "rb") as f:
+                f.seek(start)
+                data = f.read()
+        except OSError:
+            return str(scan.get("state") or "unknown")
+
+        scan["offset"] = start + len(data)
+        events = []
+        for match in CLIENT_STATE_EQUIPPED_RE.finditer(data):
+            events.append((match.start(), "in_game"))
+        for marker in IN_GAME_DROP_MARKERS + (CLIENT_STATE_MENU_MARKER,):
+            pos = data.rfind(marker)
+            if pos >= 0:
+                events.append((pos, "menu"))
+        if events:
+            events.sort()
+            scan["state"] = events[-1][1]
+        return str(scan.get("state") or "unknown")
+
+    def _extract_log_account_userid(self, line):
+        """Roblox userid behind a log line ('' when the line has none).
+
+        The account ownership check uses this: the game_join_loadtime report
+        and the join ticket carry the userid even when the client never
+        writes the account name anywhere.
+        """
         try:
             if not line:
                 return ""
-            if "TutorialCursor" not in line or "Infinite yield possible" not in line or "Players." not in line:
-                return ""
-            match = re.search(
-                r"Players\.([^.']+)\.PlayerGui:WaitForChild\((?:\"|\\\")TutorialCursor(?:\"|\\\")\)",
-                line,
-                re.IGNORECASE,
-            )
-            if not match:
-                return ""
-            return str(match.group(1) or "").strip().lower()
+            if "game_join_loadtime" in line:
+                m = re.search(r"userid:(\d+)", line)
+                if m:
+                    return str(m.group(1) or "")
+            # join ticket: "UserId"%3a<id>%2c"UserName"%3a"<name>"
+            m = re.search(r'UserId"?%3a(\d+)', line, re.IGNORECASE)
+            return str(m.group(1) or "") if m else ""
         except Exception:
             return ""
 
     def _extract_log_account_username(self, line):
-        """The account behind a log line, taken from Roblox's own client line.
+        """Account name written into a log line ('' when the line has none).
 
-        The game_join_loadtime report ([FLog::GameJoinLoadTime]) carries the
-        client's own userid; the username comes from the Roblox users API. It
-        exists in every place, so the guard does not depend on the game.
-
-        The TutorialCursor warning is a Sol's RNG PLACE script (the game waits
-        for a "TutorialCursor" object in the PlayerGui) and is only a shortcut
-        for the name - the client line above is the actual source.
-
-        The RBXEventTrackerV2 cookie is an analytics cookie and NOT an account
-        marker - it survives a session change and can name a different account,
-        so it is never used to identify the account.
+        The join ticket carries the name URL-encoded. The game_join_loadtime
+        report only has the userid, so that path is resolved through the
+        users API and is a display fallback, not an ownership check.
         """
         try:
-            if not line or "game_join_loadtime" not in line:
+            if not line:
+                return ""
+            m = re.search(r'UserName"?%3a"([A-Za-z0-9_]{1,20})"', line, re.IGNORECASE)
+            if m:
+                return str(m.group(1) or "").strip().lower()
+            if "game_join_loadtime" not in line:
                 return ""
             m = re.search(r"userid:(\d+)", line)
             if not m:
@@ -1138,6 +1385,12 @@ class DetectionMixin:
             target_username = self._get_target_roblox_username()
             if not target_username:
                 return True
+            try:
+                from .multi_instance import identity_matches, get_configured_identity
+                target_uid = get_configured_identity()[0]
+            except Exception:
+                identity_matches = None
+                target_uid = ""
             if not log_file_path:
                 return False
 
@@ -1173,9 +1426,8 @@ class DetectionMixin:
             # already fixed for its own scan). Now at most ~1 MB
             # is scanned per call, starting where the previous attempt
             # stopped; a hit decides immediately and the tail is picked up
-            # as it appears. The TutorialCursor warning is written at client
-            # startup, so the decision is normally reached within the first
-            # chunk.
+            # as it appears. The join report is written at client startup,
+            # so the decision is normally reached within the first chunk.
             if lines is not None:
                 lines_to_scan = lines
             else:
@@ -1203,7 +1455,7 @@ class DetectionMixin:
                 if cut == -1:
                     if len(data) == (chunk_end - scan_pos) and chunk_end > scan_pos:
                         # The whole chunk is ONE huge line - skip it (no
-                        # TutorialCursor warning is ever this long);
+                        # join report is ever this long);
                         # without this a pathologic line would stall the
                         # scan at the same offset forever.
                         pos_map[log_file_path] = chunk_end
@@ -1214,23 +1466,28 @@ class DetectionMixin:
                                      for raw in data[:cut + 1].split(b"\n")]
 
             for line in (lines_to_scan or []):
-                found_username = self._extract_tutorial_cursor_username(line)
-                if not found_username:
-                    # The current client build does not write the
-                    # TutorialCursor warning any more - the cookie line
-                    # carries the account id instead.
-                    found_username = self._extract_log_account_username(line)
-                if not found_username:
+                found_uid = self._extract_log_account_userid(line)
+                # The name is only a fallback for the mismatch message and
+                # old logs; a line with a userid decides by the userid alone.
+                found_username = "" if found_uid else self._extract_log_account_username(line)
+                if not found_uid and not found_username:
                     continue
-                if found_username == target_username:
+                if identity_matches is not None:
+                    match = identity_matches(found_uid, found_username, target_uid, target_username)
+                else:
+                    match = (found_username == target_username) if found_username else None
+                if match is None:
+                    continue
+                if match:
                     state_map[log_file_path] = "accepted"
                     return True
 
                 state_map[log_file_path] = "rejected"
                 try:
                     self.append_log(
-                        f"[Log Guard] Ignoring log file due to username mismatch. "
-                        f"Expected '{target_username}', got '{found_username}'."
+                        f"[Log Guard] Ignoring log file due to account mismatch. "
+                        f"Expected '{target_username}' (userid {target_uid or 'unknown'}), "
+                        f"got '{found_username or 'unknown'}' (userid {found_uid or 'unknown'})."
                     )
                 except Exception:
                     pass
@@ -2594,7 +2851,11 @@ class DetectionMixin:
         raw = (raw or "").strip()
         if raw in cls._BIOME_NAME_OVERRIDES:
             return cls._BIOME_NAME_OVERRIDES[raw]
-        return re.sub(r"\s+", " ", raw).upper()
+        try:
+            from .base_support import canonical_biome_name
+            return canonical_biome_name(raw)
+        except Exception:
+            return re.sub(r"\s+", " ", raw).upper()
 
     @classmethod
     def _biome_category_for(cls, canonical):
@@ -3435,6 +3696,11 @@ class DetectionMixin:
     def check_aura_in_logs(self, log_file_path):
         try:
             if self.reconnecting_state: return
+            # The full rescan (every 60 s) picks the last "Equipped" aura from
+            # the log. On the loading screen or the menu that is the aura of
+            # the previous session, so a macro started outside the game used
+            # to announce it as a fresh roll.
+            if not self._game_ready_for_actions(): return
 
             if not hasattr(self, 'last_aura_found'):
                 self.last_aura_found = None
@@ -3467,21 +3733,27 @@ class DetectionMixin:
                     if match:
                         aura = match.group(1)
                         if not hasattr(self, "_auras_data_lower_map"):
-                            self._auras_data_lower_map = {k.lower(): k for k in self.auras_data.keys()}
-                            self._auras_data_norm_map = {k.lower().replace("_", "").replace(" ", "").replace(":", ""): k for k in self.auras_data.keys()}
+                            from .aura_lookup import build_aura_lookup
+                            (self._auras_data_lower_map,
+                             self._auras_data_norm_map,
+                             self._auras_data_words_map) = build_aura_lookup(self.auras_data)
 
-                        aura_lower = aura.lower()
-                        aura_norm = aura_lower.replace("_", "").replace(" ", "").replace(":", "")
-                        if aura_lower in self._auras_data_lower_map:
-                            real_aura_key = self._auras_data_lower_map[aura_lower]
-                        elif aura_norm in self._auras_data_norm_map:
-                            real_aura_key = self._auras_data_norm_map[aura_norm]
-                        else:
-                            real_aura_key = None
+                        from .aura_lookup import lookup_aura_key, normalize_aura_name, pretty_aura_name
+                        real_aura_key = lookup_aura_key(
+                            aura,
+                            self._auras_data_lower_map,
+                            self._auras_data_norm_map,
+                            self._auras_data_words_map,
+                        )
+                        # no separators, used by the force record filter
+                        aura_norm = normalize_aura_name(aura)
 
                         if real_aura_key:
                             aura_info = self.auras_data[real_aura_key]
                             parsed_aura_name = real_aura_key
+                            # the game logs the internal id, the wiki uses the
+                            # page title - show it the way the game writes it
+                            display_aura_name = pretty_aura_name(aura, real_aura_key)
                             
                             rarity = aura_info.get("rarity", 1)
                             # Some Fandom records carry rarity: null — int(None)
@@ -3543,7 +3815,7 @@ class DetectionMixin:
                                 except Exception as e:
                                     self.error_logging(e, "Error taking aura screenshot")
 
-                                self.send_aura_webhook(parsed_aura_name, formatted_rarity, biome_message, screenshot_path=screenshot_path)
+                                self.send_aura_webhook(display_aura_name, formatted_rarity, biome_message, screenshot_path=screenshot_path)
                                 self.last_aura_found = parsed_aura_name
                                 try:
                                     self._daily_bump("auras")
@@ -3611,19 +3883,42 @@ class DetectionMixin:
 
     def check_biome_in_logs(self):
         try:
+            # The relaunch writes presence lines while the client is still
+            # booting; those are not live biomes and must never reach the
+            # webhooks.
+            if getattr(self, "reconnecting_state", False):
+                return
             log_file_path = self.get_latest_log_file()
             log_lines = self.read_log_file(log_file_path)
 
             for line in reversed(log_lines):
                 if "[BloxstrapRPC]" in line and '"largeImage"' in line:
+                    # On the menu screen the place also sets largeImage to the
+                    # last biome ("In Main Menu" + hoverText "NORMAL"), so the
+                    # hoverText alone is not a biome change. Only the Equipped
+                    # presence proves the biome is live.
+                    if not re.search(r'"state"\s*:\s*"Equipped', line):
+                        return
                     match = re.search(r'"largeImage"\s*:\s*\{[^}]*"hoverText"\s*:\s*"([^"]+)"', line)
                     if match:
-                        biome = match.group(1).strip().upper()
-                        
+                        try:
+                            from .base_support import (
+                                NON_BIOME_STATES, biome_display_name, canonical_biome_name)
+                        except Exception:
+                            NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
+                            canonical_biome_name = lambda v: str(v or "").strip().upper()
+                            biome_display_name = canonical_biome_name
+                        # Red Full Moon arrives under several spellings; the
+                        # same biome must never be counted twice.
+                        biome = canonical_biome_name(match.group(1).strip().upper())
+                        if not biome or biome in NON_BIOME_STATES:
+                            # TIME is the day/night cycle, not an event biome.
+                            return
+
                         if biome not in self.biome_data:
-                            print(f"New unlisted biome detected from RPC: {biome}")
+                            print(f"New unlisted biome detected from RPC: {biome_display_name(biome)}")
                             try:
-                                self.append_log(f"Auto-loaded new unlisted biome: {biome}")
+                                self.append_log(f"Auto-loaded new unlisted biome: {biome_display_name(biome)}")
                             except Exception: pass
                             
                             self.biome_data[biome] = {
@@ -3727,6 +4022,18 @@ class DetectionMixin:
 
     def handle_biome_detection(self, biome, last_biome=None):
         try:
+            try:
+                from .base_support import (
+                    NON_BIOME_STATES, biome_display_name, canonical_biome_name)
+            except Exception:
+                NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
+                canonical_biome_name = lambda v: str(v or "").strip().upper()
+                biome_display_name = canonical_biome_name
+            biome = canonical_biome_name(biome)
+            if not biome or biome in NON_BIOME_STATES:
+                return
+            if last_biome is not None:
+                last_biome = canonical_biome_name(last_biome)
             if last_biome is None:
                 last_biome = self.current_biome
 
@@ -3750,7 +4057,7 @@ class DetectionMixin:
             now = datetime.now(timezone.utc)    
 
             print(f"Detected Biome: {biome}, Color: {biome_info['color']}")
-            self.append_log(f"Detected Biome: {biome}")
+            self.append_log(f"Detected Biome: {biome_display_name(biome)}")
 
             self.current_biome = biome
             self.last_sent[biome] = now
@@ -3941,6 +4248,9 @@ class DetectionMixin:
                     self.start_time = datetime.now()
             self.reconnecting_state = False
             self.has_sent_disconnected_message = False
+            # a disconnect line right after this is the tail of the same
+            # event, the client writes two lines per disconnect
+            self._disconnect_recovered_at = time.time()
             self.just_reconnected = True
             self._roblox_fullscreened = False
             self.reconnect_confirm_deadline = time.monotonic() + 60
@@ -3956,12 +4266,18 @@ class DetectionMixin:
         # the forever-running monitoring loop and it used to swallow the
         # caller's thread (e.g. the Daily Check-In action) indefinitely.
         try:
-            if not self._network_is_up():
+            if not self._network_ready_for_reconnect():
                 self._enter_offline_mode("Fallback reconnect needed but the internet connection is down.")
                 return
-            self._run_reconnect_cycle(current_attempt)
+            ok = bool(self._run_reconnect_cycle(current_attempt))
+            if not ok and getattr(self, "detection_running", False):
+                # The game was not confirmed - keep the feature gate closed
+                # so nothing clicks into the main menu.
+                self.append_log(
+                    "[Reconnect] Fallback cycle did not confirm the game - "
+                    "keeping the macro locked until a real rejoin.")
         finally:
-            if getattr(self, "detection_running", False):
+            if not getattr(self, "detection_running", False):
                 self.reconnecting_state = False
 
     def _find_latest_log_file(self):
@@ -3978,6 +4294,11 @@ class DetectionMixin:
 
     def auto_biome_change(self):
         if self.is_fishing_mode_enabled():
+            return
+        # Items and periodic screenshots click inside the Roblox window, so
+        # the macro must be past the loading screen: reconnecting_state alone
+        # did not cover a client that sat in the menu without a new drop line.
+        if not self._game_ready_for_actions():
             return
 
         try:
@@ -4101,6 +4422,8 @@ class DetectionMixin:
     def perform_periodic_aura_screenshot_sync(self):
         if not self.detection_running or self.reconnecting_state:
             return
+        if not self._game_ready_for_actions():
+            return
         if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get():
             return
         if hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked():
@@ -4181,6 +4504,9 @@ class DetectionMixin:
         if getattr(self, '_br_sc_running', False): return
         if (getattr(self, '_eden_running', False) or getattr(self, '_potion_thread_active', False)): return
         if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get(): return
+        # Opens the inventory with calibrated clicks: never start it while the
+        # client is still loading or sitting on the place menu.
+        if not self._game_ready_for_actions(): return
         self._last_merchant_sequence_ran = False
         self._last_merchant_sequence_requires_reset = False
         self._mt_running = True

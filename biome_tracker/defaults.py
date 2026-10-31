@@ -95,7 +95,6 @@ DEFAULT_CONFIG: dict = {
     "multi_instance_alert_rare_biomes_only": True,
 
     # ── Optional extras (all OFF by default) ─────────────────────────
-    "dry_run": False,
     "daily_stats_webhook": False,
 
     # ── Merchant ─────────────────────────────────────────────────────
@@ -219,7 +218,6 @@ DEFAULT_CONFIG: dict = {
     # ── Quest Board (passive self-sufficient quests) ─────────────────
     "quest_board_enabled": False,
     "quest_board_check_interval_minutes": 15,
-    "quest_board_auto_accept": True,
     "quest_board_play_with_fishing": True,
     "quest_board_close_button": [959, 935],
     "quest_board_dismiss_button": [1781, 820],

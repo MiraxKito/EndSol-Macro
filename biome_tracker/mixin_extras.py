@@ -2,7 +2,6 @@
 Optional extras for EndSol Macro (v1.1.1).
 
 All extra toggles default to OFF and live in the config:
-  - dry_run                  -> log actions instead of performing them
   - daily_stats_webhook      -> one Discord summary per completed day
                                 (00:00 UTC window), stored in a local JSON
 
@@ -19,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from .base_support import current_ver
+from .base_support import current_ver, discord_timestamp
 from .config import APPDATA_BASE
 
 _DAILY_KEYS = ("auras", "biomes", "mm_pairs", "fish")
@@ -181,12 +180,8 @@ class ExtrasMixin:
         stats = {key: int(entry.get(key, 0) or 0) for key in _DAILY_KEYS}
         playtime = int(entry.get("playtime_seconds", 0) or 0)
         hours, minutes = divmod(playtime // 60, 60)
-        try:
-            local_tz = datetime.now().astimezone().tzname() or "local"
-        except Exception:
-            local_tz = "local"
         lines = [
-            f"**Stats day:** {day_key} (00:00-00:00 UTC / {local_tz} local time)",
+            f"**Stats day:** {day_key}",
             f"**Auras found:** {stats.get('auras', 0)}",
             f"**Biomes detected:** {stats.get('biomes', 0)}",
             f"**Memory Match pairs:** {stats.get('mm_pairs', 0)}",
@@ -203,7 +198,10 @@ class ExtrasMixin:
             "title": "EndSol Macro — daily summary",
             "description": "\n".join(lines),
             "color": 0x7C5BF5,
-            "footer": {"text": f"EndSol Macro {current_ver} · main window only · day resets at 00:00 UTC"},
+            "footer": {"text": f"EndSol Macro {current_ver} · main window only"},
+            # same as the biome and aura webhooks, Discord renders it in the
+            # timezone of whoever reads it
+            "timestamp": discord_timestamp(),
         }
         urls = [u for u in (getattr(self, "webhook_urls", []) or []) if isinstance(u, str) and u.strip()]
         if not urls:
@@ -218,25 +216,6 @@ class ExtrasMixin:
             except Exception as e:
                 self.error_logging(e, "daily stats webhook send")
         self.append_log(f"[DailyStats] Summary for {day_key} sent to {sent}/{len(urls)} webhook(s): {stats}")
-
-    # ── dry-run mode ────────────────────────────────────────────────────
-    def dry_run_active(self):
-        try:
-            active = bool(self.config.get("dry_run", False))
-        except Exception:
-            active = False
-        try:
-            from .input_proxy import set_dry_run
-            set_dry_run(active)
-        except Exception:
-            pass
-        return active
-
-    def dry_run_log(self, action):
-        try:
-            self.append_log(f"[DryRun] Would do: {action} (dry-run mode is ON - no action taken)")
-        except Exception:
-            pass
 
     # ── feature schedule view ───────────────────────────────────────────
     def feature_schedule(self):

@@ -15,11 +15,11 @@ import keyboard as kb
 import json, requests, time, os, threading, re, webbrowser, random, keyboard, psutil, \
     locale, win32gui, win32process, win32con, ctypes, queue, mouse, sys, hashlib, winocr, asyncio, win32api, traceback
 
-# The input functions go through the proxy: with the dry-run mode on the macro
-# must not touch the game, no matter which feature sends the click or the key.
-from .input_proxy import autoit, pyautogui
+# Input backends shared by every feature.
+import autoit
+import pyautogui
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.2")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.3")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -28,16 +28,62 @@ PREP_MOUSE_EXTRA_DELAY = 0.5
 current_version = current_ver
 
 # The release this build belongs to. A fix release is published under its
-# own tag ("v1.1.2-fix") while the macro version stays "v1.1.2" — without
+# own tag ("v1.1.3-fix") while the macro version stays "v1.1.3" — without
 # the tag the update check compares the release tag with the macro version,
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.2")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.3")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
 special_message_biomes = set(rare_biomes + admin_biomes)
+
+# Red Full Moon / Crimson Moon. The client RPC and the wiki page use the
+# Japanese name, while guides and players call it Red Moon or Crimson Moon.
+# Everything is stored under the wiki key (configs and stats already use it),
+# but incoming names are canonicalized so the same biome never gets counted
+# twice under two spellings.
+CRIMSON_MOON_KEY = "赤い満月"
+BIOME_ALIASES = {
+    "赤い満月": CRIMSON_MOON_KEY,
+    "RED FULL MOON": CRIMSON_MOON_KEY,
+    "THE RED FULL MOON": CRIMSON_MOON_KEY,
+    "RED MOON": CRIMSON_MOON_KEY,
+    "THE RED MOON": CRIMSON_MOON_KEY,
+    "CRIMSON MOON": CRIMSON_MOON_KEY,
+    "THE CRIMSON MOON": CRIMSON_MOON_KEY,
+    "CRIMSON FULL MOON": CRIMSON_MOON_KEY,
+    "REDFULLMOON": CRIMSON_MOON_KEY,
+    "REDMOON": CRIMSON_MOON_KEY,
+    "CRIMSONMOON": CRIMSON_MOON_KEY,
+    "CRIMSONFULLMOON": CRIMSON_MOON_KEY,
+}
+BIOME_DISPLAY_NAMES = {
+    CRIMSON_MOON_KEY: "Crimson Moon (Red Full Moon)",
+}
+
+# Day/night is a passive world state, not an event biome. Counting it made
+# TIME show up in stats/webhooks and could re-trigger biome automations.
+NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
+
+
+def canonical_biome_name(name) -> str:
+    """One storage key for every spelling of the same biome."""
+    raw = str(name or "").strip()
+    if not raw:
+        return ""
+    key = re.sub(r"\s+", " ", raw).upper()
+    if key in BIOME_ALIASES:
+        return BIOME_ALIASES[key]
+    compact = re.sub(r"[^0-9A-Z\u3040-\u30FF\u4E00-\u9FFF]+", "", key)
+    return BIOME_ALIASES.get(compact, key)
+
+
+def biome_display_name(name) -> str:
+    """Human-readable label (the admin biome gets a clear English name)."""
+    canonical = canonical_biome_name(name)
+    return BIOME_DISPLAY_NAMES.get(canonical, canonical)
 
 # Canonical Roblox client executables + a tolerant client check: multi-instance
 # launchers commonly start secondary clients from a RENAMED copy of
@@ -379,7 +425,7 @@ def safe_request(
     - retries       : additional attempts on connection errors, read timeouts
       and chunked-encoding hiccups
     - backoff       : sleep multiplier between retries
-    - timeout       : per-attempt timeout, default 15s (was 0.5вЂ“5s in many
+    - timeout       : per-attempt timeout, default 15s (was 0.5-5s in many
       call sites, too aggressive for this network)
 
     Returns the Response on success, or None if every attempt failed.
@@ -527,24 +573,100 @@ def fandom_get(url: str, *, timeout: float = _DEFAULT_TIMEOUT, retries: int = 2,
     return None
 
 
-def is_network_available(hosts: list = None) -> bool:
-    """Quick connectivity probe. Returns True if any host responds."""
-    hosts = hosts or [
-        "https://raw.githubusercontent.com",
-        "https://sol-rng.fandom.com",
-        "https://discord.com",
-    ]
-    for host in hosts:
+# Hosts used to decide whether the line is good enough to touch the client.
+# Two Roblox endpoints on purpose: the game joins through ecsv2 even when
+# www.roblox.com loads, so a single host answer is not proof.
+NETWORK_PROBE_HOSTS = [
+    "https://www.roblox.com",
+    "https://ecsv2.roblox.com",
+    "https://raw.githubusercontent.com",
+    "https://sol-rng.fandom.com",
+    "https://discord.com",
+]
+
+
+_PROBE_LOCAL = threading.local()
+
+
+def _probe_session():
+    """Per-thread probe session without retries.
+
+    A probe must report the line right now; the shared session's 3 retries
+    turned one dead-line round into ~100 s for five hosts.
+    """
+    session = getattr(_PROBE_LOCAL, "session", None)
+    if session is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(max_retries=0, pool_connections=5, pool_maxsize=5)
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        session.headers.update({"User-Agent": _USER_AGENT})
+        _PROBE_LOCAL.session = session
+    return session
+
+
+def _probe_host(url: str, timeout: float = 6.0) -> bool:
+    """True when the host completed an HTTP exchange, whatever the status.
+
+    A 4xx/5xx still proves DNS + TCP + TLS + HTTP work; a TLS reset or a
+    timeout does not. stream=True closes before the body is downloaded.
+    """
+    try:
+        r = _probe_session().get(url, timeout=timeout, verify=True, stream=True)
         try:
-            r = _SHARED_SESSION.get(host, timeout=5, verify=True, stream=True)
-            try:
-                r.close()
-            except Exception:
-                pass
-            return True
+            r.close()
         except Exception:
-            continue
-    return False
+            pass
+        return True
+    except Exception:
+        return False
+
+
+def network_quality(hosts: list = None, timeout: float = 6.0) -> dict:
+    """One probe round over every host, with the Roblox part singled out.
+
+    The hosts are probed in parallel, so a dead line costs one timeout per
+    round instead of one timeout per host."""
+    hosts = list(hosts or NETWORK_PROBE_HOSTS)
+    results = {}
+    if hosts:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(hosts), thread_name_prefix="NetProbe") as pool:
+            futures = {pool.submit(_probe_host, h, timeout): h for h in hosts}
+            for future, host in futures.items():
+                try:
+                    results[host] = bool(future.result())
+                except Exception:
+                    results[host] = False
+    roblox = [h for h in hosts if "roblox.com" in h]
+    return {
+        "hosts": results,
+        "ok_count": sum(1 for ok in results.values() if ok),
+        "total": len(hosts),
+        "roblox_ok": any(results.get(h) for h in roblox),
+    }
+
+
+def is_network_available(hosts: list = None, *, rounds: int = 1, delay: float = 2.0,
+                         require_roblox: bool = False, min_hosts: int = 1,
+                         timeout: float = 6.0) -> bool:
+    """Connectivity check that can require several good rounds in a row.
+
+    One successful probe is not stability: a flapping line answers and dies
+    again. Callers that are about to kill/relaunch Roblox pass rounds=2..3
+    and delay between them, so a dropout in the middle fails the check.
+    """
+    rounds = max(1, int(rounds))
+    min_hosts = max(1, int(min_hosts))
+    for i in range(rounds):
+        quality = network_quality(hosts, timeout=timeout)
+        if quality["ok_count"] < min_hosts:
+            return False
+        if require_roblox and not quality["roblox_ok"]:
+            return False
+        if i + 1 < rounds and delay > 0:
+            time.sleep(delay)
+    return True
 
 # ── Biome category classification (based on Sol's RNG wiki data) ──
 # The wiki itself splits the regular world into "Weather" (Windy/Snowy/Rainy
@@ -591,7 +713,7 @@ BIOME_CATEGORIES: dict[str, str] = {
     "INCINERATOR":   BIOME_CATEGORY_EVENT,
     # Developer Event / Admin
     "THE HYPERSPACE REALM":   BIOME_CATEGORY_ADMIN,
-    "иµ¤гЃ„жєЂжњ€":              BIOME_CATEGORY_ADMIN,
+    "赤い満月":                BIOME_CATEGORY_ADMIN,
     "THE NULL'S EXISTENCE":  BIOME_CATEGORY_ADMIN,
     "THE CITADEL OF ORDERS": BIOME_CATEGORY_ADMIN,
 }
@@ -607,7 +729,7 @@ BIOME_CATEGORY_LABELS: dict[str, str] = {
 
 def get_biome_category(biome_name: str) -> str:
     """Return the category key for a biome, falling back to 'other'."""
-    return BIOME_CATEGORIES.get(biome_name.upper().strip(), BIOME_CATEGORY_OTHER)
+    return BIOME_CATEGORIES.get(canonical_biome_name(biome_name), BIOME_CATEGORY_OTHER)
 
 class ConfigVar:
     def __init__(self, config: dict, key: str, default=None):
@@ -1200,6 +1322,10 @@ _USERNAME_CHECK_TTL = 300.0         # s a confirmed/failed result is reused
 _ROBLOX_USERS_LOCK = threading.Lock()
 _ROBLOX_USERS_STATE = {"last": 0.0}
 _ROBLOX_USERS_MIN_INTERVAL = 2.0    # s between two users.roblox.com lookups
+# username -> (userid, checked_at); the userid is the stable account
+# identity, usernames can be changed by the account owner.
+_USERNAME_ID_CACHE: dict[str, tuple[str, float]] = {}
+_USERNAME_ID_TTL = 3600.0
 
 
 def _roblox_users_gate() -> None:
@@ -1261,10 +1387,51 @@ def _validate_roblox_username_uncached(raw, timeout=6):
             return False, "error", (
                 f"Username '{raw}' was not found on Roblox. "
                 "Check the spelling on the Webhook page.")
+        uid = str(hit.get("id") or "").strip()
+        if uid:
+            with _USERNAME_CHECK_LOCK:
+                _USERNAME_ID_CACHE[raw.lower()] = (uid, time.time())
         return True, "ok", ""
     except Exception:
         return True, "warn", ("Username format is valid; the online check is "
                               "unavailable right now (network). Starting anyway.")
+
+
+def roblox_userid_for_username(name, timeout=6):
+    """Roblox userid for a username, cached for an hour ('' when unknown).
+
+    Multi-instance ownership is decided by userid: the client log carries it
+    even when the account name is never written anywhere."""
+    raw = str(name or "").strip().lower()
+    if not raw:
+        return ""
+    now = time.time()
+    with _USERNAME_CHECK_LOCK:
+        hit = _USERNAME_ID_CACHE.get(raw)
+    if hit and now - hit[1] < _USERNAME_ID_TTL:
+        return hit[0]
+    _roblox_users_gate()
+    uid = ""
+    try:
+        resp = requests.post(
+            "https://users.roblox.com/v1/usernames/users",
+            json={"usernames": [raw], "excludeBannedUsers": False},
+            headers={"User-Agent": _USER_AGENT},
+            timeout=timeout,
+        )
+        data = (resp.json() or {}) if resp is not None and getattr(resp, "ok", False) else {}
+        for entry in data.get("data") or []:
+            if str(entry.get("name", "")).lower() == raw:
+                uid = str(entry.get("id", "") or "").strip()
+                break
+    except Exception:
+        uid = ""
+    if uid:
+        with _USERNAME_CHECK_LOCK:
+            if len(_USERNAME_ID_CACHE) > 200:
+                _USERNAME_ID_CACHE.clear()
+            _USERNAME_ID_CACHE[raw] = (uid, now)
+    return uid
 
 
 def validate_roblox_username(name, check_online=True, timeout=6):

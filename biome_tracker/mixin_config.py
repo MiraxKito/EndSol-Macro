@@ -263,7 +263,6 @@ class ConfigMixin:
             # ── Quest Board (passive self-sufficient quests) ─────────
             "quest_board_enabled": self.config.get("quest_board_enabled", False),
             "quest_board_check_interval_minutes": self.config.get("quest_board_check_interval_minutes", 15),
-            "quest_board_auto_accept": self.config.get("quest_board_auto_accept", True),
             "quest_board_play_with_fishing": self.config.get("quest_board_play_with_fishing", True),
             "quest_board_close_button": self.config.get("quest_board_close_button", [0, 0]),
             "quest_board_left_arrow": self.config.get("quest_board_left_arrow", [0, 0]),
@@ -422,7 +421,6 @@ class ConfigMixin:
                 "memory_match_attempt_gap": 0.8,
                 "quest_board_enabled": False,
                 "quest_board_check_interval_minutes": 15,
-                "quest_board_auto_accept": True,
                 "quest_board_play_with_fishing": True,
                 "quest_board_close_button": [0, 0],
                 "quest_board_left_arrow": [0, 0],

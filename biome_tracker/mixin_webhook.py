@@ -371,9 +371,10 @@ class WebhookMixin:
             "title_start": " BiOme sTarTed: GLITCHED ",
             "title_end": " ANOMALY FIXED ",
             "desc_start": (
-                "> **Spawn:** 1 in 30,000 per biome change (~1 in 11.2M/s)\n"
-                "> **Duration:** {duration} | **BT:** Native auras ignore Breakthrough\n"
-                "> **Exclusive Auras:** {auras} *(cannot be rolled outside Glitched)*\n"
+                "> **Spawn:** 1 in 30,000 on every biome change — the rarest biome in the game\n"
+                "> **Duration:** {duration} | **BT:** {bt} Breakthrough\n"
+                "> **Auras:** {count}, and none of them roll anywhere else\n"
+                "> {auras}\n"
                 "> \n"
                 "> *Glitches and errors all around the server.*"
             ),
@@ -384,9 +385,11 @@ class WebhookMixin:
             "title_start": "★ DREAMSPACE MANIFESTED ★",
             "title_end": "★ DREAMSPACE FADED ★",
             "desc_start": (
-                "> **Spawn:** 1 in 3,500,000/s during Normal biome\n"
-                "> **Duration:** {duration} | **BT:** No Breakthrough; spawns Heavenly Potions\n"
-                "> **Exclusive Auras:** {auras}\n"
+                "> **Spawn:** 1 in 3,500,000/s during Normal biome — the second rarest\n"
+                "> **Duration:** {duration} | **BT:** {bt} Breakthrough\n"
+                "> **Auras:** {count}, none of them through Breakthrough\n"
+                "> {auras}\n"
+                "> **Bonus:** Heavenly Potions can drop on the ground here\n"
                 "> \n"
                 "> *Reality bends. Dreams take shape. Roll now — the window is brief.*"
             ),
@@ -399,8 +402,10 @@ class WebhookMixin:
             "desc_start": (
                 "> ## ⟨ Welcome to the Digital Realm ⟩\n"
                 "> **Source:** Strange Controller / Biome Randomizer (1 in 5,000)\n"
-                "> **Duration:** {duration} | **BT:** {bt} Breakthrough | **{count} unique auras**\n"
-                "> **Exclusive Auras:** {auras}\n"
+                "> **Duration:** {duration} | **BT:** {bt} Breakthrough\n"
+                "> **Auras:** {count} in the biome ({bt_count} of them through Breakthrough)"
+                " + {excl_in_list} that roll nowhere else\n"
+                "> {auras}\n"
                 "> \n"
                 "> *The grid is live. 12 minutes to exploit it.*"
             ),
@@ -411,11 +416,13 @@ class WebhookMixin:
             "title_start": "◉ SINGULARITY FORMED ◉",
             "title_end": "◉ SINGULARITY COLLAPSED ◉",
             "desc_start": (
-                "> **Spawn:** 1 in 100 to replace STARFALL\n"
-                "> **Duration:** {duration} (or until ASTRAIOS rolled) | **BT:** {bt} Breakthrough\n"
-                "> **Key Aura:** GARGANTUA (1 in 430,000,000)\n"
+                "> **Spawn:** 1 in 100 to replace STARFALL (or via a Singularity Catalyst)\n"
+                "> **Duration:** {duration} — or until somebody rolls {key_aura}\n"
+                "> **BT:** {bt} Breakthrough | **Auras:** {count} ({bt_count} through Breakthrough, "
+                "{plain_count} only here)\n"
+                "> {auras}\n"
                 "> \n"
-                "> *A gravitational anomaly. 20 minutes — maximize every roll.*"
+                "> *A gravitational anomaly — and the one aura that ends it.*"
             ),
             "desc_end": "> ## ◉ Event Horizon Reached ◉\n> The singularity has collapsed. STARFALL may resume.",
         },
@@ -425,13 +432,58 @@ class WebhookMixin:
             "title_end": "✦ MEMORIES LET GO ✦",
             "desc_start": (
                 "> **Spawn:** Condensed Memory used inside Lost Forest (Nighttime only)\n"
-                "> **Duration:** {duration} | time locked to Nighttime | **{bt} multiplier**\n"
-                "> **Auras:** {count} native (4 special, 4 unique) + 4 exclusive\n"
+                "> **Duration:** {duration} | time locked to Nighttime | **{bt} Breakthrough**\n"
+                "> **Auras:** {count} in the biome ({bt_count} through Breakthrough)"
+                " + {excl_count} that roll nowhere else\n"
+                "> {auras}\n"
                 "> \n"
                 "> *Yet again, THEIR Memories Begin to Let Go...*\n"
                 "> *\"I will remember you again, I promise.\"*"
             ),
             "desc_end": "> ## ✦ The Forest Falls Silent ✦\n> The memories scatter as Nighttime lets go — until someone remembers again.",
+        },
+        # ── Halloween event biomes ───────────────────────────────────────
+        "PUMPKIN MOON": {
+            "color": 0xff8c1a,
+            "title_start": "☾ PUMPKIN MOON RISES ☾",
+            "title_end": "☾ PUMPKIN MOON SETS ☾",
+            "desc_start": (
+                "> **Spawn:** 1 in 4 per Nighttime — it replaces the normal biome\n"
+                "> **Duration:** {duration}\n"
+                "> **Auras:** {count} that only roll under the moon\n"
+                "> {auras}\n"
+                "> \n"
+                "> *The harvest moon is up. Jack-o'-lanterns are burning.*"
+            ),
+            "desc_end": "> ## ☾ The Moon Sets ☾\n> The pumpkins go dark — until the next night.",
+        },
+        "GRAVEYARD": {
+            "color": 0x5b8c5a,
+            "title_start": "⚰ GRAVEYARD OPENS ⚰",
+            "title_end": "⚰ GRAVEYARD CLOSES ⚰",
+            "desc_start": (
+                "> **Spawn:** 1 in 4 per Nighttime — it replaces the normal biome\n"
+                "> **Duration:** {duration}\n"
+                "> **Auras:** {count} that only roll among the graves\n"
+                "> {auras}\n"
+                "> \n"
+                "> *The fences are open. Something walked out.*"
+            ),
+            "desc_end": "> ## ⚰ The Graves Are Closed ⚰\n> The headstones sink back into the ground.",
+        },
+        "BLOOD RAIN": {
+            "color": 0x8b0000,
+            "title_start": "🩸 BLOOD RAIN 🩸",
+            "title_end": "🩸 THE RAIN STOPS 🩸",
+            "desc_start": (
+                "> **Spawn:** summoned with a Cursed Rune\n"
+                "> **Duration:** {duration}\n"
+                "> **Auras:** {count} that only roll in the rain\n"
+                "> {auras}\n"
+                "> \n"
+                "> *Warm rain on a cold night. It does not smell like rain.*"
+            ),
+            "desc_end": "> ## 🩸 The Rain Stops 🩸\n> The sky clears. Whatever it was, it is gone.",
         },
         "THE HYPERSPACE REALM": {
             "color": 0x9b59b6,
@@ -511,7 +563,12 @@ class WebhookMixin:
         minutes, rest = divmod(seconds, 60)
         return f"{minutes}m {rest}s" if rest else f"{minutes} min"
 
-    def _fill_rare_biome_facts(self, biome_meta, text):
+    # the aura that ends the biome, Singularity ends on Astraios
+    RARE_BIOME_KEY_AURA = {
+        "SINGULARITY": "Astraios",
+    }
+
+    def _fill_rare_biome_facts(self, biome_meta, text, biome_key=""):
         """Fill the changing facts of a rare-biome message from the live data.
 
         The copy is written by hand, but the duration and the aura list change
@@ -532,9 +589,98 @@ class WebhookMixin:
             text = text.replace("{auras}", ", ".join(auras) if auras else "Unknown")
             text = text.replace("{count}", str(len(auras)))
             text = text.replace("{bt}", f"{multiplier}x" if multiplier else "none")
+
+            # how many of them roll through Breakthrough
+            bt_names, plain_names, excl_extra, excl_in_list = self._classify_biome_auras(
+                biome_meta, biome_key, auras)
+            text = text.replace("{bt_count}", str(len(bt_names)))
+            text = text.replace("{plain_count}", str(len(plain_names)))
+            text = text.replace("{excl_count}", str(len(excl_extra)))
+            text = text.replace("{excl_in_list}", str(len(excl_in_list)))
+
+            key_aura = self.RARE_BIOME_KEY_AURA.get(str(biome_key or "").upper(), "")
+            if key_aura:
+                rarity = self._aura_rarity(key_aura)
+                text = text.replace(
+                    "{key_aura}",
+                    f"{key_aura.upper()}" + (f" (1 in {rarity:,})" if rarity else ""),
+                )
+            else:
+                text = text.replace("{key_aura}", "")
             return text
         except Exception:
             return text
+
+    def _classify_biome_auras(self, biome_meta, biome_key, native_names):
+        """Split the biome auras into (through Breakthrough, without,
+        exclusive outside the list, exclusive inside the list).
+
+        An aura rolls through Breakthrough when its in-biome chance is the
+        global rarity divided by the biome multiplier. The wiki rounds both
+        numbers, so the comparison needs a small tolerance.
+        """
+        bt, plain, excl_extra, excl_in_list = [], [], [], []
+        try:
+            from .aura_lookup import normalize_aura_name
+            native_norm = {normalize_aura_name(n) for n in native_names}
+            multiplier = biome_meta.get("breakthrough_multiplier")
+            for name in native_names:
+                entry = self._aura_data_by_name(name)
+                if not entry or not multiplier:
+                    plain.append(name)
+                    continue
+                try:
+                    rar = float(entry.get("rarity"))
+                    nat = float(entry.get("native_rarity"))
+                except (TypeError, ValueError):
+                    plain.append(name)
+                    continue
+                # the wiki rounds both numbers
+                tolerance = max(2.0, rar * 0.005)
+                if abs(nat * float(multiplier) - rar) <= tolerance:
+                    bt.append(name)
+                else:
+                    plain.append(name)
+            if biome_key:
+                for key, entry in (self.auras_data or {}).items():
+                    if not isinstance(entry, dict):
+                        continue
+                    ex = str((entry.get("exclusive_biome") or [""])[0] or "").upper()
+                    if ex != str(biome_key).upper():
+                        continue
+                    nm = str(entry.get("name") or key)
+                    if normalize_aura_name(nm) in native_norm:
+                        excl_in_list.append(nm)
+                    else:
+                        excl_extra.append(nm)
+        except Exception:
+            pass
+        return bt, plain, excl_extra, excl_in_list
+
+    def _aura_data_by_name(self, name):
+        """The aura record of a name, matched by the normalized form."""
+        try:
+            from .aura_lookup import normalize_aura_name
+            target = normalize_aura_name(name)
+            for key, entry in (self.auras_data or {}).items():
+                if not isinstance(entry, dict):
+                    continue
+                if normalize_aura_name(entry.get("name") or key) == target:
+                    return entry
+        except Exception:
+            pass
+        return None
+
+    def _aura_rarity(self, name):
+        """The global rarity of an aura, formatted for the message."""
+        entry = self._aura_data_by_name(name)
+        if not entry:
+            return None
+        try:
+            value = int(entry.get("rarity"))
+        except (TypeError, ValueError):
+            return None
+        return value if value > 0 else None
 
     def build_biome_webhook_description(self, biome, event_type, message_type="Test",
                                         custom_title=None, custom_desc=None,
@@ -689,11 +835,13 @@ class WebhookMixin:
         # Do not use the embed title field as well, otherwise Discord displays
         # the title twice when custom rare copy also contains a heading.
         if event_type == "start":
-            if is_rare or is_admin:
-                custom_rare = self.RARE_BIOME_CUSTOM.get(biome) or {}
+            custom_rare = self.RARE_BIOME_CUSTOM.get(biome) or {}
+            # an event biome only takes this branch when it has its own
+            # text, otherwise it loses the title
+            if is_rare or is_admin or (is_event and custom_rare):
                 unique_title = (user_rare_overrides.get("title_start") if user_rare_overrides else None) or (custom_rare.get("title_start") if custom_rare else None)
                 unique_desc = (user_rare_overrides.get("desc_start") if user_rare_overrides else None) or (custom_rare.get("desc_start") if custom_rare else None)
-                unique_desc = self._fill_rare_biome_facts(biome_meta, unique_desc)
+                unique_desc = self._fill_rare_biome_facts(biome_meta, unique_desc, biome)
 
                 has_custom = bool(custom_title_value or custom_description_value)
 
@@ -766,8 +914,8 @@ class WebhookMixin:
                     parts.extend(["", extra])
                 description = "\n".join(parts)
         else:
-            if is_rare or is_admin:
-                custom_rare = self.RARE_BIOME_CUSTOM.get(biome) or {}
+            custom_rare = self.RARE_BIOME_CUSTOM.get(biome) or {}
+            if is_rare or is_admin or (is_event and custom_rare):
                 unique_title = (user_rare_overrides.get("title_end") if user_rare_overrides else None) or (custom_rare.get("title_end") if custom_rare else None)
                 unique_desc = (user_rare_overrides.get("desc_end") if user_rare_overrides else None) or (custom_rare.get("desc_end") if custom_rare else None)
 
@@ -1010,12 +1158,17 @@ class WebhookMixin:
             if hasattr(self, "_webhook_aura_map"):
                 delattr(self, "_webhook_aura_map")
         if not hasattr(self, "_webhook_aura_map"):
-            self._webhook_aura_map = {
-                _normalize_aura_lookup(key): key
-                for key in self.auras_data
-                if _normalize_aura_lookup(key)
-            }
-        real_key = self._webhook_aura_map.get(_normalize_aura_lookup(aura_name))
+            from .aura_lookup import build_aura_lookup
+            (self._webhook_aura_map,
+             self._webhook_aura_norm_map,
+             self._webhook_aura_words_map) = build_aura_lookup(self.auras_data)
+        from .aura_lookup import lookup_aura_key
+        real_key = lookup_aura_key(
+            aura_name,
+            self._webhook_aura_map,
+            self._webhook_aura_norm_map,
+            self._webhook_aura_words_map,
+        )
         aura_info = {}
         if real_key:
             aura_info = self.auras_data.get(real_key, {}) or {}

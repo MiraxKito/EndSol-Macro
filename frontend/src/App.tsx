@@ -5,6 +5,7 @@ import { ToastProvider } from "./contexts/ToastContext";
 import { MusicPlayerProvider } from "./contexts/MusicPlayerContext";
 import MusicPlayerPanel from "./components/MusicPlayerPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import HalloweenAmbience from "./components/HalloweenAmbience";
 import Sidebar from "./components/Sidebar";
 import HeaderBar from "./components/HeaderBar";
 import NoticePage from "./pages/NoticePage";
@@ -575,6 +576,7 @@ function App() {
         </div>
       )}
       {isGlitching && <GlitchOverlay />}
+      <HalloweenAmbience />
     </div>
   );
 

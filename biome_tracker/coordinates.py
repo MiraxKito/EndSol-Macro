@@ -139,12 +139,10 @@ def record_calibration(config: dict[str, Any], key: str, value: list[int] | tupl
 
 
 def rect_from_resolution(resolution: str) -> tuple[int, int, int, int] | None:
-    """Guess the client rectangle a preset was captured on from its resolution.
+    """Client rectangle of a preset that only knows its resolution.
 
-    Only the screen size is known, so the rectangle is assumed to start at the
-    top left corner — that is what a fullscreen client looks like. A preset
-    that was made in a window carries its own "client_rect" and does not need
-    this fallback.
+    A fullscreen client starts at the top left, so that is the guess. A preset
+    made in a window has its own client_rect and never needs this.
     """
     text = str(resolution or "").strip().lower().replace(" ", "")
     if not text:
@@ -182,12 +180,11 @@ def normalize_calibration_values(
     reference: tuple[int, int, int, int] | None,
     current: tuple[int, int, int, int] | None = None,
 ) -> tuple[dict[str, Any], dict[str, list[int]]]:
-    """Turn pixel coordinates captured on `reference` into normalized metadata.
+    """Normalize coordinates captured on `reference`.
 
-    Returns the metadata (the portable part) and the coordinates projected
-    onto the current client rectangle, so a calibration that was made on
-    another resolution or in another window mode still lands on the right
-    spot after it is imported.
+    Returns the metadata and the coordinates projected onto the current
+    client rectangle, so a calibration from another resolution still lands
+    on the right spot.
     """
     meta_map: dict[str, Any] = {}
     projected: dict[str, list[int]] = {}

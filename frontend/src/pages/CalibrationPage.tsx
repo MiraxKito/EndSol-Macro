@@ -500,6 +500,9 @@ export default function CalibrationPage() {
                     <a href="https://www.youtube.com/watch?v=dZzQytUMlCE" target="_blank" rel="noreferrer">
                         https://www.youtube.com/watch?v=dZzQytUMlCE
                     </a>
+                    <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
+                        That video is the old Coteab Macro tutorial - it is not by the EndSol author and it does not show the current version of the macro.
+                    </div>
                 </div>
             </div>
 

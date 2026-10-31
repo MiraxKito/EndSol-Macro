@@ -151,7 +151,7 @@ class GuiMixin:
                 except Exception:
                     pass
             try:
-                self.status_label.config(text=f"Status: Viewing вЂ” {name}")
+                self.status_label.config(text=f"Status: Viewing - {name}")
             except Exception:
                 pass
 

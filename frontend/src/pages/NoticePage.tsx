@@ -12,7 +12,25 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
-    <div className="card"><div className="card-header"><div><h3>v1.1.2 — Calibrations that follow your screen, a calmer music player, more remote controls</h3><p>The macro adapts to your resolution and window size, the music behaves, and Dry mode really keeps its hands off the game</p></div></div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.3 — Auras the game names differently, correct rare biome messages, a calmer Sim</h3><p>True Jade and friends are finally detected, the rare biome messages carry the real numbers, and the simulator's animations no longer jump</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Remote Control lists its switches:</b> <code>/toggle</code> without a name now prints every feature with its description and whether it is on, so nothing has to be guessed. The panel shows the same list.</li>
+        <li><b>Halloween theming added.🎃</b></li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Auras the game names differently are found now:</b> True Jade and the other auras the game logs in its own order were never announced — they are now, and their names are written the way the game writes them.</li>
+        <li><b>The rare biome messages have the right numbers:</b> the Singularity message now names the aura that actually ends the biome, and the aura counts match the game.</li>
+        <li><b>The macro does not stay blocked after a network problem:</b> if the internet drops while the macro is running, it parks itself and starts again by itself when the connection is back — and every feature (fishing included) works again instead of staying locked.</li>
+        <li><b>A game that stopped at the Home screen is noticed:</b> if the client comes back from a connection problem without joining, the macro reconnects instead of clicking into the menu.</li>
+        <li><b>Offline recovery really restarts the game:</b> when the internet returns, the macro closes the old game window, opens a fresh one and resumes only after the game is actually in.</li>
+        <li><b>Multiple Instances stay independent:</b> a reconnect or failsafe closes only the main window, other accounts keep running.</li>
+        <li><b>Multiple Instances keep the accounts apart:</b> a window is recognized by the Roblox account id now that the game no longer writes player names to its logs, and main-window actions never land in another account's window.</li>
+        <li><b>Cleaner logs and lighter background work:</b> every log line now has a time, the log file no longer grows without limit, and repeated background checks run less often.</li>
+        <li><b>Only a real game entry counts as a rejoin:</b> the macro waits for the game's in-game status, nothing else; if the Start screen does not become the game within three minutes, it checks the connection and reopens the game instead of clicking forever.</li>
+        <li><b>The daily summary shows only the date:</b> no timezone clutter in the Discord message anymore.</li>
+      </ul></div>
+    </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.2 — Calibration polish & non-minor fixes</h3><p>Calibrations follow your screen, a calmer music player, more remote controls</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Calibrations follow your screen:</b> the points you calibrate now stay where they belong when you change the resolution, the window size or the Windows scaling. A calibration file or preset from someone else is fitted to your own screen when you import it.</li>
         <li><b>Remote Control gets new commands:</b> <code>/toggle</code> switches a feature on or off (fishing, Dry mode, potion crafting, …), <code>/logs</code> sends the last lines of the macro log, <code>/biome</code> shows the current biome and the last aura, <code>/stats</code> shows today's totals and <code>/restart_macro</code> restarts the macro without closing Roblox.</li>

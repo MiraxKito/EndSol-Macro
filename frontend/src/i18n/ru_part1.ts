@@ -156,8 +156,6 @@ export const RU_P1: Record<string, string> = {
     "Failed to add item": "Не удалось добавить предмет",
     "Remove": "Удалить",
     "Delete": "Удалить",
-    "Dry-run mode (log actions without performing them)": "Dry-run режим (записывать действия в лог без выполнения)",
-    "The macro detects everything and writes to the log what it WOULD do, but takes no action. Great for testing calibrations.": "Макрос детектит всё и пишет в лог, что он БЫ сделал, но ничего не выполняет. Удобно для проверки калибровок.",
     "Daily stats webhook (totals for the day, resets at 00:00 UTC)": "Ежедневная статистика в вебхук (итоги за день, сброс в 00:00 UTC)",
     "Sends one Discord message per day right after the 00:00 UTC reset with that day's totals (auras, biomes, Memory Match pairs, fish, macro runtime). Data is kept in %LOCALAPPDATA%\\EndSolMacro\\daily_stats.json and survives restarts.": "Раз в день сразу после сброса в 00:00 UTC отправляет в Discord итоги за сутки (ауры, биомы, пары Memory Match, рыба, время работы макроса). Данные хранятся в %LOCALAPPDATA%\\EndSolMacro\\daily_stats.json и не сбрасываются при перезапуске.",
     "Config Profiles": "Профили настроек",

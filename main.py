@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.2"
+current_version = "v1.1.3"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
-# but gets its own tag (e.g. "v1.1.2-fix" while the version stays "v1.1.2"),
+# but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.2"
+current_release_tag = "v1.1.3"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -355,6 +355,37 @@ def _cfg_bool(cfg, key, default=False):
     except Exception:
         return bool(default)
 
+_LOG_LINE_STAMP_RE = re.compile(r"^\[\d{2}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}\]")
+_LOG_ROTATE_LIMIT = 10 * 1024 * 1024
+_LOG_ROTATE_CHECK_BYTES = 256 * 1024
+_LOG_ROTATE_LOCK = threading.Lock()
+_LOG_WRITERS = []
+
+
+def _rotate_macro_logs():
+    """Roll macro_logs.txt to .bak once it passes the size limit.
+
+    Windows refuses to rename a file with an open handle, so every writer is
+    closed first and reopens on its next write.
+    """
+    with _LOG_ROTATE_LOCK:
+        path = LOGS_DIR / "macro_logs.txt"
+        try:
+            if path.stat().st_size <= _LOG_ROTATE_LIMIT:
+                return
+        except OSError:
+            return
+        for writer in list(_LOG_WRITERS):
+            writer._close_handle()
+        backup = path.with_suffix(".txt.bak")
+        try:
+            if backup.exists():
+                backup.unlink()
+            path.rename(backup)
+        except OSError:
+            pass
+
+
 class LoggerWriter:
     def __init__(self, filename="macro_logs.txt", original_stream=None):
         self.terminal = original_stream
@@ -363,12 +394,11 @@ class LoggerWriter:
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         self.filename = str(LOGS_DIR / Path(filename).name)
         self._fh = None
-        # persistent append handle. The previous write() opened and
-        # closed the log file for EVERY printed line - a filesystem
-        # open/close syscall pair (plus an Antimalware scan) per log line,
-        # on a process that logs constantly. The handle is kept open and
-        # only reopened when the file disappears (the 10 MB rotation in
-        # mixin_detection renames it to .bak).
+        self._pending = ""
+        self._unchecked = 0
+        _LOG_WRITERS.append(self)
+        # The handle stays open: reopening the log per printed line was an
+        # open/close + AV scan on every line. _rotate_macro_logs closes it.
 
     def _handle(self):
         fh = self._fh
@@ -388,6 +418,43 @@ class LoggerWriter:
             self._fh = None
         return self._fh
 
+    def _close_handle(self):
+        fh = self._fh
+        self._fh = None
+        if fh is not None:
+            try:
+                fh.flush()
+                fh.close()
+            except Exception:
+                pass
+
+    @staticmethod
+    def _stamp(line):
+        """Prefix one log line with the time it was written.
+
+        append_log() lines are already stamped; traceback continuations start
+        with whitespace and stay attached to their header line."""
+        if not line.strip() or _LOG_LINE_STAMP_RE.match(line) or line[:1].isspace():
+            return line
+        return f"[{datetime.now().strftime('%d/%m/%y %H:%M:%S')}] {line}"
+
+    def _write_complete(self, line):
+        data = self._stamp(line) + "\n"
+        # rotation closes handles from another thread, so the write and its
+        # flush share the same lock
+        with _LOG_ROTATE_LOCK:
+            fh = self._handle()
+            if fh is None:
+                return
+            try:
+                fh.write(data)
+                self._unchecked += len(data)
+            except Exception:
+                self._close_handle()
+        if self._unchecked >= _LOG_ROTATE_CHECK_BYTES:
+            self._unchecked = 0
+            _rotate_macro_logs()
+
     def write(self, message):
         if self.terminal is not None:
             try:
@@ -402,10 +469,24 @@ class LoggerWriter:
             except Exception:
                 pass
         try:
-            fh = self._handle()
-            if fh is not None:
-                fh.write(message)
-                fh.flush()
+            if not message:
+                return
+            # print() calls write() twice (text, then "\n"); hold the tail
+            # until the newline arrives so the whole line gets one stamp.
+            self._pending += message
+            if "\n" not in self._pending:
+                return
+            complete = self._pending.split("\n")
+            self._pending = complete.pop()
+            for line in complete:
+                self._write_complete(line)
+            with _LOG_ROTATE_LOCK:
+                fh = self._handle()
+                if fh is not None:
+                    try:
+                        fh.flush()
+                    except Exception:
+                        self._close_handle()
         except Exception:
             pass
 
@@ -415,6 +496,19 @@ class LoggerWriter:
                 self.terminal.flush()
             except Exception:
                 pass
+        try:
+            if self._pending:
+                line, self._pending = self._pending, ""
+                self._write_complete(line)
+                with _LOG_ROTATE_LOCK:
+                    fh = self._handle()
+                    if fh is not None:
+                        try:
+                            fh.flush()
+                        except Exception:
+                            self._close_handle()
+        except Exception:
+            pass
 
 sys.stdout = LoggerWriter("macro_logs.txt", sys.stdout)
 sys.stderr = LoggerWriter("macro_logs.txt", sys.stderr)
@@ -735,7 +829,12 @@ class Api:
                 except Exception: data = {}
             if isinstance(data, dict):
                 # Defensive: TIME is not a detectable biome and never renders.
-                return {k: v for k, v in data.items() if k.strip().upper() != "TIME"}
+                try:
+                    from biome_tracker.base_support import NON_BIOME_STATES
+                except Exception:
+                    NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
+                return {k: v for k, v in data.items()
+                        if str(k).strip().upper() not in NON_BIOME_STATES}
             return {}
         return {}
 
@@ -1566,13 +1665,6 @@ class Api:
             cfg["fishing_failsafe_rejoin"] = False
 
         save_config(cfg)
-        # The dry-run mode lives in the input layer, so the switch has to be
-        # pushed down as soon as the setting changes.
-        try:
-            from biome_tracker.input_proxy import set_dry_run
-            set_dry_run(bool(cfg.get("dry_run", False)))
-        except Exception:
-            pass
         if self._tracker:
             if not isinstance(getattr(self._tracker, "config", None), dict):
                 self._tracker.config = {}
@@ -2255,6 +2347,23 @@ class Api:
             self._fishing_runtime_state["rejoin_in_progress"] = False
             self._fishing_runtime_state["force_sell_on_next_cycle"] = True
 
+        # Never fish from the loading screen / main menu: clicks there start
+        # nothing and the no-minigame failsafe then kills a client that was
+        # still loading (26.10.2026 02:38).
+        try:
+            if not t.is_in_game_now():
+                if not self._fishing_runtime_state.get("waiting_in_game"):
+                    self._fishing_runtime_state["waiting_in_game"] = True
+                    try:
+                        t.append_log(
+                            "[FishingMode] Waiting for the client to reach the game before fishing.")
+                    except Exception:
+                        pass
+                return False
+            self._fishing_runtime_state["waiting_in_game"] = False
+        except Exception:
+            pass
+
         _STALE_TIMEOUT = 240
         now = time.time()
         blocking_flags = ("auto_pop_state",)
@@ -2304,6 +2413,18 @@ class Api:
 
     def _on_fishing_failsafe_timeout(self):
         if not self._tracker: return
+
+        # The failsafe only reopens the client when it is actually inside the
+        # game. Outside it (loading, menu, dropped session) there is nothing
+        # to recover from - killing the client would just interrupt loading.
+        try:
+            if not self._tracker.is_in_game_now(force=True):
+                self._tracker.append_log(
+                    "[FishingMode] Failsafe reached outside the game - waiting instead of rejoining.")
+                return
+        except Exception:
+            pass
+
         biome = str(getattr(self._tracker, "current_biome", "") or "").upper().strip()
 
         # Don't kill Roblox during a rare biome — wait for it to end
@@ -2324,7 +2445,7 @@ class Api:
         # switches OFF with a background watcher that restarts and rejoins
         # once the connection is stable again.
         try:
-            if not self._tracker._network_is_up():
+            if not self._tracker._network_ready_for_reconnect():
                 self._tracker.append_log(
                     "[FishingMode] Failsafe reached but the internet connection is down - "
                     "switching to offline mode instead of reconnecting."
@@ -3103,7 +3224,8 @@ class Api:
                     if not keybind: return
                     keys = [key.strip() for key in keybind.split('+')]
                     time.sleep(2)
-                    pyautogui.hotkey(*keys)
+                    import pyautogui as _input
+                    _input.hotkey(*keys)
                  except Exception as e:
                     print(f"Error testing aura keybind: {e}")
              threading.Thread(target=test_record, daemon=True).start()
@@ -3116,7 +3238,8 @@ class Api:
                     if not keybind: return
                     keys = [key.strip() for key in keybind.split('+')]
                     time.sleep(2)
-                    pyautogui.hotkey(*keys)
+                    import pyautogui as _input
+                    _input.hotkey(*keys)
                  except Exception as e:
                     print(f"Error testing biome keybind: {e}")
              threading.Thread(target=test_record, daemon=True).start()
@@ -3449,6 +3572,16 @@ class Api:
                     meta_map.pop(key, None)
             cfg["_calibration_meta"] = meta_map
             cfg.update(projected or valid)
+            # The file knows the window mode it was made in. Keeping it lets
+            # the window guard restore the right mode (fullscreen vs windowed)
+            # instead of forcing the default fullscreen onto a windowed setup.
+            imported_mode = str(payload.get("mode", "") or "").strip()
+            if imported_mode:
+                cfg["calibration_preset_mode"] = imported_mode
+            if payload.get("resolution"):
+                cfg["calibration_preset_resolution"] = str(payload.get("resolution"))
+            if payload.get("scale"):
+                cfg["calibration_preset_scale"] = str(payload.get("scale"))
             save_config(cfg)
             if self._tracker:
                 self._tracker.config.update(cfg)
@@ -3748,6 +3881,22 @@ def main():
                 tracker.on_status_change = lambda status: api._emit_macro_status()
                 tracker.on_remote_start = lambda: api.set_biome_detection(True)
                 tracker.on_remote_stop = lambda: api.set_biome_detection(False)
+
+                def _remote_save_config(changes):
+                    """Apply a feature switch from the Discord bot.
+
+                    save_config() REPLACES the whole config, so the change has
+                    to be merged into the current one - passing a partial dict
+                    would wipe every other setting.
+                    """
+                    try:
+                        base = dict(api.get_config() or {})
+                        base.update(changes or {})
+                        api.save_config(api._merge_config_with_defaults(base))
+                    except Exception as exc:
+                        print(f"[Remote] Could not save the feature switch: {exc}")
+
+                tracker.on_remote_save_config = _remote_save_config
                 api.set_window(window)
 
                 # Panel version customization must never go stale: when the

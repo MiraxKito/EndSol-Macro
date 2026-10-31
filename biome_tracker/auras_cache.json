@@ -1323,7 +1323,7 @@
     "description": "Undead is a Unique tier aura added prior to the Main Update, and has a 1 in 12,000 chance of being rolled and 1 in 2,000 chance in the Hell.",
     "flags": [],
     "_metadata_source": "fandom",
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UndeadCollection.gif",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UndeadUpdateCollection.gif",
     "native_from_biomes": [
       "HELL"
     ],
@@ -5641,7 +5641,7 @@
     "flags": [],
     "_metadata_source": "fandom",
     "obtainment_type": "exclusive",
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Placeholder.png",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CorLunaeCollection.gif",
     "exclusive_biomes": [
       "THE RADIANT FOREST"
     ],

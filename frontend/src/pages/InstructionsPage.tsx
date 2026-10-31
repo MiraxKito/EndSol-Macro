@@ -63,12 +63,12 @@ export default function InstructionsPage() {
 
       <Section icon="🧠" title="Memory Match">
         <p>Memory Match opens the mini-game, detects the 5×4 card grid from the calibrated region, matches pairs by image similarity, and closes the game when the board disappears.</p>
-        <ul><li>Calibrate the grid region, the Start button, and the Close button in <b>Macro Calibrations</b> before enabling.</li><li><b>Check interval</b> controls how often the loop attempts a game (default 60 minutes).</li><li><b>Play during fishing mode</b> allows the loop to run alongside fishing; the macro pauses foreground actions safely via the shared scheduler.</li><li><b>Playback speed multiplier</b> speeds up or slows down the click sequence (1.0 = original timing).</li></ul>
+        <ul><li>Calibrate the grid region, the Start button, and the Close button in <b>Macro Calibrations</b> before enabling.</li><li><b>Check interval</b> controls how often the loop attempts a game (default 60 minutes).</li><li><b>Play Memory Match during fishing mode</b> lives on the <b>Fishing</b> page and allows the loop to run alongside fishing; the macro pauses foreground actions safely via the shared scheduler.</li><li><b>Playback speed multiplier</b> speeds up or slows down the click sequence (1.0 = original timing).</li></ul>
       </Section>
 
       <Section icon="📜" title="Quest Board">
         <p>Quest Board walks to the board (optional custom path), opens it with <b>E</b>, reads each quest name with OCR, then accepts, dismisses, or claims it depending on your settings.</p>
-        <ul><li>Calibrate the OCR region, Accept / Claim / Dismiss buttons, the left and right arrows, and the Close button.</li><li><b>Quest types — take or dismiss:</b> choose per category which quests the macro accepts (hunts, Meditation I/II, Breakthroughs) and which it dismisses (fishing, player hunts, deliveries, tutorial tasks). Unknown quests are dismissed for safety.</li><li><b>Check interval</b> and <b>Play during fishing mode</b> behave like the Memory Match options.</li></ul>
+        <ul><li>Calibrate the OCR region, Accept / Claim / Dismiss buttons, the left and right arrows, and the Close button.</li><li><b>Quest types — take or dismiss:</b> choose per category which quests the macro accepts (hunts, Meditation I/II, Breakthroughs) and which it dismisses (fishing, player hunts, deliveries, tutorial tasks). Unknown quests are dismissed for safety.</li><li><b>Check interval</b> behaves like the Memory Match option, and <b>Play Quest Board during fishing mode</b> is on the <b>Fishing</b> page.</li></ul>
       </Section>
 
       <Section icon="📖" title="Sol's Book">

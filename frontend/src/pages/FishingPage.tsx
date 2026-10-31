@@ -276,11 +276,27 @@ export default function FishingPage() {
                         </div>
                     </div>
                 )}
+
+                <div className="form-label" style={{ fontWeight: 600, marginTop: "12px" }}>Features that keep running while fishing:</div>
+
+                <ToggleSwitch
+                    label="Play Memory Match during fishing mode"
+                    description="Allow the Memory Match loop to run while fishing mode is active."
+                    checked={config.memory_match_play_on_fishing !== false}
+                    onChange={(val) => updateConfig("memory_match_play_on_fishing", val)}
+                />
+
+                <ToggleSwitch
+                    label="Play Quest Board during fishing mode"
+                    description="Allow the Quest Board loop to run while fishing mode is active."
+                    checked={config.quest_board_play_with_fishing !== false}
+                    onChange={(val) => updateConfig("quest_board_play_with_fishing", val)}
+                />
                 </>}
 
                 {fishingMode && (
                     <div className="info-banner" style={{ marginTop: "10px" }}>
-                        Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Fishing auto-merchant can still run if enabled above.
+                        Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.
                     </div>
                 )}
             </div>

@@ -51,6 +51,11 @@ RETIRED_CONFIG_KEYS = frozenset({
     # would suppress the new update notice for every existing config. The
     # working replacement key is update_notifications_disabled (default False).
     "dont_ask_for_update",
+    # Quest Board always accepts the quests it can complete, so the switch had
+    # no meaning left.
+    "quest_board_auto_accept",
+    # Dry-run mode was removed entirely; old configs may still carry the key.
+    "dry_run",
 })
 
 def _remove_retired_config_keys(data: dict[str, Any]) -> bool:

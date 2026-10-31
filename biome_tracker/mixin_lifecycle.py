@@ -27,13 +27,11 @@ class LifecycleMixin:
         self._thread_gen[threading.get_ident()] = getattr(self, "_detection_gen", 0)
 
     def _calibration_watch_loop(self):
-        """Keep the calibration coordinates in step with the Roblox window.
+        """Follow the Roblox window with the calibration points.
 
-        The normalized metadata is the truth — the pixel values are only the
-        projection onto the client area as it is right now. Whenever the
-        window is moved, resized or the game switches to another resolution
-        the coordinates are recalculated, so a calibration made in another
-        window mode still lands on the right spot.
+        The metadata is the truth, the pixels are only where it points right
+        now. When the window moves or the resolution changes they are
+        recalculated.
         """
         while True:
             try:
@@ -43,7 +41,9 @@ class LifecycleMixin:
                     self._refresh_calibration_pixels(rect)
             except Exception:
                 pass
-            time.sleep(1.5)
+            # Window geometry changes only when the user moves/resizes the
+            # client; 3 s keeps the always-on watcher almost free.
+            time.sleep(3.0)
 
     def _refresh_calibration_pixels(self, rect):
         """Recalculate the stored coordinates for the current client area."""
@@ -84,14 +84,6 @@ class LifecycleMixin:
 
         self.logs_dir = os.path.join(os.getenv('LOCALAPPDATA'), 'Roblox', 'logs')
         self.config = self.load_config()
-        # The dry-run mode belongs to the input layer, so it has to follow
-        # the config from the very beginning.
-        try:
-            from .input_proxy import set_dry_run, set_log_sink
-            set_dry_run(bool(self.config.get("dry_run", False)))
-            set_log_sink(self.dry_run_log)
-        except Exception:
-            pass
         # The calibration coordinates follow the Roblox window — see
         # _calibration_watch_loop.
         self._calibration_rect = None
@@ -175,6 +167,11 @@ class LifecycleMixin:
         self.stop_sent = False
         self.just_reconnected = False
         self.reconnect_confirm_deadline = None
+        # True only while the offline watcher is relaunching into the game;
+        # start_detection keeps reconnecting_state set until the cycle ends.
+        self._join_pending = False
+        self._last_in_game_probe = 0.0
+        self._ingame_lost_since = 0.0
 
         self.last_position = 0
         self._run_flag = False
@@ -184,7 +181,6 @@ class LifecycleMixin:
         self.detection_thread = None
         self.lock = threading.Lock()
         self._log_lock = threading.Lock()
-        self._log_timer = None
         self.biome_history = []
 
         # item use
@@ -258,7 +254,6 @@ class LifecycleMixin:
         # Quest Board automation (self-sufficient quests only)
         self.quest_board_enabled_var = ConfigVar(self.config, "quest_board_enabled", False)
         self.quest_board_check_interval_var = ConfigVar(self.config, "quest_board_check_interval_minutes", "15")
-        self.quest_board_auto_accept_var = ConfigVar(self.config, "quest_board_auto_accept", True)
         self.quest_board_play_with_fishing_var = ConfigVar(self.config, "quest_board_play_with_fishing", True)
         self.anti_afk_interval_var = ConfigVar(self.config, "anti_afk_interval", "5")
         self.auto_reconnect_var   = ConfigVar(self.config, "auto_reconnect", False)
@@ -338,7 +333,7 @@ class LifecycleMixin:
                 ("check_merchant", "", "Use merchant teleporter and check for merchant."),
                 ("use", "{item_name} {amount}", "Use an item remotely."),
                 ("rejoin", "", "Close Roblox to force rejoin (requires Auto Reconnect enabled)."),
-                ("toggle", "{feature} [on|off]", "Turn a macro feature on or off (fishing, dryrun, idle, potion, ...)."),
+                ("toggle", "{feature} [on|off]", "Turn a macro feature on or off (fishing, idle, potion, ...)."),
                 ("logs", "[lines]", "Send the last lines of the macro log."),
                 ("biome", "", "Show the current biome, the last aura and the biome counts."),
                 ("stats", "", "Show today's macro stats."),

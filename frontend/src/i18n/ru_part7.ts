@@ -510,9 +510,12 @@ export const RU_P7: Record<string, string> = {
     "Check merchant on roblox chat (OCR) every x fishes": "Проверять мерчанта в чате Roblox (OCR) каждые x уловов",
     "Fishing actions delay (in miliseconds)": "Задержка действий рыбалки (в мс)",
     "Fishing failsafe (rejoin if timeout)": "Фейлсейф рыбалки (реконнект по таймауту)",
-    "Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Fishing auto-merchant can still run if enabled above.":
-        "Режим рыбалки активен. Перемещения, крафт зелий, периодические скриншоты, скриншоты аур, забор дневных квестов и другие несущественные действия мыши приостановлены. Авто-мерчант рыбалки может работать, если включён выше.",
+    "Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.":
+        "Режим рыбалки активен. Перемещения, крафт зелий, периодические скриншоты, скриншоты аур, забор дневных квестов и другие несущественные действия мыши приостановлены. Авто-мерчант, BR/SC, Memory Match и квестборд могут работать, если включены выше.",
     "Fishing Path Playback Multiplier (FPS Compensation)": "Множитель скорости рыболовного пути (компенсация FPS)",
+    "Features that keep running while fishing:": "Функции, продолжающие работать при рыбалке:",
+    "Play Memory Match during fishing mode": "Играть в Memory Match в режиме рыбалки",
+    "Play Quest Board during fishing mode": "Работать с квестбордом в режиме рыбалки",
     "⚠️ If you set fish path multiplier below 1.0, the macro will automatically default it back to 1.0 :aga:":
         "⚠️ Если задать множитель рыболовного пути ниже 1.0, макрос автоматически вернёт 1.0 :aga:",
     "Edit these in Macro Calibrations > Fishing Calibration": "Измените это в Macro Calibrations > Fishing Calibration",

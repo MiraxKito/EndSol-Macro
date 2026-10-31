@@ -197,12 +197,6 @@ export default function OtherFeaturesPage() {
                 </div>
 
                 <ToggleSwitch
-                    label={t("Dry-run mode (log actions without performing them)")}
-                    description={t("The macro detects everything and writes to the log what it WOULD do, but takes no action. Great for testing calibrations.")}
-                    checked={config.dry_run || false}
-                    onChange={(val) => updateConfig("dry_run", val)}
-                />
-                <ToggleSwitch
                     label={t("Panel GPU acceleration")}
                     description={t("Lets the panel use your graphics card for rendering instead of the CPU. Can noticeably improve FPS in Sol's Book and heavy pages. If the panel shows glitches or a black screen, turn this off again. Takes effect after a restart.")}
                     checked={config.webview_gpu_acceleration === true}

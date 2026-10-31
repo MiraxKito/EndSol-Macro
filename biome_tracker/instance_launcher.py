@@ -1035,7 +1035,10 @@ def _running_accounts() -> dict[str, list[int]]:
                 # every client it started, even before the client logged in.
                 name = launched_pid_account(pid)
                 if not name:
-                    name = str(_mi._log_username(path) or "").strip().lower()
+                    uid, written = _mi._log_identity(path)
+                    name = written or _mi.account_name_for_userid(uid)
+                    if not name:
+                        name = str(_mi._log_username(path) or "").strip().lower()
                 if name:
                     found.setdefault(name, []).append(int(pid))
         except Exception:

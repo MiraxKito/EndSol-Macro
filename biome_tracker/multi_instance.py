@@ -68,10 +68,16 @@ DISCONNECT_LOG_PATTERNS = (
 )
 
 # Roblox writes the connection failure into the client log. "Error Code 277"
-# is the mid-game drop ("Lost connection to the game server"), "Error Code 279"
-# (ID 17) is the failed join ("Failed to connect to the Game"). Both mean the
-# client is NOT in the game - a disconnect that only shows up as one of these
-# lines used to pass by unnoticed.
+# is the mid-game drop, "Error Code 279" (ID 17) is the failed join
+# ("Failed to connect to the Game"). Both mean the client is NOT in the game -
+# a disconnect that only shows up as one of these lines used to pass by
+# unnoticed.
+#
+# "Lost connection to the game server" is deliberately NOT in this list. The
+# client writes "Lost connection with reason : Lost connection to the game
+# server, please reconnect" as part of EVERY 277 drop, right before it starts
+# its own auto rejoin. Reading that line as a failed rejoin made the macro
+# kill a client that had already rejoined by itself.
 ROBLOX_CONNECTION_ERROR_PATTERNS = (
     "error code 262",
     "error code: 262",
@@ -87,7 +93,20 @@ ROBLOX_CONNECTION_ERROR_PATTERNS = (
     "error code: 280",
     "failed to connect to the game",
     "connection attempt failed",
-    "lost connection to the game server",
+)
+
+# The client's own rejoin did not work. It logs its retry as
+# "<< AUTO REJOIN >> Rejoin Attempt : 2" - attempt 1 failed, the teleport into
+# the place did not go through.
+REJOIN_FAILURE_PATTERNS = (
+    "rejoin attempt : 2",
+    "teleport failed because",
+    "error code 277",
+    "error code: 277",
+    "error code 279",
+    "error code: 279",
+    "failed to connect to the game",
+    "connection attempt failed",
 )
 
 DISCONNECT_LOG_PATTERNS = DISCONNECT_LOG_PATTERNS + ROBLOX_CONNECTION_ERROR_PATTERNS
@@ -169,6 +188,16 @@ def jump_lock() -> threading.Lock:
     return _JUMP_LOCK
 
 
+def _is_client_log_name(name: str) -> bool:
+    """True for client session logs only.
+
+    CrashHandler reports are short death records with no account identity;
+    once matched to a PID they hide that window's real log (and its userid)
+    from the ownership scan."""
+    low = name.lower()
+    return low.endswith(".log") and "crashhandler" not in low
+
+
 def _latest_log_path_raw(tracker: Any) -> str | None:
     """Newest .log file in the tracker's logs dir, WITHOUT any multi-instance
     resolution (kept recursion-free; do not call get_latest_log_file here)."""
@@ -178,7 +207,7 @@ def _latest_log_path_raw(tracker: Any) -> str | None:
     latest, latest_mtime = None, -1.0
     try:
         for name in os.listdir(logs_dir):
-            if not name.endswith(".log"):
+            if not _is_client_log_name(name):
                 continue
             path = os.path.join(logs_dir, name)
             try:
@@ -225,65 +254,58 @@ def get_main_pid() -> int | None:
         resolved = configured
     else:
         # Auto fallback #1: the window whose OWN log belongs to the
-        # CONFIGURED MAIN ACCOUNT (roblox_username). "Newest log file" is
-        # unreliable with 2+ clients: the alt's log can be newer and the
-        # whole detector would track the alt (the main detector once read
-        # the alt's log, the username guard rejected every line and
-        # detection went blind).
+        # CONFIGURED MAIN ACCOUNT. The account identity is its userid: the
+        # client log carries it even when the name is never written.
+        # "Newest log file" is unreliable with 2+ clients: the alt's log can
+        # be newer and the whole detector would track the alt.
         #
         # The resolution is pinned to the account: once a window is resolved
-        # by username it stays the main one while that process lives,
-        # instead of re-resolving (and possibly hopping to another
-        # instance) every cache expiry. After a reconnect the fresh client
-        # of the SAME account is found by username again.
+        # by identity it stays the main one while that process lives. After
+        # a reconnect the fresh client of the SAME account is found again.
         target_user = ""
         try:
             target_user = str((getattr(tracker, "config", {}) or {}).get("roblox_username", "") or "").strip().lower()
         except Exception:
             target_user = ""
         if target_user:
+            target_uid = get_configured_identity()[0]
             sticky_pid = _STICKY_MAIN.get("pid")
-            sticky_user = str(_STICKY_MAIN.get("username") or "")
+            sticky_name = str(_STICKY_MAIN.get("username") or "")
             if (sticky_pid
-                    and sticky_user == target_user
+                    and sticky_name == target_user
                     and any(w["pid"] == int(sticky_pid) for w in windows)):
                 resolved = int(sticky_pid)
                 # The pin belongs to the ACCOUNT, not the process: a client
                 # can relog into another account within the same process.
-                # If the pinned window's log now shows a different username,
-                # drop the pin and re-resolve.
                 try:
                     _spath = _map_logs_to_pids([int(sticky_pid)]).get(int(sticky_pid))
-                    _sname = _log_username(_spath or "")
-                    if _sname and _sname != target_user:
+                    _suid, _sname = _log_identity(_spath or "")
+                    if identity_matches(_suid, _sname, target_uid, target_user) is False:
                         resolved = None
                         with _LOCK:
-                            _STICKY_MAIN.update(pid=None, username="")
+                            _STICKY_MAIN.update(pid=None, userid="", username="")
                 except Exception:
                     pass
             if resolved is None:
                 mapping = _map_logs_to_pids([w["pid"] for w in windows])
                 unknown: list[int] = []
                 for wpid, path in mapping.items():
-                    name = _log_username(path)
-                    if name == target_user:
+                    uid, uname = _log_identity(path)
+                    match = identity_matches(uid, uname, target_uid, target_user)
+                    if match is True:
                         resolved = int(wpid)
                         with _LOCK:
-                            _STICKY_MAIN.update(pid=resolved, username=target_user)
+                            _STICKY_MAIN.update(pid=resolved, userid=uid or target_uid,
+                                                username=target_user)
                         break
-                    if not name:
-                        # The username line has not been read from this
-                        # client's log yet: the window may still be the
-                        # configured main account.
+                    if match is None:
+                        # No userid and no name yet: the window may still be
+                        # the configured main account.
                         unknown.append(int(wpid))
                 if resolved is None and unknown:
                     # NEVER hand the main slot to a window whose log is KNOWN
-                    # to belong to a DIFFERENT account — a secondary account
-                    # must not become the main instance while the configured
-                    # main nick is set ( the auto
-                    # fallback picked the alt because the main client's
-                    # username line had not been read yet). Among unknowns
-                    # prefer the freshest log, then HWND order.
+                    # to belong to a DIFFERENT account. Among unknowns prefer
+                    # the freshest log, then HWND order.
                     latest = _latest_log_path_raw(tracker)
                     chosen = None
                     if latest:
@@ -302,10 +324,29 @@ def get_main_pid() -> int | None:
             # Auto fallback #2: the window that owns the newest log file is
             # the actively played client (also correct right after a
             # reconnect, when the relaunched client writes a fresh log).
+            # While roblox_username is set, a window whose log belongs to
+            # another account never wins.
+            mapping: dict[int, str] = {}
+            if target_user:
+                try:
+                    mapping = _map_logs_to_pids([w["pid"] for w in windows])
+                except Exception:
+                    mapping = {}
+
+            def _known_foreign(path) -> bool:
+                if not target_user or not path:
+                    return False
+                try:
+                    uid, uname = _log_identity(path)
+                    return identity_matches(uid, uname, target_uid, target_user) is False
+                except Exception:
+                    return False
+
             latest = _latest_log_path_raw(tracker)
             if latest:
-                mapping = _map_logs_to_pids([w["pid"] for w in windows])
                 for wpid, path in mapping.items():
+                    if _known_foreign(path):
+                        continue
                     try:
                         if os.path.abspath(path) == os.path.abspath(latest):
                             resolved = int(wpid)
@@ -313,7 +354,11 @@ def get_main_pid() -> int | None:
                     except Exception:
                         continue
             if resolved is None:
-                resolved = int(windows[0]["pid"])
+                for w in windows:
+                    if _known_foreign(mapping.get(int(w["pid"]))):
+                        continue
+                    resolved = int(w["pid"])
+                    break
 
     with _LOCK:
         _MAIN_CACHE.update(pid=resolved, at=now)
@@ -381,7 +426,7 @@ def set_main_pid(pid: int, tracker: Any = None) -> dict[str, Any]:
             _TRACKER = tracker
         _MAIN_CACHE.update(pid=None, at=0.0)
         # A manual selection always wins over the username pin.
-        _STICKY_MAIN.update(pid=None, username="")
+        _STICKY_MAIN.update(pid=None, userid="", username="")
     tracker = tracker or _TRACKER
     if tracker is not None:
         try:
@@ -1107,7 +1152,7 @@ def _map_logs_to_pids(pids: list[int]) -> dict[int, str]:
     candidates: list[tuple[float, str]] = []
     try:
         for name in os.listdir(log_dir):
-            if not name.lower().endswith(".log"):
+            if not _is_client_log_name(name):
                 continue
             path = os.path.join(log_dir, name)
             try:
@@ -1129,140 +1174,153 @@ def _map_logs_to_pids(pids: list[int]) -> dict[int, str]:
     return _assign_logs_to_pids(list(pids), candidates, create_time_fn)
 
 
-# Cached TutorialCursor username per log path. Value is (name, checked_at);
-# an empty name is retried after _LOG_USERNAME_TTL seconds because the
-# TutorialCursor warning can appear deep inside a long-running client's log
-# (the MAIN instance's log is usually the oldest and the largest — a bounded
-# prefix read missed its username line entirely).
-_LOG_USERNAME_CACHE: dict[str, tuple[str, float, int]] = {}  # path -> [name, checked_at, scan_pos]
-_LOG_USERNAME_TTL = 60.0
-_LOG_USERNAME_SCAN_CHUNK = 1048576  # ~1MB scanned per call (no read bursts)
+# Cached log identity per path: (userid, username, checked_at, scan_pos).
+# Both come from Roblox's own engine lines (game_join_loadtime / the join
+# ticket). Game-script lines name the local player too (TutorialCursor,
+# Workspace scripts), but the place can stop writing them at any update, so
+# they are not an identity source.
+_LOG_IDENTITY_CACHE: dict[str, tuple[str, str, float, int]] = {}
+_LOG_IDENTITY_TTL = 60.0
+_LOG_IDENTITY_SCAN_CHUNK = 1048576  # ~1MB scanned per call (no read bursts)
 
-# Auto-mode pin: once the main window is resolved by ACCOUNT USERNAME it
-# stays the main one while that process lives (the owner cannot visually
-# tell instances apart by PID; the account name is the stable identity).
-_STICKY_MAIN: dict[str, Any] = {"pid": None, "username": ""}
+# Auto-mode pin: once the main window is resolved by ACCOUNT it stays the
+# main one while that process lives (the owner cannot visually tell instances
+# apart by PID; the account identity is the stable part).
+_STICKY_MAIN: dict[str, Any] = {"pid": None, "userid": "", "username": ""}
 
 
-def _log_username(path: str) -> str:
-    """Roblox username found in the CLIENT's own log ('' unknown).
+def _log_identity(path: str) -> tuple[str, str]:
+    """(userid, username) of the account behind this client log.
 
-    Two sources, in order of how cheap they are:
-      1. the TutorialCursor warning — the name is written out, so no API call.
-         That line comes from a Sol's RNG PLACE script (the game waits for a
-         "TutorialCursor" object in the PlayerGui), so it only exists while
-         the client is in that place. It is a shortcut, not a dependency.
-      2. the game_join_loadtime report — Roblox's OWN client line
-         ([FLog::GameJoinLoadTime]), it carries the client's userid and
-         exists in every place. The username comes from the Roblox users API.
-
-    The tracker cookie is NOT used: RBXEventTrackerV2 is an analytics cookie
-    that survives a session change and can name a different account.
-
-    Every source comes from the Roblox client log in
-    %LOCALAPPDATA%\\Roblox\\logs - the official client, Bloxstrap and
-    Fishstrap all write it, so nothing here depends on the launcher.
-
-    The file is scanned INCREMENTALLY: every call reads at most ~1MB starting
-    where the previous attempt stopped, so even a multi-hundred-MB log of a
-    long-running client is covered within a minute WITHOUT multi-megabyte read
-    bursts that lagged the panel and kept Antimalware Service Executable
-    busy. A hit is cached for the file's lifetime; new tail data written
-    later (a client joining the game) is scanned as it appears."""
+    Only Roblox's engine lines are read: the userid from game_join_loadtime
+    or the join ticket, the name from the ticket when it is present. The
+    place's own warnings are ignored - a game update can remove them without
+    touching the client.
+    """
     if not path:
-        return ""
+        return "", ""
     try:
         key = os.path.abspath(path)
     except Exception:
-        return ""
+        return "", ""
     now = time.time()
     with _LOCK:
-        entry = _LOG_USERNAME_CACHE.get(key)
-    name = str(entry[0]) if entry else ""
-    pos = int(entry[2]) if entry else 0
-    if name:
-        return name
+        entry = _LOG_IDENTITY_CACHE.get(key)
+    userid = str(entry[0]) if entry else ""
+    name = str(entry[1]) if entry else ""
+    pos = int(entry[3]) if entry else 0
+    if userid and name:
+        return userid, name
     try:
         size = os.path.getsize(key)
     except OSError:
-        return ""
+        return userid, name
     if pos > size:
         pos = 0  # truncated/rotated under us
     if pos >= size:
         # Fully scanned and nothing new: throttle retries.
-        if entry is not None and (now - float(entry[1])) < _LOG_USERNAME_TTL:
-            return ""
+        if entry is not None and (now - float(entry[2])) < _LOG_IDENTITY_TTL:
+            return userid, name
         with _LOCK:
-            _LOG_USERNAME_CACHE[key] = ("", now, pos)
-        return ""
-    name = ""
-    userid = ""
-    new_pos = min(size, pos + _LOG_USERNAME_SCAN_CHUNK)
+            _LOG_IDENTITY_CACHE[key] = (userid, name, now, pos)
+        return userid, name
+    new_pos = min(size, pos + _LOG_IDENTITY_SCAN_CHUNK)
+    found_uid = ""
+    found_name = ""
     try:
         import re as _re
-        pattern = _re.compile(
-            r"Players\.([^.']+)\.PlayerGui:WaitForChild\((?:\"|\\\")TutorialCursor",
-            _re.IGNORECASE,
-        )
         read_from = max(0, pos - 512)  # overlap catches boundary-spanning matches
         with open(path, "rb") as f:
             f.seek(read_from)
             data = f.read(new_pos - read_from)
         text = data.decode("utf-8", errors="ignore")
-        m = pattern.search(text)
-        if m:
-            name = str(m.group(1) or "").strip().lower()
-        else:
-            # Fallback (same identification Avaluate's MultipleRobloxInstances
-            # uses): the game_join_loadtime line is Roblox's own client
-            # report ([FLog::GameJoinLoadTime]) and carries the client's
-            # universeid/userid; the username comes from the Roblox users
-            # API. The line appears once the client joined a game - before
-            # that the account is simply not known yet.
-            m2 = _re.search(
-                r"game_join_loadtime.*universeid:(\d+),.*userid:(\d+)",
-                text,
-            )
-            if m2:
-                userid = str(m2.group(2) or "")
-            # NOTE: the RBXEventTrackerV2 cookie is NOT an account marker - it
-            # is an analytics cookie that survives a session change, so it can
-            # name a completely different account. Never guess the account
-            # from it: a wrong name is worse than no name, because it is
-            # cached and sticks.
+        if not userid:
+            for line in text.splitlines():
+                if "game_join_loadtime" in line:
+                    m = _re.search(r"userid:(\d+)", line)
+                    if m:
+                        found_uid = str(m.group(1) or "")
+                        break
+            if not found_uid:
+                # join ticket: "UserId"%3a<id>%2c"UserName"%3a"<name>"
+                m = _re.search(r'UserId"?%3a(\d+)', text, _re.IGNORECASE)
+                if m:
+                    found_uid = str(m.group(1) or "")
+        if not name:
+            # Join ticket: "UserId"%3a<id>%2c"UserName"%3a"<name>"
+            m = _re.search(r'UserName"?%3a"([A-Za-z0-9_]{1,20})"', text, _re.IGNORECASE)
+            if m:
+                found_name = str(m.group(1) or "").strip().lower()
     except Exception:
-        name = ""
-    if not name and userid:
-        name = _username_for_userid(userid)
+        found_uid = ""
+        found_name = ""
+    userid = userid or found_uid
+    name = name or found_name
     with _LOCK:
-        if len(_LOG_USERNAME_CACHE) > 100:
-            _LOG_USERNAME_CACHE.clear()
-        prev = _LOG_USERNAME_CACHE.get(key)
-        # A concurrent scan may have found the name first: keep a hit.
-        merged = name or (str(prev[0]) if prev else "")
-        _LOG_USERNAME_CACHE[key] = (merged, now, new_pos)
-    return name
+        if len(_LOG_IDENTITY_CACHE) > 100:
+            _LOG_IDENTITY_CACHE.clear()
+        prev = _LOG_IDENTITY_CACHE.get(key)
+        # A concurrent scan may have found the identity first: keep a hit.
+        userid = userid or (str(prev[0]) if prev else "")
+        name = name or (str(prev[1]) if prev else "")
+        _LOG_IDENTITY_CACHE[key] = (userid, name, now, new_pos)
+    return userid, name
+
+
+def _log_userid(path: str) -> str:
+    """Roblox userid from the client log ('' until the client joins)."""
+    return _log_identity(path)[0]
+
+
+def _log_username(path: str) -> str:
+    """Roblox username from the client log ('' if unknown).
+
+    The log does not always name the account, so a known userid is resolved
+    through the users API. The RBXEventTrackerV2 cookie is NOT used: it is an
+    analytics cookie that survives a session change, so it can name a
+    different account.
+    """
+    userid, name = _log_identity(path)
+    if name:
+        return name
+    return _username_for_userid(userid) if userid else ""
 
 
 # userid -> username, resolved once per account via the Roblox users API
 # (the same source Avaluate's MultipleRobloxInstances uses). Network calls
 # happen OUTSIDE the module lock (see state()).
 _USERID_NAME_CACHE: dict[str, str] = {}
+_USERID_NAME_MISS: dict[str, float] = {}
+_USERID_NAME_RETRY = 60.0
 
 
 def _username_for_userid(userid: str) -> str:
     """Resolve a Roblox userid to the account username (lowercased).
 
-    Fallback for logs without the TutorialCursor guard line (Bloxstrap
-    clients): the game_join_loadtime line carries the client's userid.
-    Result is cached per userid for the whole session; a failed lookup
-    returns '' and is retried on the next scan pass."""
+    Display-only fallback: account matching uses the userid itself. A failed
+    lookup is retried after a minute, not on every detection tick."""
     if not userid:
         return ""
+    userid = str(userid)
+    now = time.time()
     with _LOCK:
         cached = _USERID_NAME_CACHE.get(userid)
+        miss_at = float(_USERID_NAME_MISS.get(userid) or 0.0)
     if cached is not None:
         return cached
+    if miss_at and now - miss_at < _USERID_NAME_RETRY:
+        return ""
+    try:
+        from . import instance_launcher
+        for account in instance_launcher._load_accounts():
+            if str(account.get("userid", "") or "").strip() == userid:
+                name = str(account.get("username", "") or "").strip().lower()
+                if name:
+                    with _LOCK:
+                        _USERID_NAME_CACHE[userid] = name
+                    return name
+    except Exception:
+        pass
     name = ""
     try:
         from .base_support import safe_get
@@ -1276,11 +1334,100 @@ def _username_for_userid(userid: str) -> str:
     with _LOCK:
         if len(_USERID_NAME_CACHE) > 500:
             _USERID_NAME_CACHE.clear()
-        # Only a hit is cached - a failed lookup has to be retried on the next
-        # scan pass instead of sticking for the whole session.
+        # Only a hit is cached - a failed lookup is retried after the TTL.
         if name:
             _USERID_NAME_CACHE[userid] = name
+            _USERID_NAME_MISS.pop(userid, None)
+        else:
+            _USERID_NAME_MISS[userid] = now
     return name
+
+
+def account_name_for_userid(userid: str) -> str:
+    """Stored launcher account name for a userid ('' when not added there)."""
+    userid = str(userid or "").strip()
+    if not userid:
+        return ""
+    try:
+        from . import instance_launcher
+        for account in instance_launcher._load_accounts():
+            if str(account.get("userid", "") or "").strip() == userid:
+                return str(account.get("username", "") or "").strip().lower()
+    except Exception:
+        pass
+    return ""
+
+
+_USERID_FOR_NAME_CACHE: dict[str, tuple[str, float]] = {}
+_USERID_FOR_NAME_RETRY = 60.0
+
+# Configured main account: (userid, username) cached for a few minutes so a
+# hot detection path never hits the network per tick.
+_FARM_IDENTITY: dict[str, Any] = {"name": "", "userid": "", "at": 0.0}
+
+
+def get_configured_identity() -> tuple[str, str]:
+    """(userid, username) of the main account set in the config.
+
+    The launcher stores the userid of every account added there, so the
+    normal case is offline. Without that the users API resolves the name
+    once; failures are retried after a minute, not on every call.
+    """
+    try:
+        name = str((getattr(_TRACKER, "config", {}) or {}).get("roblox_username", "") or "").strip().lower()
+    except Exception:
+        name = ""
+    if not name:
+        return "", ""
+    now = time.time()
+    with _LOCK:
+        cached = dict(_FARM_IDENTITY)
+    if cached.get("name") == name:
+        ttl = 3600.0 if cached.get("userid") else _USERID_FOR_NAME_RETRY
+        if now - float(cached.get("at") or 0.0) < ttl:
+            return str(cached.get("userid") or ""), name
+    userid = ""
+    try:
+        from . import instance_launcher
+        for account in instance_launcher._load_accounts():
+            if str(account.get("username", "") or "").strip().lower() == name:
+                userid = str(account.get("userid", "") or "").strip()
+                break
+    except Exception:
+        userid = ""
+    if not userid:
+        with _LOCK:
+            hit = _USERID_FOR_NAME_CACHE.get(name)
+        if hit and hit[0] and now - float(hit[1]) < 3600.0:
+            userid = hit[0]
+    if not userid:
+        try:
+            from .base_support import roblox_userid_for_username
+            userid = str(roblox_userid_for_username(name) or "").strip()
+        except Exception:
+            userid = ""
+    if userid:
+        with _LOCK:
+            _USERID_FOR_NAME_CACHE[name] = (userid, now)
+    with _LOCK:
+        _FARM_IDENTITY.update(name=name, userid=userid, at=now)
+    return userid, name
+
+
+def identity_matches(userid, name, target_userid=None, target_name=None):
+    """True/False when two account identities can be compared, else None.
+
+    The userid wins whenever both sides have one; the username is only used
+    when a userid comparison is impossible."""
+    uid = str(userid or "").strip()
+    uname = str(name or "").strip().lower()
+    t_uid = str(target_userid or "").strip()
+    t_name = str(target_name or "").strip().lower()
+    if uid and t_uid:
+        return uid == t_uid
+    if uname and t_name:
+        return uname == t_name
+    return None
 
 
 def _read_new_lines(path: str, pid: int) -> tuple[list[str], int, dict]:

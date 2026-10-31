@@ -1305,12 +1305,6 @@ export default function MiscPage() {
               {mmMsg}
             </p>
           )}
-          <ToggleSwitch
-            label="Play during fishing mode"
-            description="Allow the Memory Match loop to run while fishing mode is active."
-            checked={config?.memory_match_play_on_fishing !== false}
-            onChange={(value) => updateConfig("memory_match_play_on_fishing", value)}
-          />
           <div className="duration-input">
             <label className="form-label">Playback speed multiplier:</label>
             <input
@@ -1340,18 +1334,6 @@ export default function MiscPage() {
               style={{ width: 70 }}
             />
           </div>
-          <ToggleSwitch
-            label="Auto-accept acceptable quests"
-            description="Accept quests the macro can passively complete; others are dismissed."
-            checked={config.quest_board_auto_accept !== false}
-            onChange={(value) => updateConfig("quest_board_auto_accept", value)}
-          />
-          <ToggleSwitch
-            label="Play during fishing mode"
-            description="Allow the Quest Board loop to run while fishing mode is active."
-            checked={config.quest_board_play_with_fishing !== false}
-            onChange={(value) => updateConfig("quest_board_play_with_fishing", value)}
-          />
           <div style={{ display: "grid", gap: 6, marginTop: 4 }}>
             <div className="form-label" style={{ fontWeight: 600 }}>Quest types — take or dismiss:</div>
             {Object.entries(QUEST_TYPE_LABELS).filter(([id]) => !HIDDEN_QUEST_TYPES.has(id)).map(([id, label]) => {

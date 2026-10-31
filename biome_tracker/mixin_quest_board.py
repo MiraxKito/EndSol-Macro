@@ -29,7 +29,7 @@ import os
 import json
 from datetime import datetime, timedelta
 
-from .input_proxy import autoit
+import autoit
 
 
 # Quest type registry. Each group maps to a config preference key stored in
@@ -264,7 +264,6 @@ class QuestBoardMixin:
     Configuration keys (all in config.json):
         quest_board_enabled: bool
         quest_board_check_interval_minutes: float   (default 15)
-        quest_board_auto_accept: bool               (default True)
         quest_board_play_with_fishing: bool         (default True)
         quest_board_5_slots: [[x,y], [x,y], [x,y], [x,y], [x,y]]   (5 quest slots)
         quest_board_claim_button: [x, y]            (post-completion Claim btn)
@@ -443,6 +442,10 @@ class QuestBoardMixin:
             # action, so exclude our own scheduler bit.
             if self._macro_busy_reason(include_scheduler=False):
                 return
+            # Opening the board walks and presses E - it needs a live game
+            # session, not the loading screen or the place menu.
+            if not self._game_ready_for_actions():
+                return
             res = self.process_quest_board()
             try:
                 if isinstance(res, dict) and res.get("action"):
@@ -463,7 +466,7 @@ class QuestBoardMixin:
              a. OCR the quest name region.
              b. If quest is completed (Claim visible): click Claim button.
              c. If quest is unwanted: click Dismiss button.
-             d. If quest is acceptable and auto_accept is on: click Accept button.
+             d. If quest is acceptable: click Accept button.
           3. Close the board.
         """
         out = {"action": "ok", "detail": "", "claimed": 0, "accepted": 0, "dismissed": 0}
@@ -509,7 +512,6 @@ class QuestBoardMixin:
             out["detail"] = "could not walk to board"
             return out
 
-        auto_accept = bool(self._qb_get("quest_board_auto_accept", True))
         active_count = 0
 
         try:
@@ -578,7 +580,7 @@ class QuestBoardMixin:
                     continue
 
                 # Check if quest is acceptable
-                if auto_accept and active_count < 3:
+                if active_count < 3:
                     try:
                         autoit.mouse_click("left", int(accept_btn[0]), int(accept_btn[1]), 1, speed=3)
                     except Exception:
@@ -591,7 +593,7 @@ class QuestBoardMixin:
                         pass
                     if not self._qb_sleep(0.8):
                         break
-                elif auto_accept:
+                else:
                     # Acceptable quest but the macro already holds 3 — leave it
                     try:
                         self.append_log(f"[QuestBoard] Accept skipped (3 active slots): {quest_name}")

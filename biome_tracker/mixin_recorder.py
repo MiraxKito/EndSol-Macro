@@ -2,7 +2,7 @@ import os
 import time
 import json
 import threading
-from .input_proxy import autoit
+import autoit
 import keyboard
 import mouse
 

@@ -148,6 +148,8 @@ const RU: Record<string, string> = {
     "Allowed User ID:": "Разрешённый User ID:",
     "Enter your Discord bot token": "Введите токен Discord-бота",
     "Setup tutorial": "Видео-инструкция",
+    "That video is the old Coteab Macro tutorial - it is not by the EndSol author and it does not show the current version of the macro.":
+        "Это видео — старая инструкция по Coteab Macro: не от автора EndSol и не по актуальной версии макроса.",
 
     // ── Multiple-Instances ──
     "EXTERNAL WINDOW MONITOR": "ВНЕШНИЙ МОНИТОР ОКОН",

@@ -7,10 +7,8 @@ import keyboard
 
 import numpy as np
 import win32clipboard
-
-# The input calls go through the proxy so the dry-run mode really keeps the
-# macro away from the game.
-from .input_proxy import autoit, pyautogui
+import autoit
+import pyautogui
 
 try:
     import mss

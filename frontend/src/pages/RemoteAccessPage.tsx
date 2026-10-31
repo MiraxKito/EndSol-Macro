@@ -4,6 +4,27 @@ import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { looksLikeWebhookUrl, getWebhookWarning } from "../utils/webhookGuard";
 
+/** same list as REMOTE_TOGGLE_FEATURES in mixin_remote.py */
+const TOGGLE_FEATURES: [string, string][] = [
+    ["fishing", "Fishing mode"],
+    ["idle", "Idle mode"],
+    ["potion", "Potion crafting"],
+    ["reconnect", "Auto reconnect"],
+    ["aura", "Aura detection"],
+    ["record", "Aura recording"],
+    ["obby", "Obby path"],
+    ["snowman", "Snowman path"],
+    ["autopop_glitched", "Auto-pop in Glitched"],
+    ["autopop_cyberspace", "Auto-pop in Cyberspace"],
+    ["autopop_dreamspace", "Auto-pop in Dreamspace"],
+    ["buff_glitched", "Luck buffs in Glitched"],
+    ["roll", "Auto-roll"],
+    ["failsafe", "OCR failsafe"],
+    ["idle_start", "Auto start after idle"],
+    ["fishing_rejoin", "Fishing failsafe rejoin"],
+    ["nonvip", "Non-VIP walk speed"],
+];
+
 export default function RemoteAccessPage() {
     const { config, saveConfig, error } = useConfig();
     const t = useT();
@@ -153,8 +174,11 @@ export default function RemoteAccessPage() {
                                     fontSize: "13px",
                                 }}
                             >
-                                Setup tutorial
+                                {t("Setup tutorial")}
                             </a>
+                            <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
+                                {t("That video is the old Coteab Macro tutorial - it is not by the EndSol author and it does not show the current version of the macro.")}
+                            </div>
                         </div>
                     </div>
                 )}
@@ -190,7 +214,7 @@ export default function RemoteAccessPage() {
                                     ["/screenshot", "Screenshot to your webhooks"],
                                     ["/reroll_quest", "Reroll a daily quest"],
                                     ["/rejoin", "Close Roblox to force a rejoin (Auto Reconnect needed)"],
-                                    ["/toggle <feature> [on|off]", "Turn a feature on or off (fishing, dryrun, idle, potion, aura, ...)"],
+                                    ["/toggle <feature> [on|off]", "Turn a feature on or off (fishing, idle, potion, aura, ...)"],
                                     ["/logs [lines]", "Send the last lines of the macro log"],
                                     ["/biome", "Current biome, last aura and biome counts"],
                                     ["/stats", "Today's macro stats"],
@@ -209,6 +233,20 @@ export default function RemoteAccessPage() {
                         <p style={{ color: "var(--text-muted, #999)", fontSize: 12, marginTop: 12 }}>
                             {t("Commands only work from the Allowed User ID. Some actions are blocked while the macro is in an uninterruptible mode (e.g. Fishing).")}
                         </p>
+
+                        <div style={{ marginTop: 14, padding: "12px 14px", background: "rgba(255,255,255,0.03)", borderRadius: 8, border: "1px solid rgba(255,255,255,0.07)" }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+                                {t("Features you can switch with /toggle")}
+                            </div>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: "4px 14px" }}>
+                                {TOGGLE_FEATURES.map(([name, desc]) => (
+                                    <div key={name} style={{ fontSize: 12, color: "var(--text-muted, #aaa)" }}>
+                                        <code style={{ color: "#7db4ff" }}>/toggle {name}</code>
+                                        <span> — {t(desc)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
 
                         <div style={{ textAlign: "center", marginTop: 14 }}>
                             <button className="btn btn-secondary" onClick={() => setShowHelp(false)}>{t("Close")}</button>
