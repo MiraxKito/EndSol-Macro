@@ -54,6 +54,8 @@ RETIRED_CONFIG_KEYS = frozenset({
     # Quest Board always accepts the quests it can complete, so the switch had
     # no meaning left.
     "quest_board_auto_accept",
+    # Snowman path was removed with its winter event.
+    "enable_snowman_path", "snowman_claim_interval",
     # Dry-run mode was removed entirely; old configs may still carry the key.
     "dry_run",
 })
@@ -109,6 +111,52 @@ DEFAULT_AUTO_POP_BIOMES = [
 ]
 
 RARE_BIOMES = {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}
+
+# "TIME" was never a biome: the game only exposes DAYTIME / NIGHTTIME as
+# presence states, and old builds seeded a TIME key into user configs. Keep the
+# name out of every user-facing list while still tolerating it inside the log
+# parser (NON_BIOME_STATES there).
+NON_BIOME_NAMES = {"NORMAL", "TIME", "DAYTIME", "NIGHTTIME"}
+
+
+def is_real_biome_name(name) -> bool:
+    try:
+        return bool(name) and str(name).strip().upper() not in NON_BIOME_NAMES
+    except Exception:
+        return False
+
+
+def _purge_time_pseudo_biome(data: dict) -> bool:
+    """Drop legacy TIME keys so the pickers stop offering a fake biome."""
+    if not isinstance(data, dict):
+        return False
+    changed = False
+    # A stray top-level "TIME" key (old builds / bad merges) is not a setting.
+    if "TIME" in data:
+        data.pop("TIME", None)
+        changed = True
+    for key in (
+        "auto_pop_biomes",
+        "biome_notifier",
+        "biome_counts",
+        "biome_pings",
+        "individual_biome_pop_list",
+        "custom_rare_biome_overrides",
+        "biome_icon_overrides",
+    ):
+        block = data.get(key)
+        if isinstance(block, dict):
+            for name in [n for n in block if str(n).strip().upper() == "TIME"]:
+                block.pop(name, None)
+                changed = True
+    for key in ("disabled_biomes_br_sc", "auto_roll_biome_list"):
+        block = data.get(key)
+        if isinstance(block, list):
+            kept = [n for n in block if str(n).strip().upper() != "TIME"]
+            if len(kept) != len(block):
+                data[key] = kept
+                changed = True
+    return changed
 
 
 def _coerce_auto_pop_amount(value: Any) -> int:
@@ -173,21 +221,21 @@ def normalize_auto_pop_biomes(
 
     if biome_names:
         for biome_name in biome_names:
-            if isinstance(biome_name, str) and biome_name and biome_name != "NORMAL" and biome_name not in seen:
+            if is_real_biome_name(biome_name) and biome_name not in seen:
                 seen.add(biome_name)
                 names.append(biome_name)
 
     biome_counts = config_data.get("biome_counts", {})
     if isinstance(biome_counts, dict):
         for biome_name in biome_counts.keys():
-            if isinstance(biome_name, str) and biome_name and biome_name != "NORMAL" and biome_name not in seen:
+            if is_real_biome_name(biome_name) and biome_name not in seen:
                 seen.add(biome_name)
                 names.append(biome_name)
 
     biome_notifier = config_data.get("biome_notifier", {})
     if isinstance(biome_notifier, dict):
         for biome_name in biome_notifier.keys():
-            if isinstance(biome_name, str) and biome_name and biome_name != "NORMAL" and biome_name not in seen:
+            if is_real_biome_name(biome_name) and biome_name not in seen:
                 seen.add(biome_name)
                 names.append(biome_name)
 
@@ -213,7 +261,7 @@ def normalize_auto_pop_biomes(
             if (
                 isinstance(biome_name, str)
                 and biome_name
-                and biome_name != "NORMAL"
+                and is_real_biome_name(biome_name)
                 and biome_name not in normalized
             ):
                 if not isinstance(entry, dict):
@@ -399,10 +447,24 @@ def _merge_user_data_into_defaults(old_cfg: dict, new_cfg: dict, defaults: dict)
 
 
 def _write_config(path: Path, cfg: dict) -> None:
-    path.write_text(
+    """Atomic write plus one rolling last-good copy.
+
+    The previous file is kept as config.json.last_good before every replace,
+    so a bad write (or a test harness) can never leave the user with only the
+    new content.
+    """
+    try:
+        if path.exists():
+            import shutil as _shutil
+            _shutil.copy2(path, path.with_name(path.name + ".last_good"))
+    except Exception:
+        pass
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
         json.dumps(cfg, indent=4, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    _os.replace(str(tmp), str(path))
 
 
 def ensure_workspace_files() -> None:
@@ -535,6 +597,12 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     if not isinstance(data, dict):
         return {}
     retired_removed = _remove_retired_config_keys(data)
+    # Old builds offered "TIME" as a biome; it is not one. Purge it from every
+    # stale user map before defaults are merged back in.
+    try:
+        _purge_time_pseudo_biome(data)
+    except Exception:
+        pass
     # A fresh/legacy config with zero coordinates is upgraded to the selected
     # built-in windowed template. Existing normalized calibrations are sacred.
     try:
@@ -570,7 +638,7 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     except Exception:
         pass
     try:
-        _merge_new_biome_notifier_entries(data)
+        _merge_new_biome_notifier_entries(data, persist=persist)
     except Exception:
         pass
     # Biome spawn icons now ship with this repository (assets/biome_icons/)
@@ -769,8 +837,13 @@ _DEFAULT_BIOME_NOTIFIER_ENTRIES: dict[str, str] = {
 }
 
 
-def _merge_new_biome_notifier_entries(data: dict) -> None:
-    """Add any biomes from the default list that are missing in the user's biome_notifier."""
+def _merge_new_biome_notifier_entries(data: dict, *, persist: bool = False) -> None:
+    """Add any biomes from the default list that are missing in the user's biome_notifier.
+
+    `persist` must stay False for throw-away dicts (defaults, imports, tests):
+    this helper used to write the file unconditionally, which let a synthetic
+    config overwrite the real one.
+    """
     biome_notifier = data.get("biome_notifier")
     if not isinstance(biome_notifier, dict):
         biome_notifier = {}
@@ -780,11 +853,9 @@ def _merge_new_biome_notifier_entries(data: dict) -> None:
         if biome_name not in biome_notifier:
             biome_notifier[biome_name] = mode
             changed = True
-    if changed:
-        # Persist the updated config so the user sees the new biomes next time
+    if changed and persist:
         try:
-            config_file = get_config_file()
-            config_file.write_text(json.dumps(data, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
+            _write_config(get_config_file(), data)
         except Exception:
             pass
 

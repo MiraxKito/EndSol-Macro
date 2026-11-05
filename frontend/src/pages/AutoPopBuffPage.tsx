@@ -108,6 +108,9 @@ function getAutoPopBiomes(config: Record<string, unknown>, customItems: string[]
 
     const normalized: AutoPopBiomeMap = {};
     for (const [biomeName, entry] of Object.entries(raw as Record<string, unknown>)) {
+        if (!biomeName || ["NORMAL", "TIME", "DAYTIME", "NIGHTTIME"].includes(biomeName.toUpperCase())) {
+            continue;
+        }
         const rawEntry = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
         const buffs = normalizeBuffConfig(rawEntry.buffs, customItems);
         const rawOrder = Array.isArray(rawEntry.order) ? rawEntry.order.filter((item): item is string => typeof item === "string") : [];
@@ -127,13 +130,15 @@ function getAutoPopBiomes(config: Record<string, unknown>, customItems: string[]
 
 function getBiomeNames(config: Record<string, unknown>, autoPopBiomes: AutoPopBiomeMap): string[] {
     const names = new Set<string>();
+    // TIME is not a biome (old configs seeded it); never surface it again.
+    const nonBiomes = new Set(["NORMAL", "TIME", "DAYTIME", "NIGHTTIME"]);
 
     for (const biomeName of KNOWN_BIOMES) {
         names.add(biomeName);
     }
 
     for (const biomeName of Object.keys(autoPopBiomes)) {
-        if (biomeName && biomeName !== "NORMAL") {
+        if (biomeName && !nonBiomes.has(biomeName.toUpperCase())) {
             names.add(biomeName);
         }
     }
@@ -141,7 +146,7 @@ function getBiomeNames(config: Record<string, unknown>, autoPopBiomes: AutoPopBi
     const biomeCounts = config.biome_counts;
     if (biomeCounts && typeof biomeCounts === "object") {
         for (const biomeName of Object.keys(biomeCounts as Record<string, unknown>)) {
-            if (biomeName && biomeName !== "NORMAL") {
+            if (biomeName && !nonBiomes.has(biomeName.toUpperCase())) {
                 names.add(biomeName);
             }
         }
@@ -150,17 +155,19 @@ function getBiomeNames(config: Record<string, unknown>, autoPopBiomes: AutoPopBi
     const biomeNotifier = config.biome_notifier;
     if (biomeNotifier && typeof biomeNotifier === "object") {
         for (const biomeName of Object.keys(biomeNotifier as Record<string, unknown>)) {
-            if (biomeName && biomeName !== "NORMAL") {
+            if (biomeName && !nonBiomes.has(biomeName.toUpperCase())) {
                 names.add(biomeName);
             }
         }
     }
 
     const orderedRare = RARE_BIOMES.filter((biomeName) => names.has(biomeName));
+    const orderedEvent = EVENT_BIOMES.filter((biomeName) => names.has(biomeName));
+    const orderedAdmin = ADMIN_BIOMES.filter((biomeName) => names.has(biomeName));
     const orderedOther = [...names].filter((biomeName) =>
         !RARE_BIOMES.includes(biomeName) && !EVENT_BIOMES.includes(biomeName) && !ADMIN_BIOMES.includes(biomeName)
     ).sort();
-    return [...orderedRare, ...orderedOther];
+    return [...orderedRare, ...orderedEvent, ...orderedAdmin, ...orderedOther];
 }
 
 function getBiomeEntry(autoPopBiomes: AutoPopBiomeMap, biomeName: string): AutoPopBiomeEntry {

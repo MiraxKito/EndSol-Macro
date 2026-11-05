@@ -7,7 +7,7 @@
 # and the macro warns until calibrated.
 
 # Master default config. Keep in sync with ConfigVar definitions in
-# mixin_lifecycle.py / mixin_config.py / mixin_legacy_ui_fallback.py.
+# mixin_lifecycle.py and mixin_config.py.
 
 def _default_biome_overrides() -> dict:
     """Default biome icon overrides (colors + CDN icon URLs).
@@ -63,7 +63,6 @@ DEFAULT_CONFIG: dict = {
     "auto_start_idle_minutes": 15,
 
     # ── Quest reroll / claim ─────────────────────────────────────────
-    "auto_claim_interval": "30",
     # ── Obby pathing ─────────────────────────────────────────────────
     "enable_obby_path": False,
     "obby_claim_interval": "15",
@@ -103,7 +102,6 @@ DEFAULT_CONFIG: dict = {
     "ping_eden": False,
     "jester_user_id": "",
     "jester_exchange_button": [638, 660],
-    "jester_exchange_count": 0,
     "enable_jester_exchange": False,
     "jester_exchange_threshold": "3",
     "jester_exchange_scroll_amount": 6,
@@ -151,8 +149,6 @@ DEFAULT_CONFIG: dict = {
     "force_record_auras": "",
     "equip_aura_button": [623, 637],
     "first_aura_slot_pos": [821, 437],
-    "first_item_inventory_slot_pos": [846, 480],
-    "first_item_merchant_slot_pos": [952, 719],
     "first_item_slot_ocr_pos": [805, 433, 87, 89],
     "item_name_ocr_pos": [1104, 368, 369, 35],
     "inventory_click_delay": "0",
@@ -182,8 +178,6 @@ DEFAULT_CONFIG: dict = {
     "calibration_preset_mode": "Fullscreen",
 
     # ── Coordinates (calibrated for 1920x1080, 100% scale, fullscreen Roblox) ──
-    "amount_box": [566, 577],
-    "claim_quest_button": [618, 770],
     "collections_button": [35, 463],
     "exit_collections_button": [386, 126],
     "chat_hover_pos": [70, 192],
@@ -191,6 +185,10 @@ DEFAULT_CONFIG: dict = {
     "chat_close_button": [140, 35],
     "chat_box_ocr_pos": [8, 101, 474, 269],
     "rare_biome_record_keybind": "shift + F8",
+    # Seconds between the rare-biome event and the recording bind. Xbox Game
+    # Bar / Medal keep a 15-30 s pre-record buffer, so 5 s lands the event in
+    # the clip; 45 s (the old hard-coded value) missed it entirely.
+    "rare_biome_record_delay": 5,
 
     # ── Fishing calibration (calibrated for 1920x1080) ─────────────────
     "fishing_bar_region": [757, 762, 405, 21],
@@ -311,8 +309,6 @@ DEFAULT_CONFIG: dict = {
 
     # ── Auto-update flags ────────────────────────────────────────────
     "auto_update_enabled": False,
-    "auto_update_biome_data": True,
-    "auto_update_biome_aura_data": True,
     "custom_auto_pop_buffs": [],   # user-added buff item names for auto-pop
     "update_notifications_disabled": False,  # "Don't notify again" on the update banner
     "webview_gpu_acceleration": False,  # opt-in GPU compositing for the panel (restart required)
@@ -404,6 +400,9 @@ DEFAULT_CONFIG: dict = {
 
     # ── Customization ─────────────────────────────────────────────────
     "selected_theme": "solar",
+    # Seasonal overlay (Halloween today, any event theme later). Independent
+    # from the colour preset so turning it off never changes the palette.
+    "event_theme_enabled": True,
     "custom_background_image": "",
     "custom_rare_biome_overrides": {},
 
@@ -440,8 +439,6 @@ DEFAULT_CONFIG: dict = {
     "has_gamepass": False,
 
     # ── Movement features ─────────────────────────────────────────────
-    "enable_snowman_path": False,
-    "snowman_claim_interval": "15",
     "use_float_aura": False,
     "float_aura_name": "",
 

@@ -777,16 +777,19 @@ const HALLOWEEN_BIOMES = new Set(["PUMPKIN MOON", "GRAVEYARD", "BLOOD RAIN"]);
  *  be rollable again. */
 const EXCLUDED_TIERS = new Set(["event", "dev exclusive", "removed"]);
 
+/** Halloween-exclusive auras are rollable while the event content is shipped. */
+const isHalloweenAura = (a: Data): boolean =>
+  exclusiveRefs(a).some(r => HALLOWEEN_BIOMES.has(r));
+
 const isSimRollable = (key: string, a: Data): boolean => {
   if (a?.rarity_is_potion) return false;
+  const halloween = isHalloweenAura(a);
   const flags: string[] = Array.isArray(a?.flags) ? a.flags : [];
-  if (flags.some(f => EXCLUDED_FLAGS.has(String(f).toLowerCase()))) return false;
+  if (!halloween && flags.some(f => EXCLUDED_FLAGS.has(String(f).toLowerCase()))) return false;
   if (EXCLUDED_TYPES.has(String(a?.obtainment_type || "").toLowerCase())) return false;
-  if (EXCLUDED_TIERS.has(String(a?.rarity_name || "").trim().toLowerCase())) return false;
+  if (!halloween && EXCLUDED_TIERS.has(String(a?.rarity_name || "").trim().toLowerCase())) return false;
   // Effect-gated rolls: the aura only rolls while an admin/effect buff is up
   // (Megaphone during "YG Blessing", Astral : Astrald during "Astrald Luck!").
-  // Without that effect the sim must never drop them — same rule that keeps
-  // seasonal event auras out until their season returns.
   if (/only rolls while\b.*\bis active/i.test(String(a?.obtainment || ""))) return false;
   const base = String(a?.name || key).split("|")[0].trim().toUpperCase().replace(/\s+/g, "_");
   if (BOSS_AURAS.has(base)) return false;
@@ -1176,13 +1179,15 @@ export default function SolSimPage({ active }: { active?: boolean }) {
   const potPreview = sandbox ? resolvePotions(potions) : { special: 0, used: [] as string[], suppressed: [] as string[], gated: [] as { name: string; N: number }[] };
   const rollLuckNow = Math.max(1, ((sandbox ? settings.luck : 1) * gauntletLuck * (1 + randFx / 100) + potPreview.special) * vipMult);
 
-  // Biomes that do not exist in the sim: the Limbo dimension, admin biomes
-  // and out-of-season events (they return with their seasons).
+  // Biomes the sim cannot roll: the Limbo dimension, admin biomes and the
+  // event biomes that are not part of the shipped content.
   const blockedBiomes = useMemo(() => {
     const set = new Set<string>(["THE LIMBO"]);
     for (const [key, b] of Object.entries(biomes)) {
+      const name = biomeMatchName(b?.name || key);
+      if (HALLOWEEN_BIOMES.has(name)) continue;
       const cat = String(b?.category || "");
-      if (cat === "event" || cat === "admin") set.add(biomeMatchName(b?.name || key));
+      if (cat === "event" || cat === "admin") set.add(name);
     }
     return set;
   }, [biomes]);
@@ -1416,19 +1421,34 @@ export default function SolSimPage({ active }: { active?: boolean }) {
       const w = { ...worldRef.current };
 
       if (now >= w.phaseEndsAt) {
-        w.phase = w.phase === "day" ? "night" : "day";
+        const wasDay = w.phase === "day";
+        w.phase = wasDay ? "night" : "day";
         w.phaseEndsAt = now + DAY_LENGTH_S;
-        // Seasonal rule: the day/night event biomes (Graveyard, Pumpkin Moon,
-        // Blazing Sun) spawn only during their real events. None are active
-        // now — Halloween content returns in a later update — so the phase
-        // flip is just the clock.
+        // Nightly Halloween biomes: one of the two at 1 in 3, replacing the
+        // current biome unless a rare one is up. They last until the night ends.
+        if (w.phase === "night") {
+          const cur = w.biome ? biomeMatchName(w.biome.name) : "";
+          if (cur !== "GLITCHED" && cur !== "DREAMSPACE" && Math.random() < 1 / 3) {
+            const name = Math.random() < 0.5 ? "PUMPKIN MOON" : "GRAVEYARD";
+            const target = biomes[name];
+            if (target) {
+              w.biome = { name, color: String(target.color || "#ff8c1a"), endsAt: w.phaseEndsAt };
+              const st = statsRef.current;
+              st.biome_visits[name] = (st.biome_visits[name] || 0) + 1;
+              st.biome_log.push({ name, ts: Date.now(), forced: false });
+              if (st.biome_log.length > 200) st.biome_log.splice(0, st.biome_log.length - 200);
+            }
+          }
+        }
       }
 
       if (w.biome && now >= w.biome.endsAt) w.biome = null;
 
       if (!w.biome) {
         for (const [key, b] of Object.entries(biomes)) {
-          if (String(b?.category || "") === "event") continue; // seasonal: out of season now
+          const bName = biomeMatchName(b?.name || key);
+          if (String(b?.category || "") === "event" && !HALLOWEEN_BIOMES.has(bName)) continue;
+          if (bName === "BLOOD RAIN") continue; // summoned with a Cursed Rune Fragment
           const base = parseSpawn(String(b.spawn_chance || ""));
           if (!base) continue;
           const mult = equippedFx.biomeMult[biomeMatchName(b.name || key)] || 1;
@@ -1478,7 +1498,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     const out = new Map<string, string>();
     const consider = (raw: any) => {
       for (const r of splitBiomeRefs(raw)) {
-        if (r === "NORMAL" || r === "TIME" || r === "DAYTIME" || r === "NIGHTTIME") continue;
+        if (r === "NORMAL" || r === "DAYTIME" || r === "NIGHTTIME") continue;
         if (biomes[r] || blockedBiomes.has(r)) continue;
         out.set(r, r);
       }
@@ -1537,7 +1557,18 @@ export default function SolSimPage({ active }: { active?: boolean }) {
 
   const biomeList = useMemo(() => {
     const rows = Object.entries(biomes)
-      .filter(([key, b]) => key !== "NORMAL" && key !== "TIME" && !["event", "admin"].includes(String(b?.category || "")))
+      .filter(([key, b]) => {
+        const name = key.toUpperCase();
+        // TIME is not a biome; NORMAL/DAYTIME/NIGHTTIME are states, not picks.
+        if (["NORMAL", "TIME", "DAYTIME", "NIGHTTIME"].includes(name)) return false;
+        const category = String(b?.category || "");
+        if (category === "admin") return false;
+        // Out-of-season events stay out of the picker. The live Halloween
+        // event biomes are selectable so the sim can reproduce what the game
+        // is actually spawning right now.
+        if (category === "event" && !HALLOWEEN_BIOMES.has(name)) return false;
+        return true;
+      })
       .map(([key, b]) => ({ key, name: String(b.name || key), color: String(b.color || "#7c6cff"), category: String(b.category || "weather") }));
     for (const [key, name] of extraBiomeNames) rows.push({ key, name, color: "#7c6cff", category: "new" });
     return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -1707,11 +1738,15 @@ export default function SolSimPage({ active }: { active?: boolean }) {
                     {biomeList.map(b => <option key={b.key} value={b.key}>{b.name} ({b.category})</option>)}
                   </select>
                   <button className="btn btn-accent" disabled={!forceBiome} onClick={() => spawnBiome(forceBiome)}>☁ Spawn</button>
+                  {world.biome && ["GRAVEYARD", "PUMPKIN MOON"].includes(biomeMatchName(world.biome.name)) && (
+                    <button className="btn" onClick={() => spawnBiome("BLOOD RAIN")}>🩸 Use Cursed Rune Fragment</button>
+                  )}
                   {world.biome && <button className="btn" onClick={() => setWorld(w => ({ ...w, biome: null }))}>✕ Clear</button>}
                 </div>
               )}
             </div>
             {!sandbox && <div className="form-hint" style={{ marginTop: 8 }}>Honest mode: biome spawning happens naturally on wiki odds. Switch to Sandbox to force biomes.</div>}
+            <div className="form-hint" style={{ marginTop: 8 }}>Halloween biomes (Pumpkin Moon, Graveyard) roll 1 in 3 per night; Blood Rain is summoned with a Cursed Rune Fragment.</div>
           </div>
 
           {/* ── Roll + cheats ───────────────────────────────────── */}

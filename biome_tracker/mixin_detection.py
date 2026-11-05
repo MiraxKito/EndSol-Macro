@@ -119,7 +119,7 @@ class DetectionMixin:
             return True
         return cls._name_matches_biome(name, biome_canon)
 
-    def load_biome_data(self):
+    def load_biome_data(self, allow_network: bool = True):
         self._biome_source_status = {"source": "unknown", "reachable": False, "error": None}
         # Sol's RNG Fandom is the authoritative and ONLY remote data source.
         # Everything else comes from the bundled offline snapshot.
@@ -154,6 +154,8 @@ class DetectionMixin:
             print(f"Could not load bundled Fandom biome snapshot: {exc}")
 
         auto_update = self.config.get("auto_update_biome_data", True) if hasattr(self, "config") and isinstance(self.config, dict) else True
+        # Same rule as auras: never block the window on a Fandom round-trip.
+        auto_update = bool(auto_update) and bool(allow_network)
 
         metadata_source = "fallback"
         biome_cache_path = APPDATA_BASE / "cache" / "biomes_fandom.json"
@@ -358,7 +360,10 @@ class DetectionMixin:
             wanted = [(_bn, _file) for _bn, _file in _PREVIEW_FILES.items()
                       if _bn in data and isinstance(data.get(_bn), dict)]
             resolved = {}
-            if wanted:
+            # The imageinfo call is a network round-trip too: skip it when the
+            # caller asked for an offline-only load (startup path), and let the
+            # md5 fallback below fill the preview URLs.
+            if wanted and allow_network:
                 titles = "|".join("File:" + _f.replace(" ", "_") for _bn, _f in wanted)
                 resp = fandom_get(
                     "https://sol-rng.fandom.com/api.php?action=query&titles="
@@ -433,7 +438,7 @@ class DetectionMixin:
             NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
         data = {
             k: v for k, v in data.items()
-            if not (isinstance(v, dict) and (v.get("hidden") or k.strip().upper() in NON_BIOME_STATES))
+            if not (isinstance(v, dict) and (v.get("hidden") or k.strip().upper() in NON_BIOME_STATES or k.strip().upper() == "TIME"))
         }
 
         # Final sanitation for icons/previews: the bundled snapshot's older
@@ -730,6 +735,17 @@ class DetectionMixin:
         )
 
     def start_detection(self):
+        # While the offline watcher owns the session, Start (button or F1)
+        # must not begin a second cycle: that used to kill the watcher and
+        # leave the macro running blind against a dead line.
+        if getattr(self, "_offline_watch_active", False) and not getattr(self, "_offline_restart_allowed", False):
+            try:
+                self.append_log(
+                    "[Offline] Start ignored - the macro is already waiting for the internet. "
+                    "Press Stop to cancel the wait.")
+            except Exception:
+                pass
+            return False
         with getattr(self, "lock", threading.Lock()):
             if self.detection_running: return
             now = datetime.now()
@@ -836,7 +852,8 @@ class DetectionMixin:
         self.config["macro_last_start"] = now.isoformat()
         self.save_config()
         self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
-        self.send_webhook_status("Macro started!", color=0x64ff5e)
+        # Never block the cycle start on Discord (see send_webhook_status_async).
+        self.send_webhook_status_async("Macro started!", color=0x64ff5e)
         # Multi-instance mode: an extra line in the MAIN webhook stream so
         # the user always sees at cycle start that secondary windows are
         # being watched, and how many there are right now.
@@ -1661,7 +1678,7 @@ class DetectionMixin:
                     if not str(entry.get("obtainment") or "").strip() or \
                             str(entry.get("obtainment") or "").lower().startswith(
                                 ("exclusive to ", "native to ", "obtainment not verified")):
-                        entry["obtainment"] = description_obt[:600]
+                        entry["obtainment"] = description_obt[:3000]
                         touched = True
                 # biome-locked auras with no rolling chance (Tomorrow):
                 # the snapshot's per-article parse can classify them as
@@ -1693,9 +1710,13 @@ class DetectionMixin:
             print(f"Aura media merge skipped: {e}")
         return data
 
-    def load_auras_json(self):
+    def load_auras_json(self, allow_network: bool = True):
+        """Load aura data from Sol's RNG Fandom wiki (primary) or local cache (fallback).
+
+        `allow_network=False` keeps startup instant: the cache or the bundled
+        snapshot is returned and `_background_wiki_refresh` fetches the live
+        page on a daemon thread once the panel is up."""
         self._aura_source_status = {"source": "unknown", "reachable": False, "error": None}
-        """Load aura data from Sol's RNG Fandom wiki (primary) or local cache (fallback)."""
         fandom_urls = [
             "https://sol-rng.fandom.com/api.php?action=query&prop=revisions&titles=Auras&rvprop=content&rvslots=main&format=json&formatversion=2",
             "https://sol-rng.fandom.com/api.php?action=parse&page=Auras&prop=wikitext&format=json",
@@ -1704,6 +1725,7 @@ class DetectionMixin:
         local_cache_path = os.path.join(os.path.dirname(__file__), "auras_cache.json")
 
         auto_update = self.config.get("auto_update_biome_aura_data", True) if hasattr(self, "config") and isinstance(self.config, dict) else True
+        auto_update = bool(auto_update) and bool(allow_network)
 
         fandom_http_ok = False
         if auto_update:
@@ -1787,6 +1809,51 @@ class DetectionMixin:
         # cached data (known parser artifacts are fixed everywhere).
         data = self._repair_known_aura_metadata(data)
         return data
+
+    def _background_wiki_refresh(self, delay: float = 2.5):
+        """Refresh Fandom aura + biome data without blocking the window.
+
+        The cached/bundled data is already active, so a dead or slow line only
+        costs the timeout of this daemon thread — never the panel or Start.
+        """
+        try:
+            time.sleep(max(0.0, float(delay)))
+            # Tracker.__init__ builds the logging/last_sent state after this
+            # thread is spawned; never touch it before it exists.
+            for _ in range(60):
+                if hasattr(self, "_log_lock") and hasattr(self, "last_sent") and hasattr(self, "biome_counts"):
+                    break
+                time.sleep(0.25)
+            if not self.config.get("auto_update_biome_aura_data", True) and not self.config.get("auto_update_biome_data", True):
+                return
+            if self.config.get("auto_update_biome_aura_data", True):
+                try:
+                    auras = self.load_auras_json()
+                    if isinstance(auras, dict) and auras:
+                        self.auras_data = auras
+                        self.append_log(f"[Fandom] Auras refreshed in the background ({len(auras)} records).")
+                except Exception as exc:
+                    self.error_logging(exc, "_background_wiki_refresh: auras")
+            if self.config.get("auto_update_biome_data", True):
+                try:
+                    biomes = self.load_biome_data()
+                    if isinstance(biomes, dict) and biomes:
+                        self.biome_data = biomes
+                        for name in biomes:
+                            if name != "NORMAL":
+                                self.config.setdefault("biome_notifier", {}).setdefault(name, "Message")
+                            if name not in self.last_sent:
+                                self.last_sent[name] = datetime.min
+                            if name not in self.biome_counts:
+                                self.biome_counts[name] = 0
+                        self.append_log(f"[Fandom] Biomes refreshed in the background ({len(biomes)} records).")
+                except Exception as exc:
+                    self.error_logging(exc, "_background_wiki_refresh: biomes")
+        except Exception as exc:
+            try:
+                self.error_logging(exc, "_background_wiki_refresh")
+            except Exception:
+                pass
 
     @staticmethod
     def _repair_known_aura_metadata(data):
@@ -2154,7 +2221,7 @@ class DetectionMixin:
         profile = re.search(r"(?m)^=+\s*Profile\s*=+\s*\n(.*?)(?=\n=+\s*[^=\n]+\s*=+|\Z)", text, re.I | re.S)
         desc = clean(profile.group(1)) if profile else ""
         if desc:
-            info["description"] = desc[:3000]
+            info["description"] = desc[:12000]
         # The wiki writes more than the Profile line for most auras: an
         # "Appearance" paragraph (how the aura looks in game) and sometimes an
         # "Ability: X" section. Both are real reference text and belong in
@@ -2170,7 +2237,7 @@ class DetectionMixin:
         if appearance:
             app_text = clean(appearance.group(1))
             if _usable(app_text):
-                info["appearance"] = app_text[:4000]
+                info["appearance"] = app_text[:12000]
 
         ability_parts = []
         for m in re.finditer(
@@ -2202,7 +2269,7 @@ class DetectionMixin:
                 prose = re.sub(r"^\s*\S.*?\bhas\s+\d+\s+abilit(?:y|ies)\s*:\s*", "", prose, flags=re.I)
                 ability_parts.append(prose)
         if ability_parts:
-            info["ability"] = " | ".join(ability_parts)[:4000]
+            info["ability"] = " | ".join(ability_parts)[:12000]
 
         # The {{Quote|1=...|2=Description}} template at the top of the article
         # is the wiki's own flavour text for the aura.
@@ -2217,7 +2284,7 @@ class DetectionMixin:
             q_raw = re.sub(r"^\s*1\s*=\s*", "", q_raw)
             q_text = clean(q_raw)
             if _usable(q_text):
-                info["lore"] = q_text[:2500]
+                info["lore"] = q_text[:12000]
         # A challenge aura's Profile section IS the obtention (e.g. Tomorrow:
         # "It can only be obtained after rolling the 7 Radiant Moons inside
         # The Radiant Forest"). The auto-generated "Exclusive to X (N/A)"
@@ -2315,14 +2382,21 @@ class DetectionMixin:
             info["video_file"] = video_file
             info["video_kind"] = "opening"
 
-        # Theme music: most special auras embed an audio file
-        # ([[File:Treasures_Within_The_AbominationUPD.mp3|300px]]) — plain
-        # commons usually have none. Resolved via Special:FilePath as well.
-        for name in gallery_files:
-            if name.lower().endswith((".ogg", ".oga", ".mp3", ".wav")):
-                info["music_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + name.replace(" ", "_")
-                info["music_file"] = name
-                break
+        # Theme music: the infobox carries it either as a gallery file or as
+        # the |music_name= field (a YouTube link plus [[File:X.mp3]]).
+        audio = None
+        for _m in re.finditer(r"\[\[File:([^|\]]+\.(?:mp3|ogg|oga|wav))(?:\|[^\]]*)?\]\]", text, re.I):
+            audio = _m.group(1).strip()
+            break
+        if audio:
+            info["music_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + audio.replace(" ", "_")
+            info["music_file"] = audio
+        else:
+            for name in gallery_files:
+                if name.lower().endswith((".ogg", ".oga", ".mp3", ".wav")):
+                    info["music_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + name.replace(" ", "_")
+                    info["music_file"] = name
+                    break
 
         # Cutscene section text — the heading is often a wikilink:
         # "=== [[Opening Cutscenes|Opening Cutscene]] ===" (cs_sec was already
@@ -2453,7 +2527,8 @@ class DetectionMixin:
         spaced = name.replace("_", " ")
         page_names = [spaced]
         if "_" in name:
-            page_names.append(name.replace("_", " : "))
+            parts = name.split("_")
+            page_names.append(" : ".join([parts[0], " ".join(parts[1:])]))
         # Known title overrides discovered by the media audit (e.g. the aura
         # "Breakthrough" lives on "Breakthrough (Aura)") — stored in
         # auras_fandom.json as `_fandom_title`.
@@ -3758,11 +3833,10 @@ class DetectionMixin:
                             rarity = aura_info.get("rarity", 1)
                             # Some Fandom records carry rarity: null — int(None)
                             # crashed check_aura_in_logs (TypeError in the logs).
-                            # 84 of 478 cached auras (craftable/special ones) have
-                            # no numeric rarity: treat them as unknown — use 1 for
-                            # the multiplier math, but pass None to the webhook so
-                            # it falls back to its own lookup instead of showing
-                            # a bogus "1 in 1".
+                            # Craftable and special auras have no numeric rarity:
+                            # use 1 for the multiplier math, but pass None to the
+                            # webhook so it falls back to its own lookup instead
+                            # of showing a bogus "1 in 1".
                             rarity_is_unknown = rarity is None or not isinstance(rarity, (int, float))
                             if rarity_is_unknown:
                                 rarity = 1
@@ -3911,7 +3985,7 @@ class DetectionMixin:
                         # Red Full Moon arrives under several spellings; the
                         # same biome must never be counted twice.
                         biome = canonical_biome_name(match.group(1).strip().upper())
-                        if not biome or biome in NON_BIOME_STATES:
+                        if not biome or biome in NON_BIOME_STATES or biome.strip().upper() == "TIME":
                             # TIME is the day/night cycle, not an event biome.
                             return
 
@@ -4030,7 +4104,7 @@ class DetectionMixin:
                 canonical_biome_name = lambda v: str(v or "").strip().upper()
                 biome_display_name = canonical_biome_name
             biome = canonical_biome_name(biome)
-            if not biome or biome in NON_BIOME_STATES:
+            if not biome or biome in NON_BIOME_STATES or biome.strip().upper() == "TIME":
                 return
             if last_biome is not None:
                 last_biome = canonical_biome_name(last_biome)
@@ -4680,11 +4754,19 @@ class DetectionMixin:
     def trigger_biome_record(self):
         def record():
             try:
-                # print("hi me running biome record")
                 keybind = self.rarest_biome_keybind_var.get()
-                keys = [key.strip() for key in keybind.split('+')]
-                time.sleep(45)
+                keys = [key.strip() for key in keybind.split('+') if key.strip()]
+                if not keys:
+                    return
+                # Xbox Game Bar / Medal keep a 15-30 s pre-record buffer, so the
+                # bind has to fire a few seconds after the event — not 45 s
+                # later, when the buffer no longer contains the biome.
+                try:
+                    delay = float(self.config.get("rare_biome_record_delay", 5) or 5)
+                except (TypeError, ValueError):
+                    delay = 5.0
+                time.sleep(max(0.0, min(delay, 30.0)))
                 pyautogui.hotkey(*keys)
             except Exception as e:
                 self.error_logging(e, "Error in trigger_biome_record")
-        threading.Thread(target=record).start()
+        threading.Thread(target=record, daemon=True).start()

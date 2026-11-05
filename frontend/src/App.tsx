@@ -114,7 +114,15 @@ function App() {
     window.dispatchEvent(new Event("endsol:refresh"));
   }, []);
   const [isApiReady, setIsApiReady] = useState(new URLSearchParams(window.location.search).get("safe_mode") !== null);
+  // Backend readiness (tracker + config). The panel stays blocked until this
+  // is true — before, the overlay disappeared as soon as the webview bridge
+  // existed, while the backend was still initialising.
+  const [appReady, setAppReady] = useState(new URLSearchParams(window.location.search).get("safe_mode") !== null);
+  const [offlinePaused, setOfflinePaused] = useState(false);
   const [theme, setTheme] = useState("midnight");
+  // A theme click must survive the next config refresh: the backend write is
+  // async, and a refresh landing first used to snap the picker back.
+  const themeChangeAtRef = useRef(0);
   const [isGlitching, setIsGlitching] = useState(false);
   const [macroVersion, setMacroVersion] = useState("v?.?.?");
   const [updateInfo, setUpdateInfo] = useState<{ version: string; url: string } | null>(null);
@@ -126,7 +134,7 @@ function App() {
 
 
   const startMacro = async () => {
-    if (!isApiReady || !config || isMacroRunning) return;
+    if (!isApiReady || !appReady || !config || isMacroRunning) return;
     // Client-side pre-check: the macro cannot start without a valid player
     // username (log reading, stats and MI resolution depend on it). The
     // backend enforces the same rule.
@@ -207,10 +215,18 @@ function App() {
 
         (window as any).onMacroStatus = (status: string) => {
           console.log("Macro Status Event:", status);
-          if (status === "RUNNING" || status.includes("RUNNING")) {
+          const value = String(status || "");
+          // OFFLINE means "started but parked until the internet returns":
+          // the Stop button must stay available and Start must stay a no-op.
+          if (value === "OFFLINE") {
             setMacroRunning(true);
+            setOfflinePaused(true);
+          } else if (value === "RUNNING" || value.includes("RUNNING")) {
+            setMacroRunning(true);
+            setOfflinePaused(false);
           } else {
             setMacroRunning(false);
+            setOfflinePaused(false);
           }
         };
 
@@ -337,6 +353,48 @@ function App() {
     };
   }, [config]);
 
+  // Backend readiness gate. `get_app_readiness` is the real state (tracker
+  // and config exist), so the overlay no longer disappears at first paint.
+  useEffect(() => {
+    if ((window as any).isSafeMode) {
+      setAppReady(true);
+      return;
+    }
+    let cancelled = false;
+    let attempts = 0;
+    const api = () => (window as any).pywebview?.api;
+    const poll = async () => {
+      if (cancelled) return;
+      if (typeof api()?.get_app_readiness !== "function") {
+        // Older backend without the endpoint: do not lock the panel forever.
+        setAppReady(true);
+        return;
+      }
+      try {
+        const res = await api().get_app_readiness();
+        if (cancelled) return;
+        if (res && res.ready) {
+          setAppReady(true);
+          return;
+        }
+      } catch {
+        if (!cancelled) setAppReady(true);
+        return;
+      }
+      attempts += 1;
+      if (attempts > 160) {  // 40 s safety release
+        setAppReady(true);
+        return;
+      }
+      window.setTimeout(poll, 250);
+    };
+    void poll();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Connectivity is shown on the Status page (it used to sit in the header
+  // and pushed the other controls around).
+
   useEffect(() => {
     (window as any).onNavigateTab = (tabId: string) => {
       const normalized = String(tabId || "").trim().toLowerCase();
@@ -408,6 +466,7 @@ function App() {
   // Sync theme
   useEffect(() => {
     if (config && config.selected_theme) {
+      if (Date.now() - themeChangeAtRef.current < 2000) return;
       setTheme(config.selected_theme);
     }
   }, [config]);
@@ -478,9 +537,22 @@ function App() {
   // startup load; theme/CSS application above is the safe second pass.
 
   const handleThemeChange = (newTheme: string) => {
+    themeChangeAtRef.current = Date.now();
     setTheme(newTheme);
+    // Apply immediately; the effect below is the second pass (and also
+    // handles the saved custom palette).
+    document.body.setAttribute("data-theme", newTheme);
     if (config) {
       saveConfig({ ...config, selected_theme: newTheme });
+    }
+  };
+
+  // Event overlay switch (Halloween today, any seasonal theme later). The
+  // overlay is independent from the colour preset above.
+  const eventThemeEnabled = config ? (config as any).event_theme_enabled !== false : true;
+  const handleEventThemeChange = (enabled: boolean) => {
+    if (config) {
+      saveConfig({ ...config, event_theme_enabled: enabled });
     }
   };
 
@@ -529,7 +601,7 @@ function App() {
       <div className="corner-bracket tr" />
       <div className="corner-bracket bl" />
       <div className="corner-bracket br" />
-      <div className="app-layout" style={(!isApiReady || !config) ? { pointerEvents: 'none', opacity: 0.62 } : {}}>
+      <div className="app-layout" style={(!isApiReady || !appReady || !config) ? { pointerEvents: 'none', opacity: 0.62 } : {}}>
         <Sidebar activeTab={activeTab} onTabChange={handleTabChange} isGlitching={isGlitching} macroVersion={macroVersion} customTheme={config?.custom_theme_data} />
         <div className="main-content" style={{ position: "relative" }}>
           <HeaderBar
@@ -539,6 +611,9 @@ function App() {
             onThemeChange={handleThemeChange}
             isGlitching={isGlitching}
             setActiveTab={handleTabChange}
+            offlinePaused={offlinePaused}
+            eventTheme={eventThemeEnabled}
+            onEventThemeChange={handleEventThemeChange}
             hasCustomPalette={Boolean(
               config?.custom_theme_data
               && typeof (config.custom_theme_data as any).variables === "object"
@@ -566,17 +641,17 @@ function App() {
           </div>
         </div>
       </div>
-      {(!isApiReady || !config) && (
-        <div role="status" aria-live="polite" style={{ position: "absolute", inset: 0, zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(5,5,10,0.94)", color: "var(--text-primary, #fff)" }}>
+      {(!isApiReady || !appReady || !config) && (
+        <div role="status" aria-live="polite" style={{ position: "absolute", inset: 0, zIndex: 3000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(5,5,10,0.98)", color: "var(--text-primary, #fff)", cursor: "progress" }}>
           <div style={{ textAlign: "center", padding: "28px", minWidth: "260px" }}>
             <div className="loading-spinner" style={{ margin: "0 auto 16px" }} />
             <strong>Loading EndSol Macro</strong>
-            <div style={{ marginTop: "8px", color: "var(--text-secondary, #aaa)", fontSize: "13px" }}>Preparing configuration and biome data…</div>
+            <div style={{ marginTop: "8px", color: "var(--text-secondary, #aaa)", fontSize: "13px" }}>Starting the backend and loading configuration…</div>
           </div>
         </div>
       )}
       {isGlitching && <GlitchOverlay />}
-      <HalloweenAmbience />
+      {eventThemeEnabled && <HalloweenAmbience />}
     </div>
   );
 

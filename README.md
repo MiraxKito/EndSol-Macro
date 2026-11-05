@@ -10,7 +10,7 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 
 [Download](https://github.com/MiraxKito/EndSol-Macro/releases/latest) · [Report an issue](https://github.com/MiraxKito/EndSol-Macro/issues) · [Discussions](https://github.com/MiraxKito/EndSol-Macro/discussions)
 
-<p align="center"><img width="970" height="514" alt="image" src="https://github.com/user-attachments/assets/12d64f27-589d-4f5b-a23a-1aeaf37c427e" /></p>
+<p align="center"><img width="971" height="513" alt="image" src="https://github.com/user-attachments/assets/5c362477-af4e-4aea-9d40-704cb3380ad0" /></p>
 
 </div>
 
@@ -30,7 +30,7 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 - **Quest Board** — accepts or dismisses quests according to your preferences, tolerant to OCR noise.
 - **Fishing** — fully automatic fishing with selling, merchant runs and failsafes.
 - **Daily Check-In** — claims the Sol's RNG daily check-in automatically right after the reset (00:00 UTC).
-- **Custom paths** — record your own walk routes (fishing spot, obby, egg routes, Memory Match, Quest Board, crafting station) with VIP / non-VIP speed handling.
+- **Custom paths** — record your own walk routes (fishing spot, obby, egg routes, Memory Match, Quest Board, crafting station); playback compensates for the walk-speed mode automatically.
 - **Potion Crafting** — rebuilt for the new (Eon 1-23) crafting UI: Simple mode drives the Auto button safely (state is detected and switched with verification) and clicks Add Everything + Craft; Full-time or Partial occupancy (the macro walks to the station on a schedule, crafts for the set duration, then resets back to spawn). Recording mode stays as a fallback.
 - **Multiple-Instances** — one panel, many Roblox windows:
   - **built-in launcher** — add your accounts once (sessions are stored encrypted with Windows DPAPI, this PC only), then launch each client with one click: it signs into its own account automatically and joins the private server link from the Webhook page — no external multi-instance tools needed, works alongside Bloxstrap;
@@ -40,15 +40,16 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
   - close any running client right from the panel's process list (graceful close, force-kill fallback, main window protected while the macro runs), and the mode can be toggled off while a single client is still running.
 
 **Sol's Book — built-in wiki 📖**
-- Browse **Auras, Biomes, Items, Gauntlets and Achievements** databases synced from the Sol's RNG Fandom Wiki: rarity, obtainment, crafting recipes, effects, descriptions, rewards.
+- Browse **Auras, Biomes, Items, Gauntlets, Achievements and NPCs** databases synced from the Sol's RNG Fandom Wiki: rarity, obtainment, crafting recipes, effects, descriptions, rewards, NPC profiles and dialogue.
 - **Media tab** per entry — labeled media galleries (artwork, in-game previews, cutscene videos, opening cutscenes) with captions, keyboard navigation and fullscreen view, plus theme music on a custom player. Everything plays from a local cache (works offline after the first view) and can be saved to disk.
-<p align="center"><img width="1920" height="1015" alt="image" src="https://github.com/user-attachments/assets/6761707e-df51-4e7a-a8fc-498d8431fd97" /></p>
+<p align="center"><img width="1920" height="1019" alt="image" src="https://github.com/user-attachments/assets/1dfa2be2-1725-4efc-a2b4-c9ad8620442c" /></p>
 
 **Sol's Sim — sandbox minigame 🎲**
 - A sandbox of Sol's RNG inside the panel: roll auras on the real in-game odds (1 in N ÷ luck, the rarest hit wins, luck-exempt auras ignore luck), simulated biome spawns with a day/night clock, and gauntlet boosts taken straight from the wiki values.
 - **Honest mode** (gauntlets only) or **Sandbox cheats** — roll speed ×2/×3/×5, luck slider, forced biome spawns; the in-game style Roll button shows the roll cooldown.
+- **Halloween 2026 content** — Pumpkin Moon and Graveyard roll 1 in 3 per night, Blood Rain lasts 10 minutes and is summoned with a Cursed Rune Fragment from either of them (Sandbox button); every Halloween-exclusive aura is in the pool.
 - Stats are stored locally and can be reset; drop alerts appear as in-panel banners with an optional Discord embed (no pings, no Windows notifications).
-<p align="center"><img width="1920" height="1017" alt="image" src="https://github.com/user-attachments/assets/959fd1f6-a29f-407f-be60-89e949215940" /></p>
+<p align="center"><img width="1920" height="1017" alt="image" src="https://github.com/user-attachments/assets/b42f4551-bd6e-4024-bbdc-95374d6fbb06" /></p>
 
 **Panel**
 - Desktop app built with **pywebview + React**: EN/RU localization, theming, panel customization, live logs and diagnostics.
@@ -70,7 +71,7 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 
 ### From source
 
-Requires **Python 3.13** and **Node.js**:
+Requires **Python 3.10** and **Node.js**:
 
 ```bat
 git clone https://github.com/MiraxKito/EndSol-Macro.git

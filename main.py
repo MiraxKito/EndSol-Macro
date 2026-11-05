@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.3"
+current_version = "v1.1.4"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.3"
+current_release_tag = "v1.1.4"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -521,6 +521,11 @@ class Api:
         self._pending_calibration_key = None
         self._pending_calibration_mode = None
 
+        # Readiness gate for the loading screen (set once the tracker and
+        # config are actually up — see get_app_readiness).
+        self._app_ready = threading.Event()
+        self._app_stage = "Init"
+
         # fishing mode stuff
         self._fishing_stop_event = threading.Event()
         self._fishing_thread = None
@@ -834,7 +839,7 @@ class Api:
                 except Exception:
                     NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
                 return {k: v for k, v in data.items()
-                        if str(k).strip().upper() not in NON_BIOME_STATES}
+                        if str(k).strip().upper() not in NON_BIOME_STATES and str(k).strip().upper() != "TIME"}
             return {}
         return {}
 
@@ -1276,6 +1281,33 @@ class Api:
         self._maybe_refresh_sol_book("gauntlets")
         return data
 
+    def get_full_npc_data(self):
+        """NPC dataset for Sol's Book.
+
+        The bundled/cached records are cleaned through the same block parser
+        the live refresh uses, so the panel never renders raw wikitext
+        ("|-|New=", File: gallery lines, Category:NPC)."""
+        data = self._sol_book_cached("npcs") or self._sol_book_bundled("npcs")
+        # A cache written before the image fallback can carry empty image_url
+        # fields; fill them from the bundled snapshot so portraits stay.
+        try:
+            bundled = self._sol_book_bundled("npcs") or {}
+            if isinstance(data, dict) and isinstance(bundled, dict):
+                for name, rec in data.items():
+                    if isinstance(rec, dict) and not rec.get("image_url"):
+                        src = bundled.get(name) or {}
+                        if isinstance(src, dict) and src.get("image_url"):
+                            rec["image_url"] = src["image_url"]
+        except Exception:
+            pass
+        try:
+            from biome_tracker import sol_book_data as _sbd
+            data = _sbd.clean_npc_dataset(data)
+        except Exception:
+            pass
+        self._maybe_refresh_sol_book("npcs")
+        return data
+
     def get_full_achievement_data(self):
         """Achievements dataset for Sol's Book (same rules as items)."""
         data = self._sol_book_cached("achievements") or self._sol_book_bundled("achievements")
@@ -1378,6 +1410,8 @@ class Api:
                 fresh, dropped = _sbd.refresh_items(current=current, progress=_log)
             elif kind == "achievements":
                 fresh = _sbd.refresh_achievements(current=current, progress=_log)
+            elif kind == "npcs":
+                fresh = _sbd.refresh_npcs(current=current, progress=_log)
             else:
                 fresh = _sbd.refresh_gauntlets(current=current, progress=_log)
             if fresh is None:
@@ -1795,7 +1829,47 @@ class Api:
     def get_macro_status(self):
         if self._tracker and getattr(self._tracker, 'detection_running', False):
             return "RUNNING"
+        # Parked by the offline watcher: the macro is still "started" from the
+        # user's point of view (Stop works, Start is a no-op).
+        if self._tracker and getattr(self._tracker, "is_offline_waiting", lambda: False)():
+            return "OFFLINE"
         return "STOPPED"
+
+    def get_network_status(self, force: bool = False):
+        """Cheap connectivity snapshot for the header pill.
+
+        Cached for a few seconds inside base_support, so polling from the
+        panel never turns into a stream of requests."""
+        try:
+            from biome_tracker.base_support import quick_network_status
+            return quick_network_status(force=bool(force))
+        except Exception:
+            return {"online": False, "latency_ms": None, "host": "", "checked_at": 0, "cached": False}
+
+    def get_app_readiness(self):
+        """Backend readiness for the loading gate.
+
+        The panel must not accept input until the tracker exists and the
+        config is loaded; the old frontend guessed this from the update
+        banner, which appears much later than the backend is usable."""
+        ready = bool(getattr(self, "_app_ready", None) and self._app_ready.is_set())
+        tracker = self._tracker
+        has_config = bool(tracker is not None and isinstance(getattr(tracker, "config", None), dict) and tracker.config)
+        return {
+            "ready": bool(ready and has_config),
+            "stage": getattr(self, "_app_stage", "Init"),
+            "tracker": tracker is not None,
+            "config": has_config,
+            "version": current_version,
+        }
+
+    def mark_app_ready(self, stage: str = "Ready"):
+        self._app_stage = stage
+        try:
+            self._app_ready.set()
+        except Exception:
+            pass
+
 
     def get_macro_version(self):
         return current_version
@@ -2577,13 +2651,41 @@ class Api:
 
     def set_biome_detection(self, enabled):
         if not self._tracker: return
+        if not enabled:
+            # Stop must also release an offline wait: detection is already
+            # suspended in that state, so the old detection_running gate never
+            # let the user end the wait.
+            try:
+                if self._tracker.is_offline_waiting():
+                    self._tracker.cancel_offline_wait()
+                    # The watcher may already be in its rejoin phase, where
+                    # detection is running again; Stop must end that too.
+                    try:
+                        if getattr(self._tracker, "detection_running", False):
+                            self._tracker.stop_detection()
+                    except Exception:
+                        pass
+                    self._emit_macro_status()
+                    return {"success": True, "offline_cancelled": True}
+            except Exception:
+                pass
+        if enabled:
+            try:
+                if self._tracker.is_offline_waiting():
+                    self._tracker.append_log(
+                        "[Offline] Start ignored - the macro is already waiting for the internet. "
+                        "Press Stop to cancel the wait.")
+                    self._emit_macro_status()
+                    return {"success": True, "offline": True}
+            except Exception:
+                pass
         if enabled:
             # The configured player username gates log reading, stats and
             # multi-instance resolution — refuse to start without a valid one.
             try:
                 from biome_tracker.base_support import validate_roblox_username
                 _uname = (self._tracker.config or {}).get("roblox_username", "")
-                _ok, _lvl, _msg = validate_roblox_username(_uname)
+                _ok, _lvl, _msg = validate_roblox_username(_uname, timeout=2.0)
                 if not _ok:
                     try:
                         self._tracker.append_log(f"[Start blocked] {_msg}")
@@ -3765,8 +3867,9 @@ def launch_app(api_class, tracker=None):
                     def _do_start():
                         try:
                             if not api._tracker.detection_running:
-                                api.set_biome_detection(True)
-                                api._emit_shortcut("START")
+                                res = api.set_biome_detection(True)
+                                if not (isinstance(res, dict) and res.get("offline")):
+                                    api._emit_shortcut("START")
                         except Exception:
                             pass
                     threading.Thread(target=_do_start, daemon=True).start()
@@ -3774,7 +3877,12 @@ def launch_app(api_class, tracker=None):
                 if f2_now and not f2_was:
                     def _do_stop():
                         try:
-                            if api._tracker.detection_running:
+                            parked = False
+                            try:
+                                parked = api._tracker.is_offline_waiting()
+                            except Exception:
+                                pass
+                            if api._tracker.detection_running or parked:
                                 api.set_biome_detection(False)
                                 api._emit_shortcut("STOP")
                         except Exception:
@@ -3898,6 +4006,28 @@ def main():
 
                 tracker.on_remote_save_config = _remote_save_config
                 api.set_window(window)
+
+                # The panel keeps its loading overlay until this flips; it no
+                # longer waits for the update banner (which only appears when
+                # GitHub answers, so offline launches used to hang there).
+                api.mark_app_ready("Ready")
+
+                # Warm the Roblox username cache before the first Start, so that
+                # click does not pay a 2-second API round-trip on a slow line
+                # (the gate itself is checking the cache first).
+                def _warm_username_check():
+                    try:
+                        from biome_tracker.base_support import validate_roblox_username
+                        validate_roblox_username(
+                            (getattr(tracker, "config", {}) or {}).get("roblox_username", ""),
+                            timeout=2.0,
+                        )
+                    except Exception:
+                        pass
+
+                threading.Thread(
+                    target=_warm_username_check, name="WarmUsernameCheck", daemon=True
+                ).start()
 
                 # Panel version customization must never go stale: when the
                 # app version changes (auto-update), reset the sidebar version

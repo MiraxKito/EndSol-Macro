@@ -4429,6 +4429,34 @@
     "_fandom_title": "Spectre : Requiem",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Spectre_:_Requiem"
   },
+  "Nightshade": {
+    "rarity": 8262026,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "THE RADIANT FOREST",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": false,
+    "obtainment": "Exclusive to THE RADIANT FOREST (1 in 8,262,026); cannot be rolled through breakthrough elsewhere.",
+    "rarity_name": "Mythic",
+    "description": "Nightshade is a Mythic tier aura that was added in Eon 1-31 Update. It is rollable with a 1 in 8,262,026 chance only in the The Radiant Forest.",
+    "flags": [],
+    "_metadata_source": "fandom",
+    "obtainment_type": "exclusive",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Placeholder.png",
+    "exclusive_biomes": [
+      "THE RADIANT FOREST"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Keys_-_LET_ME_TOUCH_THE_SUN.mp3",
+    "music_file": "Keys - LET ME TOUCH THE SUN.mp3",
+    "cutscene_note": "TBA"
+  },
   "Soultorn": {
     "rarity": 8333333,
     "native_rarity": null,
@@ -7744,7 +7772,7 @@
     "flags": [],
     "_metadata_source": "fandom",
     "obtainment_type": "exclusive",
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PrologueCollection.gif",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PrologueNewCollection.gif",
     "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Roblox-2025-07-01T12_54_29.262Z.mp4",
     "video_file": "Roblox-2025-07-01T12_54_29.262Z.mp4",
     "video_kind": "opening",
@@ -9800,7 +9828,7 @@
       "limited"
     ],
     "_metadata_source": "fandom",
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harvester_collection_2.gif",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harvested.gif",
     "exclusive_biomes": [
       "GRAVEYARD"
     ],
@@ -13304,12 +13332,20 @@
     "limited": true,
     "obtainment": "Limited (1/400,000,000 (Limited) April Fools 2026)",
     "rarity_name": "Event",
-    "description": "",
+    "description": "Doodle : Abyssal Hunter is an Event tier aura that was added in the 2026 April Fools Update as a mutation of Doodle with a rarity of 1 in 400,000,000.",
     "flags": [
       "limited"
     ],
     "_metadata_source": "fandom",
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Doodleabyssalhuntercollection.gif"
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Doodleabyssalhuntercollection.gif",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Doodleabyssalhunterintro.mp4",
+    "video_file": "Doodleabyssalhunterintro.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DoodleHunterNew.mp3",
+    "music_file": "DoodleHunterNew.mp3",
+    "appearance": "Doodle : Abyssal Hunter represents a normal version of Abyssal Hunter, but doodled. The player appears to be \"drawn\" on a paper piece, holding down doodled anchor that Abyssal Hunter has. Behind the player, a doodled propeller appears. Around the player, a lot of doodled fishes appear which spin around the player. Finally, the aura's floor is a doodled lake, which slowly emits doodled bubbles, while from the aura's top, a doodled rain drops appear and slowly fall down.",
+    "lore": "Once there was a big studio by the name of \"sol's studio\" and one day one of the workers decided to bring their daughter who used to adore the game, and she brought one of the drawings of her favourite aura \"Abyssal hunter\" and wanted to show it to the creator of the game but he seemed busy, so the child noticed a machine that says \"AURA-NATOR\" and put the drawing inside which caused the creation of this",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DoodleAbyssalInGameNew.gif"
   },
   "Surfer_Symphony": {
     "rarity": 600000000,
@@ -14233,12 +14269,21 @@
     "limited": true,
     "obtainment": "Limited (1/1,444,444,444 (Only in Blazing Sun)1/722,222,222 (Only in Incinerator) (Limited)Summer 2026)",
     "rarity_name": "Event",
-    "description": "",
+    "description": "(previously known as Taverna, an alcohol reference name that is censored and prohibited due to Roblox) is an Event tier aura that was added in the Eon 1-26.5 update and can rolled after claiming 1,000,000,000 reward during the Summer event 2026. It can be obtained exclusively in Blazing Sun with a chance of 1 in 1,444,444,444 or in Incinerator with a chance of 1 in 722,222,222.",
     "flags": [
       "limited"
     ],
     "_metadata_source": "fandom",
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OsteriaCollection.gif"
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OsteriaCollection.gif",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/TavernaCutscene.mp4",
+    "video_file": "TavernaCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Tanger_-_Something_Magical.mp3",
+    "music_file": "Tanger - Something Magical.mp3",
+    "cutscene_note": "The screen fades to black, revealing with the user's avatar cleaning a glass with a rag. The screen fades to black again, transitioning to the next scene, where the player spins a bottle and catches it before pouring juice into the glass. The player places the glass on the table, with the one of the text: \" Enjoy your drink. \", \" Come back another time. \", \" Enjoy your time at Osteria. \", \" Thank ",
+    "appearance": "When equipped, places the player in a massive tavern, whilst also having the player inside the tavern. The said tavern is surrounded by ocean and wave-like particles, making an illusion of an island. 3 lamp posts can be seen around the tavern, as well as 2 plants. The tavern's roof has a large wheel that rotates slowly. The player is seen walking inside and serving drinks. Finally, the tavern's roof is also surrounded by similar particles as the floor, however they are now dark-orange colored.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OsteriaInGame.gif",
+    "is_exclusive": true
   },
   "Centaurus": {
     "rarity": 3000000000,
@@ -14300,6 +14345,504 @@
     "music_file": "George Kulokahai and His Island Serenaders - Aloha Oe.mp3",
     "appearance": "The aura features the player resting on a yellow-striped floaty, similar to Floaty, another Summer Event 2026 aura. The player holds a ukulele while strumming a small tune, and a flower hairpin rests on their head. Streaks of water make up the environment of the aura, with occasional water bubbles are sparkles rising from below.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlohaoeIngame.gif"
+  },
+  "Flushed_Pumpkinity": {
+    "rarity": 69000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "PUMPKIN MOON",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/69,000 (Only in Pumpkin Moon) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Flushed : Pumpkinity is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 69,000 inside Pumpkin Moon or Glitched Biome only. It is a mutation of :Flushed:.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/FlushedPumpkinityCollection.gif",
+    "exclusive_biomes": [
+      "PUMPKIN MOON"
+    ],
+    "is_exclusive": true,
+    "cutscene_note": "TBA",
+    "appearance": "The aura consists of a highly-lit neon pumpkin head that replaces the players, whist boasting a wide, welcoming smile on its front. (Some could even say it makes them look like a know-it-all). An orange glare surrounds the pumpkin, as well as explosion VFX, similar to the one seen on Pukeko, continuously erupting around it.",
+    "lore": "no stop its not pumpkinity hey! its me! pumpkinity! spooking everything!",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/FlushedPumpkinityIngame.gif"
+  },
+  "Enchanted": {
+    "rarity": 445000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "PUMPKIN MOON",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/445,000 (Only in Pumpkin Moon) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Enchanted is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 445,000 inside Pumpkin Moon or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Enchanted_collect.gif",
+    "exclusive_biomes": [
+      "PUMPKIN MOON"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ああああ_-_水の追憶.mp3",
+    "music_file": "ああああ - 水の追憶.mp3",
+    "cutscene_note": "TBA",
+    "lore": "A being channeling forbidden magic as reality itself bends to its spells.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Enchanted_ingame.gif"
+  },
+  "Lost_Soul_Styx": {
+    "rarity": 2000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "PUMPKIN MOON",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/2,000,000 (Only in Pumpkin Moon) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Lost Soul : Styx is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 2,000,000 inside Pumpkin Moon or Glitched Biome only. It is a mutation of Lost Soul.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LostSoulStyxCollection.gif",
+    "exclusive_biomes": [
+      "PUMPKIN MOON"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Rexonyz_-_I_love_You.mp3",
+    "music_file": "Rexonyz - I love You.mp3",
+    "cutscene_note": "TBA",
+    "lore": "A river that flows where all paths come to an end, its waters carrying the whispers of countless souls into the depths of the unknown. Beneath its silent surface lie the oaths of the forgotten, bound by waters no mortal may ever cross twice. Neither light nor life may grace its shores, for all who gaze upon its currents shall come to understand one truth: Even eternity must surrender to the inevitable .",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LostSoulStyxIngame.gif"
+  },
+  "Embercrypt": {
+    "rarity": 9700000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "PUMPKIN MOON",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/9,700,000 (Only in Pumpkin Moon) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Embercrypt is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 9,700,000 inside Pumpkin Moon or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/EmbercryptCollection.gif",
+    "exclusive_biomes": [
+      "PUMPKIN MOON"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Xi,_Sakuzyo_-_Lunar_Mare.mp3",
+    "music_file": "Xi, Sakuzyo - Lunar Mare.mp3",
+    "cutscene_note": "TBA",
+    "appearance": "An orange full moon shines above player, with dark orange auras surrounding around and floor beneath the player. There are multiple tombs and gravestones on platforms next to player, with two platforms connected to the moon with orange aura. Light orange and white particles constantly rise from floor, forming a mysterious theme.",
+    "lore": "An underground labyrinth of winding, twisting corridors. The air is foul, and all year long the crypt reeks of decay under the moon in the night sky.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/EmbercryptIngame.gif"
+  },
+  "Ghost": {
+    "rarity": 10414606,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "GRAVEYARD",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/10,414,606 (Only in Graveyard) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Ghost is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 10,414,606 inside Graveyard or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GhostCollection.gif",
+    "exclusive_biomes": [
+      "GRAVEYARD"
+    ],
+    "is_exclusive": true,
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GhostCutscene.mp4",
+    "video_file": "GhostCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GØDA_-_Liminal_space_aesthetic.ogg",
+    "music_file": "GØDA - Liminal space aesthetic.ogg",
+    "appearance": "Ghost has grey mist covering the area around player with structures made of white aura rising from the grey aura on floor beneathe the player. Above the player there is a bright white orb connected with the floor aura and extends the structure above.",
+    "lore": "”Long ago, a restless soul was bound to an ancient lantern , with its spirit forever trapped behind the flickering flame.” “Those who carried it swore they could hear whispers in darkness , as though the dead themselves were trying to speak.“ ”So remember, my dear: not every light is meant to guide your way. Some are simply souls that have been trapped. ”",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GhostIngame.gif"
+  },
+  "Cauldron": {
+    "rarity": 24000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "PUMPKIN MOON",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/24,000,000 (Only in Pumpkin Moon) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Cauldron is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 24,000,000 inside Pumpkin Moon or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CauldronCollection.gif",
+    "exclusive_biomes": [
+      "PUMPKIN MOON"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PeriTune_-_Spook2.mp3",
+    "music_file": "PeriTune - Spook2.mp3",
+    "cutscene_note": "TBA",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CauldronIngame.gif"
+  },
+  "Former_Gardens": {
+    "rarity": 63000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "BLOOD RAIN",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/63,000,000 (Only in Blood Rain) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Former Gardens is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 63,000,000 inside Blood Rain or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/FormerGardensCollection.gif",
+    "exclusive_biomes": [
+      "BLOOD RAIN"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/The_Socket_Snatcher_-_All_Things_in_Balance,_All_Things_in_Moderation.mp3",
+    "music_file": "The Socket Snatcher - All Things in Balance, All Things in Moderation.mp3",
+    "cutscene_note": "TBA",
+    "appearance": "When equipped, Former Gardens puts the player on an orange-ish, wilted grass. The grass grows on a structure that resembles an old fountain, alongside having spiky thorns all around it. 5 orange-glowing lanterns are presented on the aura, with 2 placed down on the grass, and the other 3 floating. The top of the structure emits flame particles.",
+    "lore": "... HELP ME The Gardens endure, where an eternal flame refuses to die. Yet even its undying light cannot halt the relentless passage of time. Once thriving, the land slowly decays, its former beauty withering into a wasteland of ash, rot and dying embers. Across this damned planet, the earth burns endlessly, and the last remnants of hope have long since faded. The remains of countless mortals litter the scorched landscape, their decaying flesh sustaining those condemned to wander in an endless cycle of survival. Swarms of pests feast upon what little life remains, while death itself seems to have abandoned the land. IT BURNS IT ALL BURNS The cries of the unfortunate echoes through the ruins of a world forgotten by time. Yet somewhere beneath the ashes, the eternal flame still burns; And so does your passion. WHEN WILL I EVER FIND MY FLAME?? Does it really end here?.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/FormerGInGame.gif"
+  },
+  "Hanahaki": {
+    "rarity": 66000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "BLOOD RAIN",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/66,000,000 (Only in Blood Rain) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "花吐き病 (Flower-vomiting disease, also known as Hanahaki) is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 66,000,000 inside Blood Rain or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/HanahakiCollection.gif",
+    "exclusive_biomes": [
+      "BLOOD RAIN"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/VirtuaLIkimono_-_mechanical_psychosis.mp3",
+    "music_file": "VirtuaLIkimono - mechanical psychosis.mp3",
+    "cutscene_note": "TBA",
+    "appearance": "A red Torii(Japanese gate) with black top stands behind the player with mysterious red structure on top. There are multiple red flowers surrounded with dark and red mist. The mist constantly glitches by changing it’s size and color suddenly in random time, forming a mysterious theme.",
+    "lore": "Throughout countless stories of love and heartbreak, many have suffered from unrequited love, but few curses were as cruel as Hanahaki disease. The moment someone fell in love with a person who could never return their feelings, flowers began to bloom within their lungs , slowly consuming their body with every passing breath. As their love deepened, petals and blood filled their coughs, and their own feelings became a fatal affliction. Eventually, the world come to understand the cruel truth: Hanahaki was not a curse born from hatred, but a tragedy born from loving someone who could never love you back.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/HanahakiIngame.gif"
+  },
+  "Harvester_Necromancy": {
+    "rarity": 225000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "GRAVEYARD",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/225,000,000 (Only in Graveyard) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Harvester : Necromancer is a Event tier aura that was added in the 2026 Halloween update, and has a 1 in 225,000,000 chance of being rolled during . It is a mutation of Harvester, and cannot be rolled outside of either or .",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harvester_necromancy_c.gif",
+    "exclusive_biomes": [
+      "GRAVEYARD"
+    ],
+    "is_exclusive": true,
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Silver_xx30_-_REVENANT.mp3",
+    "music_file": "Silver xx30 - REVENANT.mp3",
+    "appearance": "A dark green orb floats above player’s head with multiple green particles around the orb. There are multiple lanterns emitting green light next to the floating players, which seem to be connected with the said green particles with mysterious ray of green lights. The floor below the player has green aura with some tombstones and characters rising from the ground, similar to necromancy, the aura’s theme.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harvester_necromancy_i1.gif"
+  },
+  "Withered": {
+    "rarity": 283299000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "GRAVEYARD",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/283,299,000 (Only in Graveyard) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Withered is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 283,299,000 inside Graveyard or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WitheredHalloweenCollection.gif",
+    "exclusive_biomes": [
+      "GRAVEYARD"
+    ],
+    "is_exclusive": true,
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WitheredHalloweenCutscene.mp4",
+    "video_file": "WitheredHalloweenCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Kvbii_-_DEADSOUL.mp3",
+    "music_file": "Kvbii - DEADSOUL.mp3"
+  },
+  "Rejoice": {
+    "rarity": 700000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "BLOOD RAIN",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/700,000,000 (Only in Blood Rain) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Rejoice is a Event tier aura that was added in the Eon 1-31. It can be rolled with a chance of 1 in 700,000,000 inside Blood Rain or Glitched Biome only.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Placeholder.png",
+    "exclusive_biomes": [
+      "BLOOD RAIN"
+    ],
+    "is_exclusive": true,
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/RejoiceCutscene.mp4",
+    "video_file": "RejoiceCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aakairo_-_HEAVEN_SAYS_(Rejoice!).mp3",
+    "music_file": "Aakairo - HEAVEN SAYS (Rejoice!).mp3",
+    "lore": "A soldier's tale TO BE EXALTED A MAN, A BOY A WOMAN, A GOD THE FOUR SHARE NOTHING IN COMMON TO BE AMONGST THE GODDESS OF THIS WORLD I WATCH AND LEARN from you from yyouuu y ou \"Holy Mary.\" \"I pray to thee, mother of the True.\" \"Relinquish us of sin, wash us with the blood of the forever,\" \"show me unto what I have never seen,\" \"and be with us for the feast of a thousand lives.\" The words of the church reverberated inside my head. I couldn't help but stare down. I had nothing else to lose, really. I didn't really care about what was said, nor did I pay attention to it much at all. I didn't believe in that \"truth.\" I only remember the devastation, and what I've done to fight it. These people, they never would understand. Doctor Tantalus and I, we study that piece of what's left of god every day, and nothing gets us further from the truth. I know that this whole story was a lie, I always knew. From the day my family was replaced, replaced by the TV that read aloud to me, like a narrator reading a story. The woman spoke in a calm, emotionless tone. And then I heard it, the words that made me believe in hell but not heaven, a grotesque being had entered my mind and it festered in my newfound absolute knowledge."
+  },
+  "Gaze": {
+    "rarity": 977000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "GRAVEYARD",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/977,000,000 (Only in Graveyard) (Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Gaze is an Event tier aura that is added in 2026 Halloween event. It has 1/977,000,000 chance of being rolled from Graveyard or Glitched biome.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GazeCollection.gif",
+    "exclusive_biomes": [
+      "GRAVEYARD"
+    ],
+    "is_exclusive": true,
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GazeCutscene.mp4",
+    "video_file": "GazeCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Magical_Bit_Boy_-_DREAMCORE_(Fever_Dream).ogg",
+    "music_file": "Magical Bit Boy - DREAMCORE (Fever Dream).ogg",
+    "ability": "Look/Watch (F) — Normal - Look Behold. - Watch",
+    "lore": "We were once the same thing. It was torn apart, and the fragments fell into the human world, becoming us. Time wore away our memories. We forgot each other, leaving only an emptiness in our chests. Until this night, when the moon that should have hung in the sky was replaced by an eye . It is watching us. The news spread like a plague: in the subway, on street corners, in supermarkets... every person whispered the same sentence: \"It is watching us.\" So the world began to shatter. Fingers peeled away, revealing silk threads; the threads stretched into the air, like tentacles returning to a nest. That night, everyone walked barefoot toward that place. They collided, melted, and fused there-hundreds of thousands of people kneaded into a single lump of flesh . That eye hung above, gazing tenderly at this new body. I was mixed among countless faces, hearing all hearbeats merge into one rhythm . At last I understood: what does it matter if time erodes our souls? We were always one. And now, it has returned. It is watching us. As long as I can be watched by it, I feel infinite happiness . For this happiness, I willingly let my bones melt, willingly let my flesh grow into any shape. - So long as it watches me forever, and never closes its eyes",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GazeIngame.gif"
+  },
+  "Cruor": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited ((Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Cruor is an Event tier aura that was added in the Eon 1-31. It can be bought from Jack The Pumpkin for 15,000 Hallow Points.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CruorCollection.gif",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Finnnn751_-_Sandstorm_Highway.mp3",
+    "music_file": "Finnnn751 - Sandstorm Highway.mp3",
+    "lore": "\"Once a Safe Haven of Sanctity. Now nothing more than a Cursed Shrine where Ruin and decay dwell.\" \"Ravaged by An Unknown Monster who sought to destroy everything and corrupt it. Heavenly Waters were corrupted by the Bloodshed it caused, soon turning into cursed blood , beneath which monsters dwell.\" \"Bathed in a Crimson Light under the Rain of Sorrow and Decay . Once you enter, thy fate is sealed Forever. \"",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CruorIngame.gif"
+  },
+  "Cataclysmic": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited ((Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Cataclysmic is an Event tier aura that was added in the Eon 1-31. It can be bought from Jack The Pumpkin for 17,250 Hallow Points.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CataclysmicCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CataclysmicInGame.gif"
+  },
+  "Acropolis": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited ((Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Acropolis is an Event tier aura that was added in the Eon 1-31. It can be bought from Jack The Pumpkin for 20,000 Hallow Points.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AcropolisCollection.gif",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Waterflame_-_Final_Battle.mp3",
+    "music_file": "Waterflame - Final Battle.mp3",
+    "lore": "Long ago, A Knight has sworn an oath to protect the boron's castle, Acropolis , standing watch over its towering gates against all who dared threaten those within. But centuries passed, Kingdoms fell, and the boron's bloodline faded into forgotten history. Still, every night he continued his eternal vigil, patrolling empty corridors and watching the winding road that led Acropolis atop the hill, his trusty axe forever held at his side, ready to strike down any who dare tresspass upon the forgotten grounds. Travelers whispered that his ghost could still be seen beneath the moonlight, his weathered armor clinging to a hollow silhouette, the edge of of his axe glinting in the darkness. And though the word had long since forgotten his lord, the Knight remained faithful to a castle that no longer remembered its own masters."
+  },
+  "Deathkeeper": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited ((Limited) Halloween 2026)",
+    "rarity_name": "Event",
+    "description": "Deathkeeper is a Event tier aura that was added in the Eon 1-31. It also can be bought from Jack The Pumpkin for 22,500 Hallow Points.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Deathkeeper_collect.gif",
+    "lore": "A being that departs the soul from the human self, harvesting their very being towards the afterlife, guiding them through the peace and rest."
+  },
+  "Butcher": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited ((Limited)Season IX)",
+    "rarity_name": "Event",
+    "description": "Butcher is an Event tier aura that was added in Eon 1-31, and can only be obtained by reaching Level 50 in the Season IX Season Pass.",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Placeholder.png"
   },
   "Prowler": {
     "rarity": 540000,
@@ -14541,13 +15084,13 @@
       1
     ],
     "limited": false,
-    "obtainment": "Only rolls while the Astrald Luck! effect is active",
+    "obtainment": "Any biome (standard roll)",
     "rarity_name": "Event",
     "description": "Astral : Astrald is an Event aura that was added in Eon 1-19 with a 1 in 267,000 chance to be rolled. It can only be rolled whilst Astralds Luck is active.",
     "flags": [],
     "_metadata_source": "fandom",
-    "obtainment_type": "standard",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AstraldColl.gif",
+    "obtainment_type": "standard",
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/7/7a/AstralAstraldCutscene.mp4/revision/latest?cb=20260419141508",
     "video_file": "AstralAstraldCutscene.mp4",
     "video_kind": "opening",
@@ -15135,13 +15678,17 @@
     "limited": false,
     "obtainment": "Removed / unavailable aura (not obtainable by rolling)",
     "rarity_name": "Removed",
-    "description": "",
+    "description": "Kyawthuite : Iridescent Memory was a developer-exclusive aura that couldn’t be obtained from rolling. It was a mutation of Kyawthuite.",
     "flags": [
       "removed"
     ],
     "_metadata_source": "fandom",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Iridescentmemory.gif",
-    "obtainment_type": "unobtainable"
+    "obtainment_type": "unobtainable",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Forest_Interlude.mp3",
+    "music_file": "Forest Interlude.mp3",
+    "appearance": "The appearance of Kyawthuite : Iridescent Memory was very close to that of the original Kyawthuite, but flashing rainbow instead of purple. Several small rocks floated around the central levitating player, accompanied by rainbow flashing effects branching out from the floor under them, in a similar fashion to Sidereum. This resulted in a look that resembles a flame-like effect.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Image_2024-04-06_195816531.png"
   },
   "Twilight_Viridescent_Memory": {
     "rarity": null,
@@ -15158,13 +15705,15 @@
     "limited": false,
     "obtainment": "Removed / unavailable aura (not obtainable by rolling)",
     "rarity_name": "Removed",
-    "description": "",
+    "description": "Twilight : Viridescent Memory was a developer-exclusive aura, and could not be obtained from rolling.",
     "flags": [
       "removed"
     ],
     "_metadata_source": "fandom",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/TwilightViridescentMemoryPreview.jpg",
-    "obtainment_type": "unobtainable"
+    "obtainment_type": "unobtainable",
+    "appearance": "This aura was almost the same as Twilight, with both auras causing the player to sit on a moon. The difference was that it flashes the colors of the rainbow just like Kyawthuite : Iridescent Memory, with the title also flashing rainbow, like Chromatic.",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/TwilightViridescentMemoryPreview.jpg"
   },
   "Stardust": {
     "rarity": null,

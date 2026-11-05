@@ -1,4 +1,5 @@
 import traceback
+import socket
 import pygetwindow as gw
 from tkinter import messagebox, filedialog, simpledialog
 import tkinter as tk
@@ -19,7 +20,7 @@ import json, requests, time, os, threading, re, webbrowser, random, keyboard, ps
 import autoit
 import pyautogui
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.3")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.4")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -33,7 +34,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.3")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.4")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -63,9 +64,9 @@ BIOME_DISPLAY_NAMES = {
     CRIMSON_MOON_KEY: "Crimson Moon (Red Full Moon)",
 }
 
-# Day/night is a passive world state, not an event biome. Counting it made
-# TIME show up in stats/webhooks and could re-trigger biome automations.
-NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
+# Day/night phases are world states, not biomes: they must not reach stats,
+# webhooks or biome automations.
+NON_BIOME_STATES = {"DAYTIME", "NIGHTTIME"}
 
 
 def canonical_biome_name(name) -> str:
@@ -431,6 +432,11 @@ def safe_request(
     Returns the Response on success, or None if every attempt failed.
     Callers should treat None as "feature unavailable" rather than crashing.
     """
+    # While Discord is unreachable there is no point in paying a connection
+    # timeout for every queued embed: the first failure opens a short breaker
+    # (see _note_discord_down) and the rest return instantly.
+    if _is_discord_url(url) and not discord_send_allowed():
+        return None
     last_err = None
     attempts = max(1, retries + 1)
     for attempt in range(attempts):
@@ -452,6 +458,8 @@ def safe_request(
                     wait = 1.0
                 time.sleep(min(max(wait, 0.5), 10.0))
                 continue
+            if _is_discord_url(url):
+                _note_discord_ok()
             return resp
         except (
             requests.exceptions.SSLError,
@@ -469,6 +477,15 @@ def safe_request(
             last_err = e
             break
     # All attempts failed
+    if _is_discord_url(url) and isinstance(
+        last_err,
+        (
+            requests.exceptions.ConnectionError,
+            requests.exceptions.Timeout,
+            requests.exceptions.SSLError,
+        ),
+    ):
+        _note_discord_down()
     try:
         import sys as _sys
         print(f"[safe_request] {method} {url} failed after {attempts} attempt(s): {last_err}", file=_sys.stderr)
@@ -483,6 +500,160 @@ def safe_get(url: str, **kwargs) -> "requests.Response | None":
 
 def safe_post(url: str, **kwargs) -> "requests.Response | None":
     return safe_request("POST", url, **kwargs)
+
+
+# ━━━ Discord breaker ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# A dead line used to produce a burst of 8-15 s webhook timeouts (the log for
+# 2026-11-02 shows send after send failing while every reconnect attempt also
+# waited on the network). After the first transport failure all Discord sends
+# are skipped for DISCORD_PAUSE_SECONDS, so neither the macro loop nor the UI
+# thread is held hostage by a webhook that cannot go anywhere.
+_DISCORD_PAUSE_LOCK = threading.Lock()
+_DISCORD_PAUSE = {"until": 0.0, "logged": False}
+DISCORD_PAUSE_SECONDS = 45.0
+
+
+def _is_discord_url(url: str) -> bool:
+    try:
+        low = str(url).lower()
+        return "discord.com" in low or "discordapp.com" in low
+    except Exception:
+        return False
+
+
+def discord_send_allowed() -> bool:
+    """False while the breaker is open (the line just failed)."""
+    with _DISCORD_PAUSE_LOCK:
+        return time.time() >= _DISCORD_PAUSE["until"]
+
+
+def _note_discord_ok() -> None:
+    with _DISCORD_PAUSE_LOCK:
+        _DISCORD_PAUSE["until"] = 0.0
+        _DISCORD_PAUSE["logged"] = False
+
+
+def _note_discord_down() -> None:
+    with _DISCORD_PAUSE_LOCK:
+        _DISCORD_PAUSE["until"] = time.time() + DISCORD_PAUSE_SECONDS
+        first = not _DISCORD_PAUSE["logged"]
+        _DISCORD_PAUSE["logged"] = True
+    if first:
+        try:
+            import sys as _sys
+            print(
+                "[Webhook] Discord is unreachable — sends paused until the line returns.",
+                file=_sys.stderr,
+            )
+        except Exception:
+            pass
+
+
+def reset_discord_breaker() -> None:
+    """Called once the offline watcher sees a healthy line again."""
+    _note_discord_ok()
+
+
+# ━━━ Header network indicator ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# The panel only needs a truthful "is the line usable right now" bit plus a
+# rough latency. Two lightweight probes, single attempt, cached for a few
+# seconds: this must never become the network load the macro avoids.
+NETWORK_STATUS_HOSTS = (
+    ("Roblox", "www.roblox.com", "https://www.roblox.com/robots.txt"),
+    ("Discord", "discord.com", "https://discord.com/api/v10/gateway"),
+)
+NETWORK_STATUS_TTL = 8.0
+_NET_STATUS_LOCK = threading.Lock()
+_NET_STATUS_CACHE = {"ts": 0.0, "payload": None}
+
+
+def _tcp_rtt_ms(host: str, port: int = 443, timeout: float = 2.0) -> "float | None":
+    """TCP handshake RTT in ms (DNS excluded)."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except Exception:
+        return None
+    if not infos:
+        return None
+    ip = infos[0][4][0]
+    best = None
+    for _ in range(2):
+        started = time.perf_counter()
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(timeout)
+                sock.connect((ip, port))
+            rtt = (time.perf_counter() - started) * 1000.0
+            best = rtt if best is None else min(best, rtt)
+        except Exception:
+            continue
+    return best
+
+
+def _http_ttfb_ms(url: str, timeout: float = 3.0) -> "float | None":
+    """Time to first byte of a tiny HTTPS response (the macro's real path).
+
+    A full page GET with redirects made a 150 ms line look like 1300 ms; a
+    small endpoint with a warm session measures what webhooks and the wiki
+    actually pay. Behind a local proxy/VPN this can still be much higher than
+    the game's UDP ping — that difference is real and is shown separately.
+    """
+    try:
+        started = time.perf_counter()
+        resp = _probe_session().get(url, timeout=timeout, stream=True, allow_redirects=False)
+        elapsed = (time.perf_counter() - started) * 1000.0
+        try:
+            resp.close()
+        except Exception:
+            pass
+        status = int(getattr(resp, "status_code", 0) or 0)
+        if 0 < status < 500:
+            return elapsed
+    except Exception:
+        return None
+    return None
+
+
+def quick_network_status(*, force: bool = False, timeout: float = 2.0) -> dict:
+    """Connectivity snapshot for the Status page.
+
+    Returns {"online", "latency_ms" (web/API TTFB), "tcp_ms", "host",
+    "checked_at", "cached"}. Never raises.
+    """
+    now = time.time()
+    with _NET_STATUS_LOCK:
+        cached = _NET_STATUS_CACHE["payload"]
+        if not force and cached and now - _NET_STATUS_CACHE["ts"] < NETWORK_STATUS_TTL:
+            out = dict(cached)
+            out["cached"] = True
+            return out
+
+    payload = {
+        "online": False,
+        "latency_ms": None,
+        "tcp_ms": None,
+        "host": "",
+        "checked_at": int(now),
+    }
+    for name, host, url in NETWORK_STATUS_HOSTS:
+        tcp = _tcp_rtt_ms(host, 443, timeout)
+        web = _http_ttfb_ms(url, timeout=max(3.0, timeout))
+        if tcp is not None or web is not None:
+            payload = {
+                "online": True,
+                "latency_ms": int(round(web)) if web is not None else None,
+                "tcp_ms": int(round(tcp)) if tcp is not None else None,
+                "host": name,
+                "checked_at": int(time.time()),
+            }
+            break
+
+    payload["cached"] = False
+    with _NET_STATUS_LOCK:
+        _NET_STATUS_CACHE["ts"] = time.time()
+        _NET_STATUS_CACHE["payload"] = dict(payload)
+    return payload
+
 
 
 # ━━━ Fandom rate-limit protection ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

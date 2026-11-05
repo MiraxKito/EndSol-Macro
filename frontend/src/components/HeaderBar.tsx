@@ -1,4 +1,5 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
 
 interface HeaderBarProps {
@@ -9,6 +10,9 @@ interface HeaderBarProps {
     isGlitching: boolean;
     setActiveTab?: (tab: string) => void;
     hasCustomPalette?: boolean;
+    offlinePaused: boolean;
+    eventTheme: boolean;
+    onEventThemeChange: (enabled: boolean) => void;
 }
 
 const themes = [
@@ -49,12 +53,25 @@ const SEARCH_INDEX = [
     { title: "Music player", tab: "music", keywords: ["music", "player", "playlist", "track", "song", "audio", "favourite", "favorite", "repeat", "background music", "volume"] },
 ];
 
-export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, hasCustomPalette }: HeaderBarProps) {
+export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+    // Custom dropdown: a native <select> cannot hold the event-theme toggle,
+    // and the toggle belongs next to the presets it applies to.
+    const [themeOpen, setThemeOpen] = useState(false);
+    const themeMenuRef = useRef<HTMLDivElement>(null);
+    const themeBtnRef = useRef<HTMLButtonElement>(null);
+    const themePanelRef = useRef<HTMLDivElement>(null);
+    // The header lives inside .main-content, which is overflow:hidden — an
+    // absolutely positioned menu was clipped and the presets were unclickable.
+    // Fixed coordinates keep the menu above the page.
+    const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
     // The Panel Customization palette is a first-class theme ("My Palette").
     // Built-in presets must stay clickable: before this, the saved palette
     // variables were injected over EVERY preset and none of them did anything.
-    const themeList = hasCustomPalette ? [...themes, { id: "custom", label: "My Palette" }] : themes;
+    // "My Palette" is always offered: it is the live Panel Customization
+    // palette, and hiding it when the saved data was missing made the option
+    // disappear from the picker entirely.
+    const themeList = [...themes, { id: "custom", label: "My Palette" }];
     const [isImporting, setIsImporting] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [searchResults, setSearchResults] = useState<any[]>([]);
@@ -138,6 +155,45 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
         onThemeChange(themeList[next].id);
     }, [theme, onThemeChange, themeList]);
 
+    const activeTheme = themeList.find((t) => t.id === theme) || themeList[0];
+
+    const openThemeMenu = () => {
+        const rect = themeBtnRef.current?.getBoundingClientRect();
+        if (rect) {
+            setMenuPos({
+                top: rect.bottom + 8,
+                right: Math.max(8, window.innerWidth - rect.right),
+            });
+        }
+        setThemeOpen((open) => !open);
+    };
+
+    useEffect(() => {
+        if (!themeOpen) return;
+        const onDocClick = (event: MouseEvent) => {
+            const target = event.target as Node;
+            const inButton = themeMenuRef.current?.contains(target);
+            const inPanel = themePanelRef.current?.contains(target);
+            if (!inButton && !inPanel) {
+                setThemeOpen(false);
+            }
+        };
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setThemeOpen(false);
+        };
+        const onViewport = () => setThemeOpen(false);
+        document.addEventListener("click", onDocClick);
+        document.addEventListener("keydown", onKey);
+        window.addEventListener("resize", onViewport);
+        window.addEventListener("scroll", onViewport, true);
+        return () => {
+            document.removeEventListener("click", onDocClick);
+            document.removeEventListener("keydown", onKey);
+            window.removeEventListener("resize", onViewport);
+            window.removeEventListener("scroll", onViewport, true);
+        };
+    }, [themeOpen]);
+
     return (
         <div className={`header-bar ${isGlitching ? "glitch-no-drag" : ""}`}>
             <div className="header-left">
@@ -161,9 +217,9 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                     {isRunning ? "■ Stop (F2)" : "▶ Start (F1)"}
                 </button>
 
-                <div className={`status-badge ${isRunning ? "running" : "idle"}`}>
+                <div className={`status-badge ${isRunning ? (offlinePaused ? "offline" : "running") : "idle"}`}>
                     <span className="status-dot" />
-                    {isRunning ? "Running" : "Idle"}
+                    {isRunning ? (offlinePaused ? "Offline" : "Running") : "Idle"}
                 </div>
 
                 <button
@@ -296,22 +352,119 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                 <span style={{ fontSize: "12px", color: "var(--text-secondary)", marginRight: "6px" }}>
                     Macro Theme:
                 </span>
-                <select
-                    className="form-input"
-                    value={theme}
-                    onChange={(e) => onThemeChange(e.target.value)}
-                    onWheel={handleThemeWheel}
-                    style={{
-                        width: "130px",
-                        fontSize: "12px",
-                        padding: "4px 8px",
-                        cursor: "pointer",
-                    }}
-                >
-                    {themeList.map((t) => (
-                        <option key={t.id} value={t.id}>{t.label}</option>
-                    ))}
-                </select>
+                <div ref={themeMenuRef} style={{ position: "relative" }}>
+                    <button
+                        ref={themeBtnRef}
+                        type="button"
+                        className="form-input theme-picker-btn"
+                        onClick={openThemeMenu}
+                        onWheel={handleThemeWheel}
+                        aria-haspopup="listbox"
+                        aria-expanded={themeOpen}
+                        title="Macro theme and event overlays"
+                        style={{
+                            width: "150px",
+                            fontSize: "12px",
+                            padding: "4px 8px",
+                            cursor: "pointer",
+                            textAlign: "left",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "6px",
+                        }}
+                    >
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {eventTheme ? "🎃 " : ""}{activeTheme.label}
+                        </span>
+                        <span style={{ fontSize: "10px", opacity: 0.7 }}>▾</span>
+                    </button>
+                    {themeOpen && menuPos && createPortal(
+                        <div
+                            ref={themePanelRef}
+                            role="listbox"
+                            style={{
+                                position: "fixed",
+                                top: menuPos?.top ?? 0,
+                                right: menuPos?.right ?? 0,
+                                width: "210px",
+                                background: "var(--bg-card)",
+                                border: "1px solid var(--border)",
+                                borderRadius: "var(--radius-md)",
+                                boxShadow: "0 8px 24px rgba(0,0,0,0.55)",
+                                zIndex: 1200,
+                                padding: "6px",
+                            }}
+                        >
+                            <div style={{ padding: "2px 8px 6px", fontSize: "10px", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-muted)" }}>
+                                Presets
+                            </div>
+                            {themeList.map((t) => (
+                                <button
+                                    key={t.id}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={t.id === theme}
+                                    onClick={() => {
+                                        // Apply the preset directly as well: the
+                                        // panel must change even if the config
+                                        // round-trip is slow or rejected.
+                                        document.body.setAttribute("data-theme", t.id);
+                                        onThemeChange(t.id);
+                                        setThemeOpen(false);
+                                    }}
+                                    style={{
+                                        display: "flex",
+                                        width: "100%",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: "8px",
+                                        padding: "6px 8px",
+                                        background: t.id === theme ? "rgba(124,108,255,0.18)" : "transparent",
+                                        border: "none",
+                                        borderRadius: "6px",
+                                        color: "var(--text-primary)",
+                                        fontSize: "12px",
+                                        textAlign: "left",
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    <span>{t.label}</span>
+                                    {t.id === theme && <span style={{ color: "var(--accent)" }}>✓</span>}
+                                </button>
+                            ))}
+                            <div style={{ height: 1, background: "var(--border)", margin: "6px 4px" }} />
+                            <label
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: "8px",
+                                    padding: "6px 8px",
+                                    borderRadius: "6px",
+                                    cursor: "pointer",
+                                    fontSize: "12px",
+                                    color: "var(--text-primary)",
+                                }}
+                            >
+                                <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={eventTheme}
+                                        onChange={(e) => onEventThemeChange(e.target.checked)}
+                                        style={{ accentColor: "var(--accent)" }}
+                                    />
+                                    Event themes
+                                </span>
+                                <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{eventTheme ? "ON" : "OFF"}</span>
+                            </label>
+                            <div style={{ padding: "2px 8px 6px", fontSize: "10px", lineHeight: 1.45, color: "var(--text-muted)" }}>
+                                Seasonal overlay for the current event (Halloween now). Presets are unaffected.
+                            </div>
+                        </div>,
+                        document.body
+                    )}
+                </div>
             </div>
         </div>
     );

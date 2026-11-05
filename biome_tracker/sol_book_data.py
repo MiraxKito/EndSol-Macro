@@ -135,6 +135,12 @@ ITEMS_DISCOVERY_CATEGORY = "Category:Items"
 # Aggregate/container pages that must never become item records themselves.
 _NON_ITEM_PAGES = set(AGGREGATED_POTION_PAGES) | set(AGGREGATED_CHEST_PAGES) | set(AGGREGATED_ITEM_PAGES) | {
     RUNES_PAGE, ITEMS_PAGE, "Lanterns", "Talismans",
+    # NPC articles and mechanics pages are listed in Category:Items by the
+    # wiki but are not items; they live in the NPC dataset instead.
+    "Lime", "Jake", "Stella", "Mari", "Jester", "Rin", "Jack The Pumpkin",
+    "Captain Flarg", "Rig", "Bob", "Eden", "Eden (NPC)", "Dave",
+    "Voice from Nowhere", "54_xyz", "54 xyz (NPC)", "53_Axis",
+    "Fischl", "Unnamed Entity", "Native Chances", "Quest Board",
 }
 
 # Fallback HTTP when base_support cannot be imported (non-Windows dev box).
@@ -1764,6 +1770,8 @@ def validate_records(data, kind, seed_count=None):
         required = _GAUNTLET_REQUIRED_FIELDS
     elif kind == "achievements":
         required = _ACHIEVEMENT_REQUIRED_FIELDS
+    elif kind == "npcs":
+        required = ("name", "summary", "sections")
     else:
         required = _ITEM_REQUIRED_FIELDS
     for key, rec in data.items():
@@ -1780,6 +1788,9 @@ def validate_records(data, kind, seed_count=None):
         if kind == "achievements":
             if not rec.get("obtainment") and not rec.get("description"):
                 return (False, f"{key}: no confirmed obtainment/description")
+        if kind == "npcs":
+            if not rec.get("summary") and not rec.get("sections"):
+                return (False, f"{key}: no readable text")
     if seed_count:
         n = len(data)
         if n < seed_count * 0.6:
@@ -2201,5 +2212,524 @@ def refresh_achievements(current=None, progress=None, timeout=20):
     )
     if not ok:
         log(f"[SolBookData] achievements refresh rejected: {reason}")
+        return None
+    return data
+
+
+# ------------------------------------------------------------------
+# NPCs
+# ------------------------------------------------------------------
+# NPC pages are plain articles with tabber blocks, wikitables and gallery
+# files. Serving the raw wikitext made Sol's Book look broken ("|-|New=",
+# "File:Lime.png|...", "Category:NPC"), so the fetch pipeline converts every
+# page into readable blocks once and the panel just renders them.
+NPC_CATEGORY = "Category:NPC"
+
+_MAGIC_WORD_RE = re.compile(r"(?i)__\w+__")
+_NPC_EXT_LINK_RE = re.compile(r"\[(https?://\S+)\s+([^\]]+)\]")
+_NPC_BARE_LINK_RE = re.compile(r"\[https?://[^\]]+\]")
+
+
+def _npc_clean_links(text):
+    """[https://… Label] → Label; a bare external link is dropped."""
+    value = _NPC_EXT_LINK_RE.sub(r"\2", str(text or ""))
+    return _NPC_BARE_LINK_RE.sub("", value)
+_GALLERY_LINE_RE = re.compile(r"(?i)^\s*(?:\[\[\s*)?(?:File|Image)\s*:")
+_TABLE_BLOCK_RE = re.compile(r"\{\|.*?(?:\|\}|\Z)", re.S)
+
+
+def _dedupe_npc_headers(headers):
+    """Side-by-side wiki tables repeat their header group in one row."""
+    headers = [h for h in (headers or []) if h]
+    for size in (2, 3, 4, 5):
+        if headers and len(headers) % size == 0 and len(headers) >= size:
+            chunk = headers[:size]
+            if all(headers[i : i + size] == chunk for i in range(0, len(headers), size)):
+                return list(chunk)
+    return headers
+
+
+def _npc_table_block(table):
+    """One wikitable → {"type": "table", "headers": [...], "rows": [...]}."""
+    headers = []
+    for line in table.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("!"):
+            raw = stripped.lstrip("!").split("!!")
+            headers.extend(clean_wikitext(part) for part in raw)
+    headers = _dedupe_npc_headers(headers)
+    rows = _clean_table_cells(table)
+    # A first row that repeats the header is noise, not data.
+    if rows and headers and rows[0][: len(headers)] == headers[: len(rows[0])]:
+        rows = rows[1:]
+    rows = [row for row in rows if any(cell for cell in row)]
+    if not rows and not headers:
+        return None
+    return {"type": "table", "headers": headers, "rows": rows}
+
+
+_NPC_TAB_LABEL_RE = re.compile(r"(?:-\s*[\w ()'/-]+=\s*)+$")
+_NPC_CAPTION_RE = re.compile(r"\.(?:png|gif|jpe?g|webp)\b", re.I)
+
+
+def _npc_is_noise_text(text):
+    """Leftover tab labels and image-caption runs are not article text."""
+    value = str(text or "").strip()
+    if not value:
+        return True
+    if _NPC_TAB_LABEL_RE.fullmatch(value):
+        return True
+    if "|" in value and _NPC_CAPTION_RE.search(value):
+        return True
+    return False
+
+
+def _npc_text_blocks(text):
+    """Prose + bullet lists of one chunk, in reading order."""
+    if not text:
+        return []
+    text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+    text = _MAGIC_WORD_RE.sub("", text)
+    kept = []
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if not stripped:
+            kept.append("")
+            continue
+        if _GALLERY_LINE_RE.match(stripped):
+            continue
+        if re.match(r"(?i)^category\s*:", stripped):
+            continue
+        if re.fullmatch(r"-{4,}", stripped):
+            continue
+        # Residual tabber separators from snapshots captured without the
+        # <tabber> wrapper ("|-|New=") must never reach the reader.
+        if re.fullmatch(r"\|?-\|?\s*[A-Za-z][\w ()'/-]*\s*=\s*", stripped):
+            continue
+        if stripped.startswith("|-|"):
+            continue
+        kept.append(line)
+    cleaned = _npc_clean_links(clean_wikitext("\n".join(kept), join_lines=False))
+    blocks = []
+    bullets = []
+    paragraph = []
+
+    def _flush_paragraph():
+        if paragraph:
+            joined = " ".join(part.strip() for part in paragraph if part.strip()).strip()
+            # A paragraph made only of leftover tab labels ("- New= - Old=")
+            # carries no meaning; drop it instead of showing it.
+            if joined and not _npc_is_noise_text(joined):
+                blocks.append({"type": "p", "text": joined})
+            paragraph.clear()
+
+    def _flush_bullets():
+        if bullets:
+            blocks.append({"type": "list", "items": list(bullets)})
+            bullets.clear()
+
+    for raw in cleaned.split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        if re.match(r"^[*#]\s*", line):
+            _flush_paragraph()
+            item = re.sub(r"^[*#]+\s*", "", line).strip()
+            if item:
+                bullets.append(item)
+            continue
+        # Definition-list dialogue (";Rig:" / ":quote") keeps one line per
+        # speaker quote instead of being glued into one wall of text.
+        if re.match(r"^[;:]\s*", line):
+            _flush_paragraph()
+            _flush_bullets()
+            item = re.sub(r"^[;:]+\s*", "", line).strip()
+            if item:
+                blocks.append({"type": "p", "text": item})
+            continue
+        _flush_bullets()
+        if line.startswith(("|", "!")):
+            continue
+        paragraph.append(line)
+    _flush_paragraph()
+    _flush_bullets()
+    return blocks
+
+
+def _npc_body_blocks(body):
+    """One section body: tables in place, surrounding text as paragraphs."""
+    blocks = []
+    pos = 0
+    for match in _TABLE_BLOCK_RE.finditer(body or ""):
+        blocks.extend(_npc_text_blocks(body[pos:match.start()]))
+        table = _npc_table_block(match.group(0))
+        if table:
+            blocks.append(table)
+        pos = match.end()
+    blocks.extend(_npc_text_blocks((body or "")[pos:]))
+    return blocks
+
+
+def _npc_split_tabs(body):
+    """Tabber tabs, including snapshots that lost the <tabber> wrapper."""
+    tabs = _split_tabber(body or "")
+    if tabs:
+        return tabs
+    parts = re.split(r"(?m)^\|-(?=\|)", body or "")
+    if len(parts) <= 1:
+        return []
+    tabs = []
+    for part in parts[1:]:
+        if "=" not in part:
+            continue
+        label, _, content = part.partition("=")
+        label = label.strip().lstrip("|").strip()
+        if label:
+            tabs.append((label, content))
+    return tabs
+
+
+def _npc_section_blocks(body):
+    """Tabber tabs become sub-headings, tables stay structured."""
+    blocks = []
+    tabs = _npc_split_tabs(body or "")
+    if tabs:
+        for label, tab_body in tabs:
+            clean_label = clean_wikitext(label).strip()
+            if clean_label:
+                blocks.append({"type": "heading", "text": clean_label})
+            blocks.extend(_npc_body_blocks(tab_body))
+    else:
+        blocks.extend(_npc_body_blocks(body))
+    return blocks
+
+
+def _blocks_to_text(blocks):
+    """Plain-text mirror of the blocks (older panel builds, search index)."""
+    parts = []
+    for block in blocks or []:
+        kind = block.get("type")
+        if kind in ("p", "heading"):
+            parts.append(block.get("text", ""))
+        elif kind == "list":
+            parts.extend(f"• {item}" for item in block.get("items", []))
+        elif kind == "table":
+            headers = block.get("headers") or []
+            if headers:
+                parts.append(" | ".join(headers))
+            for row in block.get("rows", []):
+                parts.append(" | ".join(row))
+    return "\n".join(p for p in parts if p).strip()
+
+
+def _npc_image_files(wikitext):
+    """Files of the NPC infobox (or the page's first image as a fallback)."""
+    for name in ("NPC Infobox", "Infobox NPC", "NPC", "Infobox"):
+        parsed = extract_template(wikitext, name)
+        if not parsed:
+            continue
+        named, _pos = parsed
+        files = _gallery_files(str(named.get("image", "")))
+        if files:
+            return files
+    found = re.findall(r"(?i)\[\[\s*(?:File|Image)\s*:\s*([^|\]]+)", wikitext or "")
+    return [f.strip() for f in found if f.strip()]
+
+
+def _npc_group(categories):
+    lowered = {str(c).lower() for c in categories or []}
+    if any("boss" in c for c in lowered):
+        return "Boss"
+    if any("event" in c for c in lowered):
+        return "Event"
+    if any("merchant" in c for c in lowered):
+        return "Merchant"
+    return "Regular"
+
+
+def _npc_record(title, wikitext, categories=None):
+    """One NPC page → the record shape Sol's Book renders."""
+    if not isinstance(wikitext, str) or not wikitext.strip():
+        return None
+    text = re.sub(r"(?is)<noinclude>.*?</noinclude>", "", wikitext)
+    text = _MAGIC_WORD_RE.sub("", text)
+    # {{PAGENAME}} is how many NPC pages name themselves; the template cleaner
+    # drops unknown templates, which left sentences starting with "is a NPC".
+    _title = str(title or "").strip()
+    if _title:
+        text = re.sub(
+            r"\{\{\s*(?:PAGENAME|SUBPAGENAME|FULLPAGENAME)\s*\}\}",
+            _title,
+            text,
+            flags=re.I,
+        )
+    first_heading = _HEADING_RE.search(text)
+    lead = text[: first_heading.start()] if first_heading else text
+    lead_blocks = _npc_text_blocks(lead)
+    summary = " ".join(
+        block.get("text", "") for block in lead_blocks if block.get("type") == "p"
+    ).strip()
+    if len(summary) > 900:
+        summary = summary[:897].rstrip() + "…"
+    # An infobox-only lead can leave just the page name as "summary".
+    if (
+        _canon(summary) == _canon(title)
+        or len(summary) < 12
+        or summary.lower().startswith("not to be confused")
+    ):
+        summary = ""
+    sections = []
+    for heading, _level, body in _sections(text):
+        clean_title = clean_wikitext(heading).strip() or heading.strip()
+        blocks = _npc_section_blocks(body)
+        if not blocks:
+            continue
+        sections.append({
+            "title": clean_title,
+            "text": _blocks_to_text(blocks),
+            "blocks": blocks,
+        })
+    if not summary and not sections:
+        return None
+    if not summary:
+        # Pages that open with an infobox have no lead prose; the first
+        # readable paragraph of the first section is the right overview.
+        for section in sections:
+            for block in section.get("blocks", []):
+                if block.get("type") == "p" and block.get("text"):
+                    summary = block["text"]
+                    break
+            if summary:
+                break
+        if len(summary) > 900:
+            summary = summary[:897].rstrip() + "…"
+    files = _npc_image_files(text)
+    return {
+        "name": title,
+        "group": _npc_group(categories),
+        "summary": summary,
+        "sections": sections,
+        "image_file": files[0] if files else "",
+        "image_url": "",
+        "page": f"https://sol-rng.fandom.com/wiki/{title.replace(' ', '_')}",
+        "categories": list(categories or []),
+    }
+
+
+def _clean_npc_block(block):
+    """Strip external-link syntax from one already-built block."""
+    if not isinstance(block, dict):
+        return block
+    kind = block.get("type")
+    if kind in ("p", "heading"):
+        block["text"] = _npc_clean_links(block.get("text", ""))
+    elif kind == "list":
+        block["items"] = [_npc_clean_links(item) for item in (block.get("items") or [])]
+    elif kind == "table":
+        block["headers"] = [_npc_clean_links(h) for h in (block.get("headers") or [])]
+        block["rows"] = [
+            [_npc_clean_links(cell) for cell in row]
+            for row in (block.get("rows") or [])
+        ]
+    return block
+
+
+def _dedupe_npc_records(data):
+    """One record per NPC.
+
+    The wiki renames pages ("53 Axis (NPC)" next to an older "53_Axis"), so a
+    plain title merge produced two entries for the same character. Group by
+    canonical name and keep the richer record (ties: the shorter title).
+    """
+    if not isinstance(data, dict):
+        return data
+    best = {}
+    order = []
+    for key, rec in data.items():
+        if not isinstance(rec, dict):
+            continue
+        # "53 Axis (NPC)" and "53_Axis" are the same character; the suffix is
+        # a wiki disambiguation, not part of the name.
+        display = re.sub(r"\(\s*npc\s*\)", "", str(rec.get("name") or key), flags=re.I)
+        canon = _canon(display)
+        if canon not in best:
+            best[canon] = (key, rec)
+            order.append(canon)
+            continue
+        prev_key, prev = best[canon]
+        prev_score = (len(prev.get("sections") or []), -len(str(prev.get("name") or prev_key)))
+        new_score = (len(rec.get("sections") or []), -len(str(rec.get("name") or key)))
+        if new_score > prev_score:
+            best[canon] = (key, rec)
+    out = {}
+    for canon in order:
+        key, rec = best[canon]
+        out[rec.get("name") or key] = rec
+    return out
+
+
+def clean_npc_dataset(data, progress=None):
+    """Normalize an existing NPC snapshot (cleans raw wikitext sections)."""
+    log = progress or (lambda msg: None)
+    if not isinstance(data, dict):
+        return {}
+    cleaned = {}
+    for name, rec in data.items():
+        if not isinstance(rec, dict):
+            continue
+        blocks = []
+        summary = str(rec.get("summary") or "").strip()
+        # An already-clean record only needs its summary vetted.
+        for sec in rec.get("sections") or []:
+            if not isinstance(sec, dict):
+                continue
+            sec_blocks = sec.get("blocks")
+            if not isinstance(sec_blocks, list) or not sec_blocks:
+                sec_blocks = _npc_section_blocks(str(sec.get("text") or ""))
+            # Re-clean records that were normalized by an older pass: leftover
+            # tab labels survive as plain paragraphs and must be dropped.
+            sec_blocks = [
+                b for b in sec_blocks
+                if not (
+                    isinstance(b, dict)
+                    and b.get("type") == "p"
+                    and _npc_is_noise_text(str(b.get("text") or ""))
+                )
+            ]
+            if not sec_blocks:
+                continue
+            for block in sec_blocks:
+                if isinstance(block, dict) and block.get("type") == "table":
+                    block["headers"] = _dedupe_npc_headers(block.get("headers"))
+                _clean_npc_block(block)
+            blocks.append({
+                "title": str(sec.get("title") or "Section"),
+                "text": _blocks_to_text(sec_blocks),
+                "blocks": sec_blocks,
+            })
+        if summary and "\n" not in summary and "|" not in summary:
+            # Short, already-prose summaries stay as-is.
+            pass
+        else:
+            summary = _npc_clean_links(" ".join(
+                b.get("text", "") for b in _npc_text_blocks(summary) if b.get("type") == "p"
+            ).strip())
+        if (
+            _canon(summary) == _canon(rec.get("name") or name)
+            or len(summary) < 12
+            or summary.lower().startswith("not to be confused")
+        ):
+            # Name-only leftovers become the first real paragraph instead.
+            summary = ""
+            for section in blocks:
+                for block in section.get("blocks", []):
+                    if block.get("type") == "p" and block.get("text"):
+                        summary = block["text"]
+                        break
+                if summary:
+                    break
+        cleaned[str(rec.get("name") or name)] = {
+            "name": str(rec.get("name") or name),
+            "group": rec.get("group") or "Regular",
+            "summary": _npc_clean_links(summary),
+            "sections": blocks,
+            "image_url": rec.get("image_url") or "",
+            "page": rec.get("page") or f"https://sol-rng.fandom.com/wiki/{str(name).replace(' ', '_')}",
+        }
+    cleaned = _dedupe_npc_records(cleaned)
+    log(f"[SolBookData] npcs cleaned: {len(cleaned)}")
+    return cleaned
+
+
+def _pages_wikitext(titles, timeout=20):
+    """Batched wikitext for up to 50 titles (one request, no per-page spam)."""
+    out = {}
+    titles = [t for t in titles if t]
+    for i in range(0, len(titles), 50):
+        params = {
+            "action": "query",
+            "prop": "revisions",
+            "rvprop": "content",
+            "rvslots": "main",
+            "titles": "|".join(titles[i : i + 50]),
+            "format": "json",
+            "formatversion": "2",
+        }
+        raw = _api_json(params, timeout=timeout)
+        if raw is None:
+            return None
+        for page in (raw.get("query") or {}).get("pages") or []:
+            if not isinstance(page, dict) or page.get("missing"):
+                continue
+            revisions = page.get("revisions") or []
+            content = ""
+            if revisions:
+                slots = (revisions[0] or {}).get("slots") or {}
+                content = ((slots.get("main") or {}).get("content")) or ""
+            if content:
+                out[page.get("title", "")] = content
+    return out
+
+
+def build_npcs(progress=None, timeout=20):
+    """Rebuild the NPC dataset from Category:NPC + page wikitext."""
+    log = progress or (lambda msg: None)
+    titles = category_members(NPC_CATEGORY, timeout=timeout)
+    if titles is None:
+        log("[SolBookData] NPC category unavailable")
+        return None
+    titles = [t for t in titles if t]
+    if not titles:
+        log("[SolBookData] NPC category is empty")
+        return None
+    pages = _pages_wikitext(titles, timeout=timeout)
+    if not pages:
+        log("[SolBookData] NPC pages unavailable")
+        return None
+    categories = page_categories(list(pages.keys()), timeout=timeout) or {}
+    data = {}
+    icon_files = []
+    for title, wikitext in pages.items():
+        rec = _npc_record(title, wikitext, categories.get(title, []))
+        if not rec:
+            log(f"[SolBookData] NPC page without usable text: {title}")
+            continue
+        data[rec["name"]] = rec
+        if rec.get("image_file"):
+            icon_files.append(rec["image_file"])
+    if not data:
+        log("[SolBookData] NPC pages parsed to nothing")
+        return None
+    urls = imageinfo_urls(icon_files, timeout=timeout)
+    for rec in data.values():
+        file_name = rec.pop("image_file", "")
+        if file_name:
+            # imageinfo can miss a file; Special:FilePath still resolves it.
+            rec["image_url"] = urls.get(file_name) or (
+                "https://sol-rng.fandom.com/wiki/Special:FilePath/" + file_name.replace(" ", "_")
+            )
+        rec.pop("categories", None)
+    data = _dedupe_npc_records(data)
+    log(f"[SolBookData] npcs built: {len(data)}")
+    return data
+
+
+def refresh_npcs(current=None, progress=None, timeout=20):
+    """Fresh NPC data, or None when the wiki is unavailable.
+
+    Live pages win, but records the live category no longer lists (hidden or
+    archived NPCs that still exist in the game) are kept from `current`."""
+    log = progress or (lambda msg: None)
+    data = build_npcs(progress=progress, timeout=timeout)
+    if data is None:
+        return None
+    if isinstance(current, dict) and current:
+        merged = dict(current)
+        for name, rec in data.items():
+            merged[name] = rec
+        data = _dedupe_npc_records(merged)
+    ok, reason = validate_records(data, "npcs", seed_count=len(current or {}) or None)
+    if not ok:
+        log(f"[SolBookData] npcs refresh rejected: {reason}")
         return None
     return data

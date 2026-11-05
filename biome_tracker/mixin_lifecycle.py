@@ -125,9 +125,12 @@ class LifecycleMixin:
                 print(f"Failed to resolve active webhook channels on startup: {e}")
             except Exception:
                 pass
-        self.auras_data = self.load_auras_json()
+        # Startup must not block on Fandom. The cache/snapshot is instant; the
+        # live wiki refresh runs in the background once the panel is up (a
+        # slow line used to freeze the window for tens of seconds here).
+        self.auras_data = self.load_auras_json(allow_network=False)
         self.logs = self.load_logs()
-        self.biome_data = self.load_biome_data()
+        self.biome_data = self.load_biome_data(allow_network=False)
 
         # Sync biome_notifier with biome_data from GitHub so new biomes appear in frontend
         if "biome_notifier" not in self.config:
@@ -151,6 +154,25 @@ class LifecycleMixin:
             if merchant not in self.merchant_counts:
                 self.merchant_counts[merchant] = 0
         self.config["merchant_counts"] = self.merchant_counts
+
+        # Offline parking: the macro stays "started" while the watcher waits
+        # for the line, only the main loop is suspended. `_offline_cancel`
+        # lets Stop (F2 / panel) end that wait instead of leaving it parked.
+        self._offline_watch_active = False
+        self._offline_cancel = threading.Event()
+        self._offline_since = None
+        self._offline_report_pending = False
+
+        # Live wiki refresh (aura + biome) on a daemon thread — see
+        # _background_wiki_refresh.
+        try:
+            threading.Thread(
+                target=self._background_wiki_refresh,
+                name="WikiDataRefresh",
+                daemon=True,
+            ).start()
+        except Exception:
+            pass
 
         self.start_time = None
         self.saved_session = self.parse_session_time(self.config.get("session_time", "0:00:00"))
@@ -208,9 +230,7 @@ class LifecycleMixin:
         self._pending_fishing_failsafe_rejoin = False
         self.timer_paused_by_disconnect = False
         self.register_shutdown_handler()
-        self._snowman_running = False
         self.initialize_paths_and_files()
-        self.last_snowman_claim = datetime.min
         self._obby_running = False
         self.last_obby_claim = datetime.min
         self._eden_running = False
@@ -273,8 +293,6 @@ class LifecycleMixin:
         self.auto_merchant_in_limbo_var = ConfigVar(self.config, "auto_merchant_in_limbo", False)
         self.auto_claim_quests_var     = ConfigVar(self.config, "auto_claim_daily_quests", False)
         self.auto_claim_interval_var   = ConfigVar(self.config, "auto_claim_interval", "30")
-        self.enable_snowman_var         = ConfigVar(self.config, "enable_snowman_path", False)
-        self.snowman_claim_interval_var = ConfigVar(self.config, "snowman_claim_interval", "15")
         self.enable_obby_var            = ConfigVar(self.config, "enable_obby_path", False)
         self.obby_claim_interval_var    = ConfigVar(self.config, "obby_claim_interval", "15")
         self.enable_potion_crafting_var = ConfigVar(self.config, "enable_potion_crafting", False)

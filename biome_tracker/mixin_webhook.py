@@ -442,49 +442,9 @@ class WebhookMixin:
             ),
             "desc_end": "> ## ✦ The Forest Falls Silent ✦\n> The memories scatter as Nighttime lets go — until someone remembers again.",
         },
-        # ── Halloween event biomes ───────────────────────────────────────
-        "PUMPKIN MOON": {
-            "color": 0xff8c1a,
-            "title_start": "☾ PUMPKIN MOON RISES ☾",
-            "title_end": "☾ PUMPKIN MOON SETS ☾",
-            "desc_start": (
-                "> **Spawn:** 1 in 4 per Nighttime — it replaces the normal biome\n"
-                "> **Duration:** {duration}\n"
-                "> **Auras:** {count} that only roll under the moon\n"
-                "> {auras}\n"
-                "> \n"
-                "> *The harvest moon is up. Jack-o'-lanterns are burning.*"
-            ),
-            "desc_end": "> ## ☾ The Moon Sets ☾\n> The pumpkins go dark — until the next night.",
-        },
-        "GRAVEYARD": {
-            "color": 0x5b8c5a,
-            "title_start": "⚰ GRAVEYARD OPENS ⚰",
-            "title_end": "⚰ GRAVEYARD CLOSES ⚰",
-            "desc_start": (
-                "> **Spawn:** 1 in 4 per Nighttime — it replaces the normal biome\n"
-                "> **Duration:** {duration}\n"
-                "> **Auras:** {count} that only roll among the graves\n"
-                "> {auras}\n"
-                "> \n"
-                "> *The fences are open. Something walked out.*"
-            ),
-            "desc_end": "> ## ⚰ The Graves Are Closed ⚰\n> The headstones sink back into the ground.",
-        },
-        "BLOOD RAIN": {
-            "color": 0x8b0000,
-            "title_start": "🩸 BLOOD RAIN 🩸",
-            "title_end": "🩸 THE RAIN STOPS 🩸",
-            "desc_start": (
-                "> **Spawn:** summoned with a Cursed Rune\n"
-                "> **Duration:** {duration}\n"
-                "> **Auras:** {count} that only roll in the rain\n"
-                "> {auras}\n"
-                "> \n"
-                "> *Warm rain on a cold night. It does not smell like rain.*"
-            ),
-            "desc_end": "> ## 🩸 The Rain Stops 🩸\n> The sky clears. Whatever it was, it is gone.",
-        },
+        # Event biomes have no custom copy: they use the generic
+        # "Event Biome Started - <name>" branch with rarity and duration.
+
         "THE HYPERSPACE REALM": {
             "color": 0x9b59b6,
             "title_start": "◈ HYPERSPACE BREACHED ◈",
@@ -1279,6 +1239,16 @@ class WebhookMixin:
             _detail_parts = [*rarity_lines]
             if source_line:
                 _detail_parts.append(source_line)
+            # Obtainment stays: exclusive/native auras otherwise show only the
+            # biome. The long "About" blurb was removed on request.
+            obtainment_text = _clean_obtainment_text(aura_info.get("obtainment"))
+            if obtainment_text.lower().startswith("native to ") or "obtainment not verified" in obtainment_text.lower():
+                obtainment_text = ""
+            already_shown = f"{source_text} {condition_text}".lower()
+            if obtainment_text and obtainment_text.lower()[:48] not in already_shown:
+                if len(obtainment_text) > 300:
+                    obtainment_text = obtainment_text[:297].rstrip() + "…"
+                _detail_parts.append(f"> **Obtainment:** 📜 {obtainment_text}")
             if condition_line:
                 _detail_parts.append(condition_line)
             description = f"> ## ✨ Aura equipped: {aura_name}\n" + "\n".join(_detail_parts)
@@ -1416,6 +1386,24 @@ class WebhookMixin:
                         self.append_log(f"Failed to send aura webhook: {e}")
         except Exception as e:
             self.error_logging(e, "Error in send_aura_webhook")
+
+    def send_webhook_status_async(self, status, color=None):
+        """Status embed on a worker thread.
+
+        Used on latency-sensitive paths (cycle start, offline parking) where a
+        webhook must never hold up the macro: a dead line used to block Start
+        for the whole retry budget of every configured URL.
+        """
+        def _run():
+            try:
+                self.send_webhook_status(status, color=color)
+            except Exception:
+                pass
+
+        try:
+            threading.Thread(target=_run, name="StatusWebhook", daemon=True).start()
+        except Exception:
+            pass
 
     def send_webhook_status(self, status, color=None):
         try:

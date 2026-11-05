@@ -166,7 +166,7 @@ const colorGroups: { label: string; keys: string[] }[] = [
   { label: "Advanced (background image)", keys: ["--custom-bg-img", "--bg-size", "--bg-animation"] },
 ];
 
-export default function PanelCustomizationPage() {
+export default function PanelCustomizationPage({ active }: { active?: boolean }) {
   const { config, setConfig, saveConfig } = useConfig();
   const [theme, setTheme] = useState<ThemeData>(DEFAULT_THEME);
   const [activeSection, setActiveSection] = useState<string>("colors");
@@ -199,50 +199,44 @@ export default function PanelCustomizationPage() {
   };
 
   const resetToDefaults = () => {
-    switchToMyPalette();
-    setTheme({ ...DEFAULT_THEME, variables: { ...DEFAULT_THEME.variables }, custom_labels: {}, custom_icons: {} });
-    showMessage("success", "Theme reset to defaults. Save it to keep the change.");
+    const next = { ...DEFAULT_THEME, variables: { ...DEFAULT_THEME.variables }, custom_labels: {}, custom_icons: {} };
+    setTheme(next);
+    persistTheme(next);
+    showMessage("success", "Theme reset to defaults and applied as \"My Palette\".");
   };
 
-  // The built-in presets cannot be edited — everything the user changes here
-  // belongs to "My Palette". As soon as the first value is changed the panel
-  // switches to that theme, otherwise the user would keep editing a preset
-  // that stays untouched.
-  const switchToMyPalette = useCallback(() => {
+  // Every edit here belongs to "My Palette": persist the palette itself and
+  // switch the active preset in the same write, otherwise the panel keeps the
+  // old preset and the next refresh restores the old colours.
+  const persistTheme = useCallback((nextTheme: ThemeData) => {
     if (!config) return;
-    if ((config as any).selected_theme === "custom") return;
-    const next = { ...config, selected_theme: "custom" } as any;
+    const next = { ...config, custom_theme_data: nextTheme, selected_theme: "custom" } as any;
     setConfig(next);
     saveConfig(next);
   }, [config, setConfig, saveConfig]);
 
   const updateVariable = (key: string, value: string) => {
-    switchToMyPalette();
-    setTheme(prev => ({
-      ...prev,
-      variables: { ...prev.variables, [key]: value }
-    }));
+    const next = { ...theme, variables: { ...theme.variables, [key]: value } };
+    setTheme(next);
+    persistTheme(next);
   };
 
   const updateThemeField = <K extends keyof ThemeData>(field: K, value: ThemeData[K]) => {
-    switchToMyPalette();
-    setTheme(prev => ({ ...prev, [field]: value }));
+    const next = { ...theme, [field]: value };
+    setTheme(next);
+    persistTheme(next);
   };
 
   const updateLabel = (tab: string, value: string) => {
-    switchToMyPalette();
-    setTheme(prev => ({
-      ...prev,
-      custom_labels: { ...prev.custom_labels, [tab]: value }
-    }));
+    const next = { ...theme, custom_labels: { ...theme.custom_labels, [tab]: value } };
+    setTheme(next);
+    persistTheme(next);
   };
 
   const updateIcon = (tab: string, value: string) => {
-    switchToMyPalette();
-    setTheme(prev => ({
-      ...prev,
-      custom_icons: { ...prev.custom_icons, [tab]: value }
-    }));
+    const next = { ...theme, custom_icons: { ...theme.custom_icons, [tab]: value } };
+    setTheme(next);
+    persistTheme(next);
   };
 
   const applyThemeLive = useCallback(() => {
@@ -274,10 +268,23 @@ export default function PanelCustomizationPage() {
     }
   }, [theme.variables, theme.custom_css, theme.raw_custom_css]);
 
-  // Live preview
+  // Live preview only while this page is open. Every page stays mounted, so
+  // an unconditional preview painted the default palette over the whole panel
+  // and preset switching looked dead.
   useEffect(() => {
-    applyThemeLive();
-  }, [applyThemeLive]);
+    if (active) {
+      applyThemeLive();
+      return;
+    }
+    const root = document.documentElement;
+    const body = document.body;
+    for (const key of liveKeysRef.current) {
+      root.style.removeProperty(key);
+      body.style.removeProperty(key);
+    }
+    liveKeysRef.current = [];
+    document.getElementById("endsol-custom-theme-live-css")?.remove();
+  }, [applyThemeLive, active]);
 
   // Leaving the page must not leave the live preview behind: the leftover
   // inline styles used to beat body[data-theme], so preset switching only
@@ -359,7 +366,11 @@ export default function PanelCustomizationPage() {
       }
       const result = await window.pywebview.api.import_theme_file();
       if (result.success && result.theme) {
-        setTheme({ ...DEFAULT_THEME, ...result.theme });
+        const imported = { ...DEFAULT_THEME, ...result.theme };
+        setTheme(imported);
+        // Importing is a customization change: it must become "My Palette"
+        // immediately, not stay on the previously selected preset.
+        persistTheme(imported);
         showMessage("success", "Theme imported from the local EndSolMacro folder.");
       } else if (result.error && result.error !== "No theme selected") {
         showMessage("error", result.error);

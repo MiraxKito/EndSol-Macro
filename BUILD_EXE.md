@@ -17,13 +17,14 @@ For stronger protection, keep sensitive logic server-side or move the most valua
 
 The build is intentionally one-file (`EXE`, not `COLLECT`). It extracts bundled assets to a temporary PyInstaller directory at runtime.
 
-The requirements use the Python 3.13-compatible `pywin32` range (`>=311,<313`); the old `pywin32==307` pin was incompatible with Python 3.13 and caused pip to stop before PyInstaller.
+The requirements target **Python 3.10**: `winocr` (winsdk) ships prebuilt wheels up to 3.11, and the `pywin32` range (`>=311,<313`) keeps the 3.10 install clean. Newer interpreters are not supported.
 
 
 ## Included runtime assets
 
 - `frontend/dist/index.html` under the frozen app's `dist` directory
 - `biome_tracker/auras_cache.json`
+- `biome_tracker/auras_fandom.json`, `biomes_fandom.json`, `items_fandom.json`, `gauntlets_fandom.json`, `achievements_fandom.json`, `npcs_fandom.json`
 - `crafting_files_do_not_open/`
 - `paths/`
 - AutoIt DLLs from `lib/`, packaged at runtime under `autoit/lib/` because PyAutoIt loads them relative to its package directory

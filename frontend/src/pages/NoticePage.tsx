@@ -12,6 +12,25 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.4 — Connection status, a calmer offline wait, cleaner wiki pages</h3><p>The panel shows whether the internet is alive, the macro waits out an outage instead of shutting down, and the wiki reads like the wiki</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Connection status on the Status page:</b> online/offline, TCP latency and web/API latency.</li>
+        <li><b>Event theme switch:</b> a toggle in the Macro Theme menu turns the seasonal overlay on or off without touching the colour preset.</li>
+        <li><b>NPC pages in Sol's Book:</b> profile, quests, stock and dialogue are shown as text, lists and tables instead of raw wiki markup.</li>
+        <li><b>Aura announcements say how the aura is obtained:</b> next to the biome, each announcement shows the obtainment method and a short description.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>⚙️ Changed</h4><ul>
+        <li><b>An outage no longer stops the macro:</b> it stays started and waits for the line, Start does nothing while it waits, and Stop (or F2) cancels the wait.</li>
+        <li><b>Discord hears about an outage when it is over:</b> the "internet is back" message carries the outage window and how long the line was gone.</li>
+        <li><b>The panel waits for the backend:</b> a full loading screen stays up until the macro is actually ready.</li>
+        <li><b>A slow connection no longer delays the start:</b> the wiki refresh happens after the panel is up, and the Discord "macro started" message never holds the first cycle.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Wiki data refreshed:</b> auras, biomes, items, gauntlets, achievements and NPCs come from the current wiki.</li>
+        <li><b>Custom Paths list one Memory Match entry:</b> the VIP and non-VIP variants were two halves of the same recording; the recorder already adapts the walk timing, so old assignments keep working under the single entry.</li>
+        <li><b>Achievements ship with the EXE:</b> the badge list is bundled, so the tab is not empty on a fresh install without internet.</li>
+      </ul></div>
+    </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.3 — Auras the game names differently, correct rare biome messages, a calmer Sim</h3><p>True Jade and friends are finally detected, the rare biome messages carry the real numbers, and the simulator's animations no longer jump</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Remote Control lists its switches:</b> <code>/toggle</code> without a name now prints every feature with its description and whether it is on, so nothing has to be guessed. The panel shows the same list.</li>

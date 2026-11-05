@@ -356,7 +356,8 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
   const [gauntlets, setGauntlets] = useState<MapData>({});
   const [auras, setAuras] = useState<MapData>({});
   const [achievements, setAchievements] = useState<MapData>({});
-  const [section, setSection] = useState<"biomes" | "auras" | "items" | "gauntlets" | "achievements">("biomes");
+  const [npcs, setNpcs] = useState<MapData>({});
+  const [section, setSection] = useState<"biomes" | "auras" | "items" | "gauntlets" | "achievements" | "npcs">("biomes");
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -380,12 +381,13 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
   const load = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [biomeData, auraData, itemData, gauntletData, achievementData] = await Promise.all([
+      const [biomeData, auraData, itemData, gauntletData, achievementData, npcData] = await Promise.all([
         window.pywebview?.api?.get_full_biome_data?.(),
         window.pywebview?.api?.get_full_aura_data?.(),
         (window.pywebview?.api as any)?.get_full_item_data?.(),
         (window.pywebview?.api as any)?.get_full_gauntlet_data?.(),
         (window.pywebview?.api as any)?.get_full_achievement_data?.(),
+        (window.pywebview?.api as any)?.get_full_npc_data?.(),
       ]);
       if (biomeData && typeof biomeData === "object") {
         const limboAuras = Object.entries(auraData || {})
@@ -398,6 +400,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
       if (itemData && typeof itemData === "object") setItems(itemData);
       if (gauntletData && typeof gauntletData === "object") setGauntlets(gauntletData);
       if (achievementData && typeof achievementData === "object") setAchievements(achievementData);
+      if (npcData && typeof npcData === "object") setNpcs(npcData);
     } finally { if (!silent) setLoading(false); }
   };
 
@@ -413,7 +416,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
     wasActive.current = active !== false;
   }, [active]);
 
-  const data = section === "biomes" ? biomes : section === "items" ? items : section === "gauntlets" ? gauntlets : section === "achievements" ? achievements : auras;
+  const data = section === "biomes" ? biomes : section === "items" ? items : section === "gauntlets" ? gauntlets : section === "achievements" ? achievements : section === "npcs" ? npcs : auras;
   const categories = useMemo(() => {
     const set = new Map<string, string>();
     Object.values(data).forEach(item => {
@@ -592,8 +595,9 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
         <button className={`btn ${section === "items" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("items"); setCategory("all"); }}>🎒 Items</button>
         <button className={`btn ${section === "gauntlets" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("gauntlets"); setCategory("all"); }}>🥊 Gauntlets</button>
         <button className={`btn ${section === "achievements" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("achievements"); setCategory("all"); }}>🏆 Achievements</button>
+        <button className={`btn ${section === "npcs" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("npcs"); setCategory("all"); }}>👤 NPCs</button>
 
-        <input className="form-input" style={{ minWidth: 200, flex: 1, maxWidth: 340, borderRadius: "4px" }} value={queryInput} onChange={e => setQueryInput(e.target.value)} placeholder={section === "auras" ? "Search auras…" : section === "biomes" ? "Search biomes…" : section === "items" ? "Search items…" : section === "achievements" ? "Search achievements…" : "Search gauntlets…"} />
+        <input className="form-input" style={{ minWidth: 200, flex: 1, maxWidth: 340, borderRadius: "4px" }} value={queryInput} onChange={e => setQueryInput(e.target.value)} placeholder={section === "auras" ? "Search auras…" : section === "biomes" ? "Search biomes…" : section === "items" ? "Search items…" : section === "achievements" ? "Search achievements…" : section === "npcs" ? "Search NPCs…" : "Search gauntlets…"} />
         <select className="form-input" style={{ maxWidth: 190, borderRadius: "4px" }} value={category} onChange={e => setCategory(e.target.value)}>
           <option value="all">All categories</option>
           {categories.map(value => <option key={value} value={value}>{value}</option>)}
@@ -611,15 +615,15 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
             <div style={{ display: "flex", alignItems: "flex-start", gap: 16, borderBottom: `1px solid rgba(255,255,255,0.08)`, paddingBottom: 18, marginBottom: 18 }}>
               <div className="book-panel" style={{ width: 64, height: 64, display: "grid", placeItems: "center", fontSize: 28, flex: "0 0 auto", overflow: "hidden" }}>
                 {entry.thumbnail_url ? (
-                  <CachedThumb url={String(entry.thumbnail_url)} alt={String(selected)} style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4 }}
-                    placeholder={<span style={{ fontSize: 28 }}>{section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : "✧"}</span>} />
+                  <CachedThumb url={String(entry.thumbnail_url || entry.image_url || "")} alt={String(selected)} style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4 }}
+                    placeholder={<span style={{ fontSize: 28 }}>{section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : section === "npcs" ? "👤" : "✧"}</span>} />
                 ) : (
-                  section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : "✧"
+                  section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : section === "npcs" ? "👤" : "✧"
                 )}
               </div>
               <div style={{ flex: 1 }}>
                 <div className={rarityTextClass(entryRarityType(entry))} style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: ".16em", ...(rarityTextClass(entryRarityType(entry)) ? {} : { color: accent }) }}>
-                  {section === "gauntlets" ? (entry.slot || entry.hand || "Gauntlet") : section === "items" ? (entry.category || "Item") : section === "achievements" ? (entry.category || "Achievement") : entryRarityType(entry)}
+                  {section === "gauntlets" ? (entry.slot || entry.hand || "Gauntlet") : section === "items" ? (entry.category || "Item") : section === "achievements" ? (entry.category || "Achievement") : section === "npcs" ? (entry.group || "NPC") : entryRarityType(entry)}
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <h3 style={{ margin: "4px 0 4px", fontSize: 23, fontWeight: 700, color: "#fff" }}>{entry?.name ? String(entry.name) : prettyName(selected)}</h3>
@@ -733,6 +737,53 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                   here used to fail loading and kept the page heavy. */}
               {entry.music_url && <Section title="🎵 Theme music"><AudioPlayer url={String(entry.music_url)} accent={accent} source="biome" sourceName={String(entry.name || selected || "")} /></Section>}
               {entry.exclusive_auras && <Section title="Exclusive auras"><p style={{ color: "var(--text-secondary)", fontSize: 13 }}>{Array.isArray(entry.exclusive_auras) ? entry.exclusive_auras.join(", ") : String(entry.exclusive_auras)}</p></Section>}
+            </> : section === "npcs" ? <>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
+                <Fact label="Group" value={entry.group || "NPC"} />
+                <Fact label="Sections" value={entry.sections?.length ? String(entry.sections.length) : "Overview"} />
+              </div>
+              {entry.image_url && (
+                <div className="book-panel" style={{ display: "grid", placeItems: "center", padding: 12, marginBottom: 12 }}>
+                  <CachedThumb url={String(entry.image_url)} alt={String(entry.name || selected)} style={{ maxWidth: 220, maxHeight: 220, objectFit: "contain" }} />
+                </div>
+              )}
+              {entry.summary && <Section title="Overview"><p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, color: "var(--text-secondary)", fontSize: 13 }}>{entry.summary}</p></Section>}
+              {(entry.sections || []).map((sec: any, i: number) => (
+                <Section key={i} title={String(sec?.title || "Section")}>
+                  {Array.isArray(sec?.blocks) && sec.blocks.length ? sec.blocks.map((b: any, j: number) => {
+                    if (b?.type === "table") {
+                      return (
+                        <div key={j} style={{ overflowX: "auto", margin: "8px 0 12px" }}>
+                          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                            {Array.isArray(b.headers) && b.headers.length > 0 && (
+                              <thead><tr>{b.headers.map((h: string, k: number) => (
+                                <th key={k} style={{ textAlign: "left", padding: "6px 10px", borderBottom: "1px solid var(--border)", color: "#c4b5fd", fontWeight: 600 }}>{h}</th>
+                              ))}</tr></thead>
+                            )}
+                            <tbody>{(b.rows || []).map((row: string[], r: number) => (
+                              <tr key={r}>{row.map((cell: string, c: number) => (
+                                <td key={c} style={{ padding: "6px 10px", borderBottom: "1px solid rgba(255,255,255,0.06)", verticalAlign: "top", color: "var(--text-secondary)" }}>{cell}</td>
+                              ))}</tr>
+                            ))}</tbody>
+                          </table>
+                        </div>
+                      );
+                    }
+                    if (b?.type === "list") {
+                      return <ul key={j} style={{ margin: "6px 0 10px 18px", lineHeight: 1.7, fontSize: 13, color: "var(--text-secondary)" }}>
+                        {(b.items || []).map((item: string, k: number) => <li key={k}>{item}</li>)}
+                      </ul>;
+                    }
+                    if (b?.type === "heading") {
+                      return <h5 key={j} style={{ margin: "14px 0 6px", fontSize: 12, letterSpacing: "0.04em", textTransform: "uppercase", color: "#a78bfa" }}>{b.text}</h5>;
+                    }
+                    return <p key={j} style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, color: "var(--text-secondary)", fontSize: 13, margin: "0 0 10px" }}>{String(b?.text || "")}</p>;
+                  }) : (
+                    <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, color: "var(--text-secondary)", fontSize: 13 }}>{String(sec?.text || "")}</p>
+                  )}
+                </Section>
+              ))}
+              {entry.page && <Section title="Source"><a href={String(entry.page)} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", fontSize: 13 }}>Fandom page</a></Section>}
             </> : section === "achievements" ? <>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
                 <Fact label="Category" value={entry.category || "Achievement"} />
@@ -881,7 +932,7 @@ function CachedImage({ url, alt, style, onClick, placeholder }: { url?: string; 
   );
 }
 
-function CachedThumb({ url, alt, style, placeholder }: { url?: string; alt?: string; style?: React.CSSProperties; placeholder?: React.ReactNode }) {  const [previewSrc, setPreviewSrc] = useState<string>("");
+function CachedThumb({ url, alt, style, placeholder, staticOnly }: { url?: string; alt?: string; style?: React.CSSProperties; placeholder?: React.ReactNode; staticOnly?: boolean }) {  const [previewSrc, setPreviewSrc] = useState<string>("");
   useEffect(() => {
     setPreviewSrc("");
     if (!url) return;
@@ -893,7 +944,9 @@ function CachedThumb({ url, alt, style, placeholder }: { url?: string; alt?: str
     return () => { alive = false; };
   }, [url]);
 
-  return <CachedImage url={previewSrc || url} alt={alt} style={style} placeholder={placeholder} />;
+  // staticOnly keeps animated GIFs out of thumbnail grids: a dozen live GIFs
+  // decode on the CPU and tank FPS on weak GPUs. The active media still plays.
+  return <CachedImage url={previewSrc || (staticOnly ? "" : url)} alt={alt} style={style} placeholder={placeholder} />;
 }
 
 /* Volume slider styled like the seek bar (flat track, small angular thumb)
@@ -1361,7 +1414,7 @@ function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, 
               title={item.caption}
               style={{ padding: 0, position: "relative", border: i === idx ? `2px solid ${accent}` : "2px solid transparent", background: "rgba(255,255,255,.06)", cursor: "pointer", lineHeight: 0, borderRadius: "4px", overflow: "hidden" }}
             >
-              <CachedThumb url={item.url} alt={item.caption}
+              <CachedThumb url={item.url} alt={item.caption} staticOnly
                 placeholder={<div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} />}
                 style={{ width: "100%", height: 84, objectFit: "cover", background: "rgba(255,255,255,.05)" }} />
               <span style={{ position: "absolute", top: 3, left: 3, fontSize: 8.5, letterSpacing: ".05em", textTransform: "uppercase", padding: "1px 5px", borderRadius: 3, background: "rgba(10,8,20,.78)", color: accent, fontWeight: 600, lineHeight: 1.5 }}>

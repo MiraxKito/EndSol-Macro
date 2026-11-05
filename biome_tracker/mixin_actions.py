@@ -3743,16 +3743,21 @@ class ActionsMixin:
             return False
 
     def _enter_offline_mode(self, reason=None):
-        """Macro OFF, internet watcher ON.
+        """Park the macro until the internet is usable again.
 
-        Used whenever a (re)join is needed but the machine is offline. The
-        watcher is a standalone daemon thread — it is NOT in the detection
-        thread list, so it survives stop_detection() and restarts everything
-        once the connection is verified stable."""
+        The macro stays logically "started" (the panel keeps the Stop button,
+        F2 cancels the wait); only the detection loops are suspended. Nothing
+        is sent to Discord here on purpose — the line is down, so a webhook
+        cannot leave the machine and every attempt costs a full connection
+        timeout. The outage is reported when the connection returns."""
         try:
             if getattr(self, "_offline_watch_active", False):
                 return
             self._offline_watch_active = True
+            self._offline_since_ts = time.time()
+            # A fresh event per outage: a previous watcher's cleanup must not
+            # erase a cancel that belongs to this wait.
+            self._offline_cancel = threading.Event()
             # Keep the reconnect gate closed until detection has actually
             # stopped. Clearing it here left every feature unblocked for the
             # whole offline webhook retry (Discord timeouts made that ~150 s
@@ -3761,18 +3766,78 @@ class ActionsMixin:
             self._reconnect_in_progress = False
             msg = reason or "Internet connection is down - macro paused."
             self.append_log(f"[Offline] {msg}")
-            try:
-                self.send_webhook_status(
-                    f"{msg} The macro is switched off and will restart by itself when the connection is back.",
-                    color=0xff7700)
-            except Exception:
-                pass
+            self.append_log(
+                "[Offline] Discord notification skipped - no connection. "
+                "The outage will be reported when the internet comes back.")
             self.set_title_threadsafe(f"EndSol Macro {current_ver} (Offline - waiting for internet)")
             threading.Thread(
                 target=self._offline_network_watch_loop, name="OfflineNetWatch", daemon=True
             ).start()
         except Exception as e:
             self.error_logging(e, "_enter_offline_mode")
+
+    def is_offline_waiting(self) -> bool:
+        """True while the macro is parked by the offline watcher."""
+        return bool(getattr(self, "_offline_watch_active", False))
+
+    def cancel_offline_wait(self) -> bool:
+        """Stop button / F2 while parked offline: release the watcher."""
+        if not getattr(self, "_offline_watch_active", False):
+            return False
+        ev = getattr(self, "_offline_cancel", None)
+        if ev is not None:
+            ev.set()
+        self._offline_watch_active = False
+        self._offline_watch_retry = False
+        try:
+            self.append_log("[Offline] Waiting for the internet cancelled by the user - macro stopped.")
+        except Exception:
+            pass
+        try:
+            self.set_title_threadsafe(f"EndSol Macro {current_ver} (Stopped)")
+        except Exception:
+            pass
+        return True
+
+    def _offline_downtime_text(self, started_ts, ended_ts) -> str:
+        seconds = max(0, int(float(ended_ts) - float(started_ts)))
+        hours, rem = divmod(seconds, 3600)
+        minutes, secs = divmod(rem, 60)
+        if hours:
+            return f"{hours}h {minutes}m"
+        if minutes:
+            return f"{minutes}m {secs}s"
+        return f"{secs}s"
+
+    def _report_offline_restored(self) -> None:
+        """Log the outage and send it once the line is back.
+
+        Discord renders <t:...:f> in each viewer's local time zone, so the
+        embed shows real timestamps instead of the host clock."""
+        started = getattr(self, "_offline_since_ts", None)
+        now_ts = time.time()
+        downtime = self._offline_downtime_text(started, now_ts) if started else ""
+        self.append_log("[Offline] Internet is back and verified stable - starting the macro and rejoining the game.")
+        if started:
+            self.append_log(
+                f"[Offline] Connection was lost at {datetime.fromtimestamp(started):%Y-%m-%d %H:%M:%S} "
+                f"and restored at {datetime.fromtimestamp(now_ts):%Y-%m-%d %H:%M:%S} (down {downtime}).")
+            detail = (
+                f" Connection was lost <t:{int(started)}:f> and restored <t:{int(now_ts)}:f> "
+                f"(about {downtime} without internet).")
+        else:
+            detail = " The connection is usable again."
+        try:
+            reset_discord_breaker()
+        except Exception:
+            pass
+        try:
+            self.send_webhook_status(
+                f"Internet is back.{detail} Starting the macro and rejoining the game.",
+                color=0x4aff65)
+        except Exception:
+            pass
+        self._offline_since_ts = None
 
     def _offline_network_watch_loop(self):
         try:
@@ -3787,13 +3852,14 @@ class ActionsMixin:
             # gate again before the relaunch.
             self.reconnecting_state = False
             while not getattr(self, "detection_running", False):
+                if self._offline_cancel.is_set():
+                    # cancel_offline_wait() already logged the user action;
+                    # only an externally raised cancel needs its own line.
+                    if getattr(self, "_offline_watch_active", False):
+                        self.append_log("[Offline] Stopped by the user while waiting for the internet.")
+                    return
                 if self._internet_stable():
-                    self.append_log("[Offline] Internet is back and verified stable - starting the macro and rejoining the game.")
-                    try:
-                        self.send_webhook_status(
-                            "Internet is back - starting the macro and rejoining the game.", color=0x4aff65)
-                    except Exception:
-                        pass
+                    self._report_offline_restored()
                     if self._restart_after_offline():
                         return
                     if getattr(self, "_offline_watch_retry", False):
@@ -3803,6 +3869,8 @@ class ActionsMixin:
                         continue
                     return
                 for _ in range(int(self.OFFLINE_POLL_SECONDS)):
+                    if self._offline_cancel.is_set():
+                        break
                     if getattr(self, "detection_running", False):
                         break  # the user started the macro manually
                     time.sleep(1)
@@ -3810,6 +3878,7 @@ class ActionsMixin:
             self.error_logging(e, "_offline_network_watch_loop")
         finally:
             self._offline_watch_active = False
+            self._offline_since_ts = None
 
     def _restart_after_offline(self):
         """The line is back: start the macro first, then walk into the game
@@ -3820,11 +3889,16 @@ class ActionsMixin:
         self._join_pending = True
         self.reconnecting_state = True
         try:
+            # The offline watcher is the only caller allowed to start while
+            # the wait is active (see start_detection).
+            self._offline_restart_allowed = True
             self.start_detection()
         except Exception as e:
             self.error_logging(e, "_restart_after_offline: start_detection")
             self._join_pending = False
             return
+        finally:
+            self._offline_restart_allowed = False
         if not getattr(self, "detection_running", False):
             self._join_pending = False
             return
@@ -4216,9 +4290,9 @@ class ActionsMixin:
 
                     if self.config.get("auto_reconnect"):
                         # Phase 2: reconnect cycle — NEVER without a verified
-                        # connection. No internet -> macro switches OFF with a
-                        # background watcher that restarts it and rejoins once
-                        # the line is stable again.
+                        # connection. No internet -> the macro stays started
+                        # but parked (offline watcher), and resumes + rejoins
+                        # by itself once the line is stable again.
                         if not self._network_ready_for_reconnect():
                             self._enter_offline_mode("Reconnect needed but the internet connection is down.")
                             return

@@ -20,7 +20,51 @@ export default function StatusPage() {
     const [modulePage, setModulePage] = useState(0);
     const [moduleFilter, setModuleFilter] = useState<"all" | "active" | "idle" | "disabled">("all");
     const [multiState, setMultiState] = useState<any>(null);
+    const [network, setNetwork] = useState<{ online: boolean; latency_ms: number | null; tcp_ms: number | null; host: string; checked_at: number } | null>(null);
+    const [networkBusy, setNetworkBusy] = useState(false);
     const logContainerRef = useRef<HTMLDivElement>(null);
+
+    // Connectivity lives here now: the header pill pushed the other controls
+    // around. TCP RTT (not a full HTTPS request) is what the game's ping shows.
+    useEffect(() => {
+        let isMounted = true;
+        const fetchNetwork = async (force = false) => {
+            const api = window.pywebview?.api as any;
+            try {
+                const res = await api?.get_network_status?.(force);
+                if (isMounted && res) {
+                    setNetwork({
+                        online: Boolean(res.online),
+                        latency_ms: typeof res.latency_ms === "number" ? res.latency_ms : null,
+                        tcp_ms: typeof res.tcp_ms === "number" ? res.tcp_ms : null,
+                        host: String(res.host || ""),
+                        checked_at: Number(res.checked_at || 0),
+                    });
+                }
+            } catch { /* keep the last known state */ }
+        };
+        void fetchNetwork();
+        const interval = setInterval(() => void fetchNetwork(), 15000);
+        return () => { isMounted = false; clearInterval(interval); };
+    }, []);
+
+    const refreshNetwork = async () => {
+        setNetworkBusy(true);
+        try {
+            const api = window.pywebview?.api as any;
+            const res = await api?.get_network_status?.(true);
+            if (res) {
+                setNetwork({
+                    online: Boolean(res.online),
+                    latency_ms: typeof res.latency_ms === "number" ? res.latency_ms : null,
+                    tcp_ms: typeof res.tcp_ms === "number" ? res.tcp_ms : null,
+                    host: String(res.host || ""),
+                    checked_at: Number(res.checked_at || 0),
+                });
+            }
+        } catch { /* ignore */ }
+        setNetworkBusy(false);
+    };
 
     useEffect(() => {
         let isMounted = true;
@@ -144,6 +188,44 @@ export default function StatusPage() {
         <>
             <div className="page-header">
                 <h2>Macro Status</h2>
+            </div>
+
+            <div className="card">
+                <div className="card-header">
+                    <div className="card-icon">{network?.online ? "🌐" : "📡"}</div>
+                    <div style={{ flex: 1 }}>
+                        <h3>Connection</h3>
+                        <p>The game and the macro both need a working internet line</p>
+                    </div>
+                    <button
+                        className="btn"
+                        onClick={refreshNetwork}
+                        disabled={networkBusy}
+                        style={{ fontSize: 11, padding: "4px 10px", whiteSpace: "nowrap" }}
+                    >
+                        {networkBusy ? "Checking…" : "Check now"}
+                    </button>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+                    <div className="form-hint" style={{ color: network?.online ? "#22c55e" : "#ef4444", fontWeight: 600 }}>
+                        {network ? (network.online ? "● Online" : "● Offline") : "Checking…"}
+                    </div>
+                    <div className="form-hint">
+                        Web/API: {network?.online && network.latency_ms != null
+                            ? (network.latency_ms >= 1000 ? `${(network.latency_ms / 1000).toFixed(2)} s` : `${network.latency_ms} ms`)
+                            : "—"}
+                    </div>
+                    <div className="form-hint">
+                        TCP: {network?.online && network.tcp_ms != null ? `${network.tcp_ms} ms` : "—"}
+                    </div>
+                    <div className="form-hint">Probe: {network?.host || "—"}</div>
+                    <div className="form-hint">
+                        Checked: {network?.checked_at ? new Date(network.checked_at * 1000).toLocaleTimeString() : "—"}
+                    </div>
+                </div>
+                <div className="form-hint" style={{ marginTop: 8, opacity: 0.75 }}>
+                    Web/API is the path webhooks and the wiki use. The in-game ping is measured by Roblox to its game server and can differ, especially behind a proxy/VPN.
+                </div>
             </div>
 
             {incompatibilities.length > 0 && (

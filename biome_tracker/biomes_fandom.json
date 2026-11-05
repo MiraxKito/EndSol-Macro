@@ -1158,125 +1158,15 @@
     "music_file": "SUBVERSION ACT (SRNG Ver.) (Loop).mp3",
     "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SUBVERSION_ACT_(SRNG_Ver.)_(Loop).mp3"
   },
-  "TIME": {
-    "name": "TIME",
-    "color": "",
-    "chat_message": "",
-    "category": "biome",
-    "spawn_chance": "Passive — cycles between Daytime and Nighttime",
-    "duration": "Passive",
-    "how_to_get": "Passive world state — it simply cycles between Daytime and Nighttime and never spawns as an event biome.",
-    "description": "Time is a passive type of biome that doesn't interfere with any of the other biomes, except for a visual change. Time cycles between Daytime and Nighttime. Daytime has a Breakthrough Multiplier of 10x and includes 2 unique auras (one being a mutation). Nighttime has a Breakthrough Multiplier of 10x and includes 8 unique auras (with 3 being mutations)",
-    "breakthrough_multiplier": 10,
-    "native_auras": [
-      {
-        "name": "Solar",
-        "native_rarity": 5000,
-        "breakthrough_rarity": 50000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Solar : Solstice",
-        "native_rarity": 500000,
-        "breakthrough_rarity": 5000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Lunar",
-        "native_rarity": 5000,
-        "breakthrough_rarity": 50000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Lunar : Full Moon",
-        "native_rarity": 500000,
-        "breakthrough_rarity": 5000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Twilight",
-        "native_rarity": 600000,
-        "breakthrough_rarity": 6000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Lullaby",
-        "native_rarity": 1700000,
-        "breakthrough_rarity": 17000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Twilight : Iridescent Memory",
-        "native_rarity": 6000000,
-        "breakthrough_rarity": 60000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Melodic : Serenade",
-        "native_rarity": 7700000,
-        "breakthrough_rarity": 77000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Dreamer",
-        "native_rarity": 31500000,
-        "breakthrough_rarity": 315000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Twilight : Withering Grace",
-        "native_rarity": 42265600,
-        "breakthrough_rarity": 422656000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Dream Catcher",
-        "native_rarity": 2222222222,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Lunar : Nightfall",
-        "native_rarity": 3000000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": true
-      },
-      {
-        "name": "Lunar : Cultist",
-        "native_rarity": 2000000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": true
-      }
-    ],
-    "image_file": "nighttime_img.png",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/TIME",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/nighttime_img.png",
-    "hidden": true,
-    "music_file": "Inside Tracks - Sunset Chill (Bed Version).mp3",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Inside_Tracks_-_Sunset_Chill_(Bed_Version).mp3"
-  },
   "GRAVEYARD": {
     "name": "GRAVEYARD",
     "color": "#FFFFFF",
     "chat_message": "Nameless ghosts past by you...",
     "category": "event",
-    "spawn_chance": "Graveyard has a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
+    "spawn_chance": "Graveyard has a 1 in 3 (33.3%) chance per Night, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
     "duration": "Until Night ends",
-    "how_to_get": "Graveyard has a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
-    "description": "Graveyard has a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends. In the recent Halloween update, Graveyard was brought back, and now has a 1 in 3 (33.3%) chance to spawn during night, overriding any current biome except for Glitched and Dreamspace. This biome was added during the Halloween Update 2024, It consists of various shades of grey trees, grass, rocks, tombstones, and coffins are scattered across the map. These auras are only obtainable during the Halloween 2024 Event. These auras are only obtainable during the Halloween 2025 Event",
+    "how_to_get": "Spawns at night during the Halloween event: 1 in 3 per Night, overriding the current biome except Glitched and Dreamspace.",
+    "description": "Halloween event biome: grey trees, grass, rocks, tombstones and coffins scattered across the map.",
     "breakthrough_multiplier": null,
     "native_auras": [
       {
@@ -1394,10 +1284,10 @@
     "color": "#D55F09",
     "chat_message": "An evil and eerie energy has taken over the world!",
     "category": "event",
-    "spawn_chance": "Pumpkin Moon has a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
+    "spawn_chance": "Pumpkin Moon has a 1 in 3 (33.3%) chance per Night, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
     "duration": "Until Night ends",
-    "how_to_get": "Pumpkin Moon has a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
-    "description": "Pumpkin Moon has a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends. In the recent halloween update, Pumpkin Moon was brought back with now 1 in 3 (33.3%) chance per Night, overriding any current biome except for Glitched and Dreamspace. This biome was added during the Halloween Update 2024, it consists of orange theming and adds lamp posts, pumpkins and dirt pathways to the map. During this biome, a merchant named \"Jack\" will spawn, selling a very large variety of potions, runes, and other objects for a currency known as \"Pumpkin|Pump Tokens\". In the 2025 Halloween Update, Jack was brought back but now contains a new feature known as Aura Hunts and a replaced currency known as Bounty Medals, along with selling auras. These auras are only obtainable during the Halloween 2024 Event. These auras are only obtainable during the Halloween 2025 Event",
+    "how_to_get": "Spawns at night during the Halloween event: 1 in 3 per Night, overriding the current biome except Glitched and Dreamspace.",
+    "description": "Halloween event biome with orange theming, lamp posts, pumpkins and dirt paths. Jack's stall sells potions, runes and other items for Hallow Points, and his bounty board offers three biome tasks every 24 hours.",
     "breakthrough_multiplier": null,
     "native_auras": [
       {
@@ -1666,10 +1556,10 @@
     "color": "#FF0000",
     "chat_message": "Drops of blood begin to fall from the sky...",
     "category": "event",
-    "spawn_chance": "Blood Rain lasts for 10 minutes and is summoned by using a Cursed Rune Fragment during Graveyard or Pumpkin Moon which is obtainable from Fischl's shop.",
+    "spawn_chance": "Summoned with a Cursed Rune Fragment during Graveyard or Pumpkin Moon; the fragment is sold by Fischl.",
     "duration": "10 minutes",
-    "how_to_get": "Blood Rain lasts for 10 minutes and is summoned by using a Cursed Rune Fragment during Graveyard or Pumpkin Moon which is obtainable from Fischl's shop.",
-    "description": "Blood Rain lasts for 10 minutes and is summoned by using a Cursed Rune Fragment during Graveyard or Pumpkin Moon which is obtainable from Fischl's shop. It consists of a bloody scenery and giant red crosses scattered around the map in different sizes with varying looks, with some being hollow as well. Deep maroon fog can be seen with surrounding water also being blood-like. Black coffins standing against some structures and buildings can also be found, with a similar glowing cross symbol as one of the map crosses",
+    "how_to_get": "Use a Cursed Rune Fragment while Graveyard or Pumpkin Moon is active (the fragment is sold by Fischl).",
+    "description": "Summoned event biome: bloody scenery, giant red crosses, deep maroon fog and black coffins covered in glowing cross symbols.",
     "breakthrough_multiplier": null,
     "native_auras": [
       {

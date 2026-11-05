@@ -44,17 +44,14 @@ FEATURE_PATH_MAP = {
     "quest_board": "quest_board.json",
     "obby": "obby.json",
     "eden": "eden.json",
-    "snowman": "snowman.json",
     "potion_station": "potion_station.json",
 }
 
 FEATURE_LABELS = {
-    "memory_match": "Memory Match (VIP)",
-    "memory_match_nonvip": "Memory Match (Non-VIP)",
+    "memory_match": "Memory Match",
     "quest_board": "Quest Board",
     "obby": "Obby",
     "eden": "Eden Path",
-    "snowman": "Snowman",
     # No bundled default file: fishing.py falls back to its built-in walk when
     # no custom path is assigned. Recorded from the spawn point (right after
     # the respawn sequence) to the player's own fishing spot — the walk to the
@@ -69,6 +66,18 @@ FEATURE_LABELS = {
 
 def _ensure_dirs():
     CUSTOM_PATHS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# One recording per feature. The recorder stamps the walk-speed mode
+# (recorded_nonvip) and playback stretches/compresses the timing, so the old
+# VIP / Non-VIP split produced two half-used entries for the same thing.
+_LEGACY_FEATURE_ALIASES = {"memory_match_nonvip": "memory_match"}
+
+
+def normalize_feature_name(feature: str) -> str:
+    """Map retired feature keys onto the single current key."""
+    key = str(feature or "")
+    return _LEGACY_FEATURE_ALIASES.get(key, key)
 
 
 def _client_rect_now() -> tuple[int, int, int, int] | None:
@@ -134,7 +143,7 @@ def list_custom_paths() -> list[dict[str, Any]]:
             result.append({
                 "id": f.stem,
                 "filename": f.name,
-                "feature": meta.get("feature", ""),
+                "feature": normalize_feature_name(meta.get("feature", "")),
                 "label": meta.get("label", f.stem),
                 "created": meta.get("created", ""),
                 "event_count": len(data.get("events", [])),
@@ -308,36 +317,22 @@ def load_path_for_feature_meta(feature: str) -> tuple[list[dict], dict | None]:
       1. Custom path assigned to this feature (in custom_paths/)
       2. Default path (in paths/)
 
-    For features with VIP variants (memory_match, egg routes), checks the
-    tracker's config for non_vip_movement_path to select the right custom path.
+    There is exactly one recording per feature: the recorder stamps the
+    walk-speed mode, and resolve_walk_multiplier() compensates on playback.
+    Legacy files still tagged "memory_match_nonvip" are matched through
+    normalize_feature_name().
     """
-    # Determine VIP variant if applicable
-    is_vip = True
-    try:
-        import sys
-        # Walk up to find the tracker instance through the module hierarchy
-        from . import core as _core
-        for obj in vars(_core).values():
-            if hasattr(obj, "config") and isinstance(obj.config, dict):
-                if obj.config.get("non_vip_movement_path", False):
-                    is_vip = False
-                break
-    except Exception:
-        pass
-
-    variant = "" if is_vip else "_nonvip"
-
-    # 1. Check custom paths for one assigned to this feature. Prefer the
-    # exact walk-speed variant (feature + "_nonvip") over the plain feature
-    # so a VIP-recorded path is not picked while playing non-VIP.
     custom = list_custom_paths()
-    for wanted in (f"{feature}{variant}", feature):
-        for cp in custom:
-            cp_feature = cp.get("feature", "")
-            if cp_feature == wanted:
-                data = get_custom_path(cp["id"])
-                if data and isinstance(data.get("events"), list) and data["events"]:
-                    return data["events"], data.get("meta") or {}
+    wanted = normalize_feature_name(feature)
+    ordered = sorted(
+        custom,
+        key=lambda cp: 0 if cp.get("feature") == wanted else 1,
+    )
+    for cp in ordered:
+        if normalize_feature_name(cp.get("feature", "")) == wanted:
+            data = get_custom_path(cp["id"])
+            if data and isinstance(data.get("events"), list) and data["events"]:
+                return data["events"], data.get("meta") or {}
 
     # 2. Fall back to default path
     default_filename = FEATURE_PATH_MAP.get(feature)
