@@ -45,7 +45,7 @@ type MusicPlayerContextType = {
     time: number;
     duration: number;
     seekTo: (ratio: number) => void;
-    isFavorite: (id: string) => void | boolean;
+    isFavorite: (id: string, url?: string) => boolean;
     toggleFavorite: (id: string) => void;
     inPlaylist: (id: string) => void | boolean;
     toggleInPlaylist: (id: string) => void;
@@ -53,10 +53,11 @@ type MusicPlayerContextType = {
     setVolume: (value: number) => void;
     setAutoplay: (value: boolean) => void;
     clearPlaylist: () => void;
+    moveTrack: (list: "favorites" | "playlist", id: string, targetId: string, after: boolean) => void;
     /** Add a track by hand (from a music player inside the book). */
     addTrack: (track: Partial<MusicTrack> & { url: string }) => void;
     current: MusicTrack | null;
-    /** All tracks the user added (favourites), in the order they were added. */
+    /** All tracks the user added, in their saved order. */
     tracks: MusicTrack[];
 };
 
@@ -121,6 +122,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     // needs a second signal.
     const [reloadToken, setReloadToken] = useState(0);
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const wantsPlayback = useRef(false);
     const ownerId = "music-player";
 
     // Load the settings from the config once it is there.
@@ -155,6 +157,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const playTrack = useCallback((id: string) => {
         const track = trackById.get(id);
         if (!track) return;
+        wantsPlayback.current = true;
         const el = audioRef.current;
         if (el) {
             try { el.pause(); } catch { /* ignore */ }
@@ -167,6 +170,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     }, [trackById]);
 
     const stop = useCallback(() => {
+        wantsPlayback.current = false;
         setPlaying(false);
         const el = audioRef.current;
         if (el) {
@@ -184,6 +188,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         const el = audioRef.current;
         if (currentId && el && el.src) {
             try {
+                wantsPlayback.current = true;
                 const p = el.play();
                 if (p && typeof (p as any).then === "function") {
                     (p as Promise<void>)
@@ -220,7 +225,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         playTrack(target.id);
     }, [playlistTracks, tracks, currentId, playTrack]);
 
-    const isFavorite = useCallback((id: string) => settings.favorites.some((t) => t.id === id), [settings.favorites]);
+    const isFavorite = useCallback((id: string, url?: string) =>
+        settings.favorites.some((t) => t.id === id || t.url === url), [settings.favorites]);
     const toggleFavorite = useCallback((id: string) => {
         const track = trackById.get(id);
         if (!track) return;
@@ -243,15 +249,26 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const setAutoplay = useCallback((value: boolean) => persist({ ...settings, autoplay: value }), [settings, persist]);
     const clearPlaylist = useCallback(() => persist({ ...settings, playlist: [] }), [settings, persist]);
 
+    const moveTrack = useCallback((list: "favorites" | "playlist", id: string, targetId: string, after: boolean) => {
+        if (id === targetId) return;
+        const order = list === "playlist" ? settings.playlist : settings.favorites.map(track => track.id);
+        if (!order.includes(id) || !order.includes(targetId)) return;
+        const ids = order.filter(trackId => trackId !== id);
+        ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, id);
+        if (ids.every((trackId, index) => trackId === order[index])) return;
+        if (list === "playlist") persist({ ...settings, playlist: ids });
+        else persist({ ...settings, favorites: ids.map(id => trackById.get(id)!) });
+    }, [settings, trackById, persist]);
+
     /** Add a track by hand (from a music player inside the book). It goes
      *  into the favourites; the user picks from there what loops in the
      *  background. Adding the same track twice does nothing. */
     const addTrack = useCallback((track: Partial<MusicTrack> & { url: string }) => {
         const full = normalizeTrack(track);
         if (!full) return;
-        if (settings.favorites.some((t) => t.id === full.id || t.url === full.url)) return;
+        if (isFavorite(full.id, full.url)) return;
         persist({ ...settings, favorites: [...settings.favorites, full] });
-    }, [settings, persist]);
+    }, [settings, persist, isFavorite]);
 
     useEffect(() => {
         const el = audioRef.current;
@@ -285,7 +302,9 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
             if (!alive) return;
             el.src = src;
             el.loop = false;
-            try { await el.play(); } catch { setPlaying(false); }
+            if (wantsPlayback.current) {
+                try { await el.play(); } catch { setPlaying(false); }
+            }
         })();
         return () => { alive = false; };
     }, [currentId, reloadToken]);
@@ -308,8 +327,12 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         }
         const list = playlistTracks.length ? playlistTracks : tracks;
         if (!list.length) { setPlaying(false); return; }
-        if (settings.repeat === "off" && playlistTracks.length <= 1) { setPlaying(false); return; }
         const idx = list.findIndex((t) => t.id === currentId);
+        if (settings.repeat === "off" && (idx < 0 || idx === list.length - 1)) {
+            wantsPlayback.current = false;
+            setPlaying(false);
+            return;
+        }
         const target = idx < 0 ? list[0] : list[(idx + 1) % list.length];
         playTrack(target.id);
     }, [settings.repeat, playlistTracks, tracks, currentId, playTrack]);
@@ -318,6 +341,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     // slot, so a track started somewhere else pauses this one.
     useEffect(() => onAudioOwnerChange((id) => {
         if (!id || id === ownerId) return;
+        wantsPlayback.current = false;
         const el = audioRef.current;
         if (el && !el.paused) {
             try { el.pause(); } catch { /* ignore */ }
@@ -341,10 +365,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         playTrack, togglePlay, stop, next, prev,
         time, duration, seekTo,
         isFavorite, toggleFavorite, inPlaylist, toggleInPlaylist,
-        setRepeat, setVolume, setAutoplay, clearPlaylist, addTrack, current, tracks,
+        setRepeat, setVolume, setAutoplay, clearPlaylist, moveTrack, addTrack, current, tracks,
     }), [settings, currentId, playing, open, playTrack, togglePlay, stop, next, prev,
         time, duration, seekTo, isFavorite, toggleFavorite, inPlaylist, toggleInPlaylist,
-        setRepeat, setVolume, setAutoplay, clearPlaylist, addTrack, current, tracks]);
+        setRepeat, setVolume, setAutoplay, clearPlaylist, moveTrack, addTrack, current, tracks]);
 
     return (
         <MusicPlayerContext.Provider value={value}>

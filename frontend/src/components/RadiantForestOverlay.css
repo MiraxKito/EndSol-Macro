@@ -1,0 +1,163 @@
+.radiant-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    overflow: hidden;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 0, #191132a8, #21133820 60%, transparent 80%);
+    animation: radiant-sky-in .75s ease-out both;
+}
+
+.radiant-stars,
+.radiant-overlay__remember {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.radiant-overlay__remember {
+    background: radial-gradient(ellipse at 50% 24%, #6950a744, #0d051bc9 85%);
+    animation: radiant-remember 2.5s ease-in-out both;
+}
+
+.radiant-moons {
+    position: absolute;
+    inset: 13px 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(5px, 1.3vw, 13px);
+    height: 41px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    animation: radiant-moons-in .8s cubic-bezier(.2, .65, .3, 1) both;
+}
+
+.radiant-moon {
+    --moon-diameter: clamp(22px, 3vw, 29px);
+    --moon-shadow: 17%;
+    position: relative;
+    flex: 0 0 var(--moon-diameter);
+    height: var(--moon-diameter);
+    color: #8970e7;
+}
+
+.radiant-moon:nth-child(1),
+.radiant-moon:nth-child(7) {
+    --moon-diameter: clamp(16px, 2vw, 21px);
+    --moon-shadow: 34%;
+}
+
+.radiant-moon:nth-child(2),
+.radiant-moon:nth-child(6) {
+    --moon-diameter: clamp(19px, 2.5vw, 25px);
+}
+
+.radiant-moon:nth-child(3),
+.radiant-moon:nth-child(5) {
+    --moon-shadow: -9%;
+}
+
+.radiant-moon:nth-child(4) {
+    --moon-diameter: clamp(25px, 3.5vw, 35px);
+    color: #788af2;
+}
+
+.radiant-moon__shape {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 64% 33%, currentColor 35%, #5240ad);
+    opacity: .68;
+    transition: color .45s, opacity .45s;
+}
+
+.radiant-moon:not(:nth-child(4)) .radiant-moon__shape {
+    mask-image: radial-gradient(ellipse 53% 52% at var(--moon-shadow) 46%, transparent 96%, #000 100%);
+}
+
+.radiant-moon:nth-child(n+5) .radiant-moon__shape {
+    transform: scaleX(-1);
+}
+
+.radiant-moon[data-collected="true"] {
+    color: #e8dcff;
+    filter: drop-shadow(0 0 5px #9679fd);
+}
+
+.radiant-moon[data-collected="true"] .radiant-moon__shape {
+    opacity: 1;
+}
+
+.radiant-moon[data-ignite="true"] {
+    animation: radiant-ignite .85s ease-out;
+}
+
+.radiant-moon[data-ignite="true"]::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border: 1px solid #d6c2ff;
+    border-radius: 50%;
+    animation: radiant-ripple .85s ease-out both;
+}
+
+.radiant-overlay[data-ready="true"] .radiant-moons {
+    animation: radiant-ready 2.2s ease-in-out infinite alternate;
+}
+
+.radiant-moon__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@keyframes radiant-sky-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes radiant-moons-in {
+    from { opacity: 0; transform: translateY(-9px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes radiant-ignite {
+    0% { transform: scale(.92); }
+    35% { transform: scale(1.23); filter: drop-shadow(0 0 10px #f0dbff); }
+    100% { transform: scale(1); }
+}
+
+@keyframes radiant-ripple {
+    0% { opacity: .85; transform: scale(.8); }
+    100% { opacity: 0; transform: scale(1.95); }
+}
+
+@keyframes radiant-ready {
+    from { filter: drop-shadow(0 0 3px #9880ef33); }
+    to { filter: drop-shadow(0 0 9px #b294ffc4); }
+}
+
+@keyframes radiant-remember {
+    0%, 100% { opacity: 0; }
+    45%, 70% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .radiant-overlay,
+    .radiant-overlay *,
+    .radiant-moon[data-ignite="true"]::after {
+        animation: none !important;
+        transition: none;
+    }
+
+    .radiant-moon[data-ignite="true"]::after {
+        content: none;
+    }
+}

@@ -20,7 +20,7 @@ import json, requests, time, os, threading, re, webbrowser, random, keyboard, ps
 import autoit
 import pyautogui
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.4")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.5")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -34,7 +34,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.4")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.5")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -747,9 +747,12 @@ def fandom_get(url: str, *, timeout: float = _DEFAULT_TIMEOUT, retries: int = 2,
 # Hosts used to decide whether the line is good enough to touch the client.
 # Two Roblox endpoints on purpose: the game joins through ecsv2 even when
 # www.roblox.com loads, so a single host answer is not proof.
-NETWORK_PROBE_HOSTS = [
+ROBLOX_NETWORK_PROBE_HOSTS = [
     "https://www.roblox.com",
     "https://ecsv2.roblox.com",
+]
+NETWORK_PROBE_HOSTS = [
+    *ROBLOX_NETWORK_PROBE_HOSTS,
     "https://raw.githubusercontent.com",
     "https://sol-rng.fandom.com",
     "https://discord.com",
@@ -1412,15 +1415,23 @@ class ActionScheduler:
         self._pq = queue.PriorityQueue()
         self._counter = itertools.count()
         self._running = True
-        self._worker_thread = threading.Thread(target=self._worker, name=worker_name, daemon=True)
-        self._worker_thread.start()
+        self._enqueue_lock = threading.Lock()
         self._action_lock = threading.RLock()
         self._action_active = threading.Event()
+        self._biome_job = None
+        self._fishing_window_thread = None
+        self._worker_thread = threading.Thread(target=self._worker, name=worker_name, daemon=True)
+        self._worker_thread.start()
 
-    def enqueue_action(self, fn, name=None, priority=5, block=False, timeout=None):
+    def enqueue_action(self, fn, name=None, priority=5, block=False, timeout=None, coalesce=False):
         idx = next(self._counter)
         qname = name or f"action-{idx}"
-        self._pq.put((priority, idx, qname, fn))
+        with self._enqueue_lock:
+            if coalesce:
+                with self._pq.mutex:
+                    if any(job[2] == qname for job in self._pq.queue):
+                        return True
+            self._pq.put((priority, idx, qname, fn))
         if block:
             start = time.time()
             while True:
@@ -1429,51 +1440,122 @@ class ActionScheduler:
                 if timeout is not None and (time.time() - start) > timeout:
                     break
                 time.sleep(0.08)
-            return True
         return True
+
+    def in_fishing_window(self):
+        return self._fishing_window_thread == threading.get_ident()
+
+    def set_biome_action(self, fn):
+        with self._enqueue_lock:
+            self._biome_job = fn if self._running and getattr(self.owner, "detection_running", True) else None
+
+    def biome_action_pending(self):
+        with self._enqueue_lock:
+            return self._biome_job is not None
+
+    def action_queued(self, name):
+        with self._pq.mutex:
+            return any(job[2] == name for job in self._pq.queue)
+
+    def set_fishing_busy(self, busy):
+        if busy and not getattr(self.owner, "_fishing_busy", False):
+            with self._action_lock:
+                self.owner._fishing_busy = True
+        else:
+            self.owner._fishing_busy = busy
+
+    def run_unqueued(self, fn, *args, **kwargs):
+        if not self._action_lock.acquire(blocking=False):
+            return
+        try:
+            if not self.biome_action_pending() and not getattr(self.owner, "_fishing_busy", False):
+                return fn(*args, **kwargs)
+        finally:
+            self._action_lock.release()
+
+    def _run_action(self, job):
+        _, _, name, fn = job
+        self._action_active.set()
+        try:
+            fn()
+        except Exception:
+            try:
+                self.owner.error_logging(sys.exc_info(), f"Error executing scheduled action {name}")
+            except Exception:
+                pass
+        finally:
+            self._action_active.clear()
+
+    def run_fishing_window(self, can_run):
+        stays_at_spot = {
+            "daily_event_checkin", "daily_event_checkin_manual",
+            "merchant_ocr", "secondary_antiafk", "aura_record", "autoroll_biome",
+        }
+        with self._action_lock:
+            self._fishing_window_thread = threading.get_ident()
+            ran = False
+            try:
+                for _ in range(self._pq.qsize()):
+                    if not self._running or self.biome_action_pending() or not can_run():
+                        break
+                    try:
+                        job = self._pq.get_nowait()
+                    except queue.Empty:
+                        break
+                    if self.biome_action_pending():
+                        self._pq.put(job)
+                        break
+                    self._run_action(job)
+                    ran = ran or job[2] not in stays_at_spot
+            finally:
+                self._fishing_window_thread = None
+            return ran
 
     def _worker(self):
         while self._running:
             try:
-                try:
-                    priority, idx, name, fn = self._pq.get(timeout=0.7)
-                except Exception:
-                    continue
-
-                self._action_active.set()
-                self._action_lock.acquire()
-                try:
-                    try:
-                        fn()
-                    except Exception:
-                        try:
-                            self.owner.error_logging(
-                                sys.exc_info(),
-                                f"Error executing scheduled action {name}"
-                            )
-                        except Exception:
-                            pass
-                finally:
-                    try:
-                        self._action_lock.release()
-                    except Exception:
-                        pass
-                    self._action_active.clear()
-
+                with self._action_lock:
+                    if (self._running and getattr(self.owner, "detection_running", True)
+                            and not getattr(self.owner, "_fishing_busy", False)
+                            and not getattr(self.owner, "reconnecting_state", False)):
+                        job = self._next_action()
+                        if job is not None:
+                            self._run_action(job)
+                            continue
             except Exception:
-                self._action_active.clear()
+                pass
+            time.sleep(0.05)
+
+    def _next_action(self):
+        busy_reason = getattr(self.owner, "_macro_busy_reason", None)
+        if busy_reason and busy_reason(include_scheduler=False):
+            return None
+        with self._enqueue_lock:
+            if self._biome_job is not None:
+                job = (-1, 0, "biome", self._biome_job)
+                self._action_active.set()
+                self._biome_job = None
+                return job
+            fishing_mode = getattr(self.owner, "is_fishing_mode_enabled", None)
+            if not (callable(fishing_mode) and fishing_mode()):
                 try:
-                    self._action_lock.release()
-                except Exception:
+                    return self._pq.get_nowait()
+                except queue.Empty:
                     pass
+        return None
+
+    def clear_pending(self):
+        with self._enqueue_lock:
+            self._biome_job = None
+            while True:
+                try:
+                    self._pq.get_nowait()
+                except queue.Empty:
+                    return
 
     def stop(self):
         self._running = False
-        try:
-            while not self._pq.empty():
-                self._pq.get_nowait()
-        except Exception:
-            pass
+        self.clear_pending()
 
 
 # ── Roblox username validation ────────────────────────────────────────

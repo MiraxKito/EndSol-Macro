@@ -1,0 +1,56 @@
+export type SettingsResult = {
+  title: string;
+  tab: string;
+  keywords: string;
+  target?: string;
+};
+
+const settingsIndex: SettingsResult[] = [
+  { title: "Notice", tab: "notice", keywords: "news updates changelog новости изменения" },
+  { title: "Webhook", tab: "webhook", keywords: "discord ping notification role private server username logs вебхук уведомления" },
+  { title: "Stats", tab: "stats", keywords: "statistics reset counts totals biome count aura count merchant count daily session статистика сброс" },
+  { title: "Status", tab: "status", keywords: "diagnostics active modules schedules log clock internet connection offline reconnect latency ping статус сеть логи" },
+  { title: "Automated Actions", tab: "misc", keywords: "inventory delay OCR failsafe biome randomizer strange controller daily check-in quest claim eden portable crack limbo auto reconnect auto-roll disable biome screenshot inventory aura screenshot record автоматизация реконнект перезаход скриншот" },
+  { title: "Memory Match", tab: "misc", keywords: "memory pairs tiles match minigame memory match cooldown память пары" },
+  { title: "Quest Board", tab: "misc", keywords: "quest board accept dismiss claim delivery hunt biome fishing preferences квест доска принять отклонить" },
+  { title: "Macro Calibrations", tab: "calibrations", keywords: "calibrate presets positions screen window fullscreen resolution dpi import export crop pixel OCR region grid калибровка монитор разрешение пресет" },
+  { title: "Remote Control", tab: "remoteaccess", keywords: "discord bot token permissions commands remote access удалённое управление бот" },
+  { title: "Fishing", tab: "fishing", keywords: "fish rod merchant teleporter fishing OCR fish sells fish count Flarg rejoin failsafe aura equip BR SC memory match quest board fish shops рыбалка продажа улов" },
+  { title: "Merchant", tab: "merchant", keywords: "merchant shop buy teleporter OCR Jester exchange Mari Rin merchant in limbo quantity max мерчант торговец обмен" },
+  { title: "Auto Pop Buff", tab: "autopopbuff", keywords: "auto pop potions biome order amount fortune haste luck heavenly oblivion runes custom item автозелья бафф биом порядок" },
+  { title: "Auras", tab: "auras", keywords: "global aura record min rarity alert clip screenshot cooldown keybind high rarity pings ауры запись пинг редкость" },
+  { title: "Movements", tab: "movements", keywords: "walk jump obby basic path non-vip movement speed движение маршрут ходьба" },
+  { title: "Custom Paths", tab: "custompaths", keywords: "record playback replay route assign fishing crafting station potion station memory match quest board путь запись маршрута" },
+  { title: "Potion Crafting", tab: "potioncraft", keywords: "craft potions brew Stella cauldron simple recording recipes full partial occupancy interval switching крафт зелья рецепт" },
+  { title: "Other Features", tab: "otherfeatures", keywords: "system settings language config profiles reset character limbo anti-afk idle auto start auto update wiki data hardware GPU acceleration fullscreen AZERTY daily stats webhook appdata clear logs язык профиль обновление фуллскрин" },
+  { title: "Sol's Book media cache limit", tab: "otherfeatures", target: "sol-book-cache-limit", keywords: "cache size storage limit media images audio video MB GB Sols Book размер кэша лимит кеш место память медиа настройка" },
+  { title: "Multiple-Instances", tab: "multiinstances", keywords: "multi instance accounts launcher Roblox windows main pid secondary alerts anti-afk несколько окон мультиаккаунт роблокс" },
+  { title: "Discord Webhook Customization", tab: "customization", keywords: "embed title description image URL biome aura preview color дискорд уведомление оформление" },
+  { title: "Panel Customization", tab: "panelcustomization", keywords: "my palette font tabs theme CSS background gradients color labels appearance панель цвета палитра шрифт оформление" },
+  { title: "Macro Theme", tab: "theme", keywords: "event themes seasonal overlay theme presets midnight solar switch appearance тема сезонная ивентовая тематика пресеты" },
+  { title: "Sol's Book", tab: "solbook", keywords: "sols book wiki NPC aura item biome achievements gauntlets gallery preview GIF music cutscene opening aftermath download вики галерея музыка ауры" },
+  { title: "Sol’s Sim", tab: "solsim", keywords: "sols sim simulator sandbox honest roll speed auto roll radiant forest tomorrow remember seven radiant moons clock daytime nighttime luck collection reset simulation симулятор время часы ночь ночи день дня луны лес" },
+  { title: "Instructions", tab: "instructions", keywords: "guide setup tutorial how to start инструкция помощь настройка" },
+  { title: "Credits", tab: "credits", keywords: "credits contributors developer about автор разработчик" },
+  { title: "Donations <3", tab: "donations", keywords: "support donate boosts boosty robux Roblox profile gift donations поддержка рубли донат робуксы профиль" },
+  { title: "Music player", tab: "music", keywords: "playlist audio soundtrack songs starred favourites reorder move track seek playback repeat volume autoplay background music плеер музыка плейлист избранное переставить порядок" },
+];
+
+const normalize = (value: string) => value.toLowerCase().replace(/[’']/g, "").replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+export function searchSettings(query: string, translate: (label: string) => string) {
+  const phrase = normalize(query);
+  if (!phrase) return [];
+  const words = phrase.split(" ");
+  return settingsIndex.flatMap(result => {
+    const title = normalize(result.title);
+    const localized = normalize(translate(result.title));
+    const labels = `${title} ${localized}`;
+    const search = `${labels} ${normalize(result.tab + " " + result.keywords)}`;
+    if (!words.every(word => search.includes(word))) return [];
+    const score = title === phrase || localized === phrase ? 4
+      : title.startsWith(phrase) || localized.startsWith(phrase) ? 3
+        : search.includes(phrase) ? 2 : 1;
+    return [{ result, score }];
+  }).sort((a, b) => b.score - a.score).slice(0, 10).map(match => match.result);
+}

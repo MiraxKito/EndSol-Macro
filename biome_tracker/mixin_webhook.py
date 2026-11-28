@@ -164,7 +164,7 @@ def _aura_source_condition_lines(aura_info, cls_type: str):
     if obtainment:
         return f"🎲 {_strip_rarity_fragments(obtainment)}", ""
 
-    return "🎲 Natural roll", ""
+    return "Obtainment details unavailable", ""
 
 
 def _aura_rarity_lines(aura_info, cls_type, rarity_value, rarity_name_field):
@@ -371,9 +371,9 @@ class WebhookMixin:
             "title_start": " BiOme sTarTed: GLITCHED ",
             "title_end": " ANOMALY FIXED ",
             "desc_start": (
-                "> **Spawn:** 1 in 30,000 on every biome change — the rarest biome in the game\n"
+                "> **Spawn:** {spawn}\n"
                 "> **Duration:** {duration} | **BT:** {bt} Breakthrough\n"
-                "> **Auras:** {count}, and none of them roll anywhere else\n"
+                "> **Auras:** {count}\n"
                 "> {auras}\n"
                 "> \n"
                 "> *Glitches and errors all around the server.*"
@@ -385,9 +385,9 @@ class WebhookMixin:
             "title_start": "★ DREAMSPACE MANIFESTED ★",
             "title_end": "★ DREAMSPACE FADED ★",
             "desc_start": (
-                "> **Spawn:** 1 in 3,500,000/s during Normal biome — the second rarest\n"
+                "> **Spawn:** {spawn}\n"
                 "> **Duration:** {duration} | **BT:** {bt} Breakthrough\n"
-                "> **Auras:** {count}, none of them through Breakthrough\n"
+                "> **Auras:** {count}\n"
                 "> {auras}\n"
                 "> **Bonus:** Heavenly Potions can drop on the ground here\n"
                 "> \n"
@@ -401,13 +401,12 @@ class WebhookMixin:
             "title_end": "⟨ CYBERSPACE TERMINATED ⟩",
             "desc_start": (
                 "> ## ⟨ Welcome to the Digital Realm ⟩\n"
-                "> **Source:** Strange Controller / Biome Randomizer (1 in 5,000)\n"
+                "> **Spawn:** {spawn}\n"
                 "> **Duration:** {duration} | **BT:** {bt} Breakthrough\n"
-                "> **Auras:** {count} in the biome ({bt_count} of them through Breakthrough)"
-                " + {excl_in_list} that roll nowhere else\n"
+                "> **Auras:** {count}\n"
                 "> {auras}\n"
                 "> \n"
-                "> *The grid is live. 12 minutes to exploit it.*"
+                "> *The grid is live.*"
             ),
             "desc_end": "> ## ⟨ Connection Closed ⟩\n> Cyberspace has been terminated. Back to analog.",
         },
@@ -416,10 +415,9 @@ class WebhookMixin:
             "title_start": "◉ SINGULARITY FORMED ◉",
             "title_end": "◉ SINGULARITY COLLAPSED ◉",
             "desc_start": (
-                "> **Spawn:** 1 in 100 to replace STARFALL (or via a Singularity Catalyst)\n"
+                "> **Spawn:** {spawn}\n"
                 "> **Duration:** {duration} — or until somebody rolls {key_aura}\n"
-                "> **BT:** {bt} Breakthrough | **Auras:** {count} ({bt_count} through Breakthrough, "
-                "{plain_count} only here)\n"
+                "> **BT:** {bt} Breakthrough | **Auras:** {count}\n"
                 "> {auras}\n"
                 "> \n"
                 "> *A gravitational anomaly — and the one aura that ends it.*"
@@ -431,10 +429,9 @@ class WebhookMixin:
             "title_start": "✦ THE RADIANT FOREST REMEMBERS ✦",
             "title_end": "✦ MEMORIES LET GO ✦",
             "desc_start": (
-                "> **Spawn:** Condensed Memory used inside Lost Forest (Nighttime only)\n"
+                "> **Spawn:** {spawn}\n"
                 "> **Duration:** {duration} | time locked to Nighttime | **{bt} Breakthrough**\n"
-                "> **Auras:** {count} in the biome ({bt_count} through Breakthrough)"
-                " + {excl_count} that roll nowhere else\n"
+                "> **Auras:** {count}\n"
                 "> {auras}\n"
                 "> \n"
                 "> *Yet again, THEIR Memories Begin to Let Go...*\n"
@@ -546,9 +543,10 @@ class WebhookMixin:
                     auras.append(str(name))
             multiplier = biome_meta.get("breakthrough_multiplier")
             text = text.replace("{duration}", duration or "Unknown")
+            text = text.replace("{spawn}", str(biome_meta.get("spawn_chance") or "Unknown"))
             text = text.replace("{auras}", ", ".join(auras) if auras else "Unknown")
-            text = text.replace("{count}", str(len(auras)))
-            text = text.replace("{bt}", f"{multiplier}x" if multiplier else "none")
+            text = text.replace("{count}", str(len(auras)) if auras else "Unknown")
+            text = text.replace("{bt}", f"{multiplier}x" if multiplier else "Unknown")
 
             # how many of them roll through Breakthrough
             bt_names, plain_names, excl_extra, excl_in_list = self._classify_biome_auras(
@@ -719,11 +717,6 @@ class WebhookMixin:
             custom_description_value = _custom_message_value(custom_entry, phase, "description")
         user_color = biome_meta.get("color")
 
-        if is_admin:
-            rarity_text = "Admin event (Saturday)"
-            source_text = (str(biome_meta.get("how_to_get") or "").strip()
-                           or "Forced by an engineer event — no natural spawn chance")
-            duration_text = "Variative +-60 min"
         join_section = ""
         if event_type == "start":
             if private_server_link:
@@ -1139,12 +1132,14 @@ class WebhookMixin:
             if (isinstance(aura_info, dict) and aura_info.get("_metadata_quality") not in {"verified_article_fields", "fandom_verified_reference"} and hasattr(self, "load_fandom_aura_detail")):
                 try:
                     detail_cache = getattr(self, "_fandom_aura_detail_cache", {})
+                    if not isinstance(detail_cache, dict):
+                        detail_cache = {}
                     detail = detail_cache.get(real_key)
-                    if detail is None:
+                    if not isinstance(detail, dict) or not detail or detail.get("error"):
                         detail = self.load_fandom_aura_detail(real_key)
+                    if isinstance(detail, dict) and detail and not detail.get("error"):
                         detail_cache[real_key] = detail
                         self._fandom_aura_detail_cache = detail_cache
-                    if isinstance(detail, dict) and not detail.get("error"):
                         aura_info = {**aura_info, **detail}
                         self.auras_data[real_key] = aura_info
                 except Exception as detail_error:
@@ -1362,7 +1357,11 @@ class WebhookMixin:
                         data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy]})}
                         for att in range(3):
                             try:
+                                image_file.seek(0)
                                 response = safe_post(webhook_url, data=data, files=files, timeout=15)
+                                if response is None:
+                                    self.append_log("Failed to send aura webhook with screenshot: no response from Discord")
+                                    break
                                 response.raise_for_status()
                                 self.append_log(f"Aura webhook with screenshot sent for {aura_name}")
                                 break

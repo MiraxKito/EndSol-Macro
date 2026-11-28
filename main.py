@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.4"
+current_version = "v1.1.5"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.4"
+current_release_tag = "v1.1.5"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -38,6 +38,7 @@ import sys
 import re
 import time
 import psutil
+import requests
 from datetime import datetime, timezone
 import logging
 import shutil
@@ -45,7 +46,7 @@ import urllib.request
 import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import socket
-import random
+import tempfile
 from pathlib import Path
 from biome_tracker.config import APPDATA_BASE
 from biome_tracker.coordinates import (apply_calibrations, get_client_rect_screen, record_calibration,
@@ -175,6 +176,7 @@ from biome_tracker.config import (
     normalize_auto_pop_biomes,
 )
 from biome_tracker.core import BiomeTracker
+from biome_tracker.defaults import normalize_sol_book_cache_mb
 
 def get_base_path(): return sys._MEIPASS if hasattr(sys, '_MEIPASS') else os.path.dirname(ORIGINAL_ABS_FILE)
 
@@ -548,11 +550,8 @@ class Api:
         # background wiki refresh (items / gauntlets).
         self._sol_book_refresh_state = {}
 
-        # Trim the Fandom media cache once at startup: purge leftover .part
-        # files and delete oldest entries above the 300 MB cap, so the
-        # folder cannot grow unbounded between sessions.
         try:
-            self._enforce_media_cache_cap()
+            self._enforce_media_cache_cap(purge_partials=True)
         except Exception:
             pass
 
@@ -873,11 +872,21 @@ class Api:
     # fetched here into a local cache and played back as a local file.
     _MEDIA_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                  "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36 Edg/128.0.0.0")
-    # 300 MB LRU cap: enough for a browsing session of aura videos/music,
-    # small enough not to bloat the local folder. Everything above the cap
-    # is deleted oldest-first, also once at every app startup.
-    _MEDIA_CACHE_MAX_BYTES = 300 * 1024 * 1024  # 300 MB LRU cap
-    _media_download_lock = threading.Lock()
+    _MEDIA_IMAGE_EXTS = frozenset({".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".svg", ".avif"})
+    _media_image_locks = tuple(threading.RLock() for _ in range(32))
+    _media_player_locks = tuple(threading.RLock() for _ in range(32))
+    _media_image_slots = threading.BoundedSemaphore(3)
+    _media_player_slots = threading.BoundedSemaphore(2)
+    _media_cache_lock = threading.Lock()
+    _media_cdn_lock = threading.Lock()
+    _media_cdn_state = {"next": 0.0, "retry": 0.0}
+
+    def _media_cache_cap_bytes(self):
+        return normalize_sol_book_cache_mb(self.get_config().get("sol_book_media_cache_mb")) * 1024 ** 2
+
+    def _media_file_lock(self, url):
+        locks = self._media_image_locks if self._media_ext(url) in self._MEDIA_IMAGE_EXTS else self._media_player_locks
+        return locks[int(self._media_cache_key(url)[:4], 16) % len(locks)]
 
     def _media_cache_dir(self):
         d = Path(str(APPDATA_BASE)) / "media_cache"
@@ -889,7 +898,7 @@ class Api:
         try:
             raw = urllib.parse.unquote(str(url))
             # Matches "Name.mp4/revision/latest", "Name.ogg?cb=", "Name.mp3".
-            m = re.search(r"(\.(?:mp4|webm|mov|ogv|ogg|oga|mp3|wav|gif|jpg|jpeg|png|webp))(?:/revision|[?#]|$)", raw, re.I)
+            m = re.search(r"(\.(?:mp4|webm|mov|ogv|ogg|oga|mp3|wav|gif|jpg|jpeg|png|webp|bmp|svg|avif))(?:/revision|[?#]|$)", raw, re.I)
             return m.group(1).lower() if m else ".bin"
         except Exception:
             return ".bin"
@@ -898,6 +907,15 @@ class Api:
         import hashlib
         key = hashlib.sha1(url.encode("utf-8")).hexdigest()
         return self._media_cache_dir() / (key + self._media_ext(url))
+
+    @staticmethod
+    def _media_file_ready(path):
+        try:
+            with path.open("rb") as f:
+                header = f.read(32).lstrip().lower()
+            return bool(header) and not header.startswith((b"<!doctype html", b"<html"))
+        except OSError:
+            return False
 
     @staticmethod
     def _media_cache_key(url: str) -> str:
@@ -924,12 +942,13 @@ class Api:
                 saved = sidecar.read_text(encoding="utf-8").strip()
         except Exception:
             saved = ""
-        if not saved:
+        if not saved or "Special:FilePath/" in saved:
             saved = self._resolve_media_url(url)
-            try:
-                self._media_source_path(url).write_text(saved, encoding="utf-8")
-            except Exception:
-                pass
+            if saved != url:
+                try:
+                    self._media_source_path(url).write_text(saved, encoding="utf-8")
+                except OSError:
+                    pass
         # One-time migration: files that were downloaded while the cache was
         # keyed by the RESOLVED link live under that name. Move them over
         # instead of downloading them a second time. The remembered link is
@@ -955,7 +974,8 @@ class Api:
         try:
             name = urllib.parse.unquote(url.split("Special:FilePath/", 1)[1].split("?")[0])
             params = {"action": "query", "titles": "File:" + name.replace("_", " "),
-                      "prop": "imageinfo", "iiprop": "url", "format": "json", "formatversion": "2"}
+                      "prop": "imageinfo", "iiprop": "url", "redirects": 1,
+                      "format": "json", "formatversion": "2"}
             from biome_tracker.base_support import fandom_get
             resp = fandom_get("https://sol-rng.fandom.com/api.php?" + urllib.parse.urlencode(params), timeout=20)
             if resp is not None and resp.ok:
@@ -971,109 +991,130 @@ class Api:
                 pass
         return url
 
-    def _fetch_media_to(self, url: str, dest: Path, referer: str = "https://sol-rng.fandom.com/wiki/Auras") -> dict:
-        """Stream a Fandom media file to dest with browser-like headers.
+    @staticmethod
+    def _media_allowed(url):
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname or ""
+        return parsed.scheme == "https" and any(
+            host == domain or host.endswith("." + domain)
+            for domain in ("fandom.com", "fandom.dev", "wikia.nocookie.net", "wikia.com")
+        )
 
-        fandom_get adds process-wide pacing and 429 handling; the browser
-        header set (Referer + client hints) is what gets past the CDN
-        challenge that blocks the WebView's own media requests.
-        """
+    def _fetch_media_to(self, url: str, dest: Path) -> dict:
+        image = dest.suffix in self._MEDIA_IMAGE_EXTS
+        if not self._media_allowed(url):
+            return {"success": False, "error": "Not a Fandom media URL"}
+        parts = urllib.parse.urlsplit(url)
+        cdn = (parts.hostname or "").endswith(".wikia.nocookie.net")
+        preview = "/scale-to-width-down/" in parts.path
+        if image and dest.suffix == ".gif" and cdn:
+            query = dict(urllib.parse.parse_qsl(parts.query))
+            query["format"] = "original"
+            url = urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
         headers = {
             "User-Agent": self._MEDIA_UA,
-            "Accept": "*/*",
+            "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8" if image else "*/*",
             "Accept-Language": "en-US,en;q=0.9",
-            "Referer": referer,
-            "sec-ch-ua": '"Chromium";v="128", "Not;A=Brand";v="24", "Microsoft Edge";v="128"',
-            "sec-ch-ua-mobile": "?0",
-            "sec-ch-ua-platform": '"Windows"',
+            "Referer": "https://sol-rng.fandom.com/",
+            "Sec-Fetch-Dest": "image" if image else ("video" if dest.suffix in {".mp4", ".mov", ".webm", ".ogv"} else "audio"),
+            "Sec-Fetch-Mode": "no-cors",
+            "Sec-Fetch-Site": "cross-site",
         }
-        from biome_tracker.base_support import fandom_get
-        try:
-            resp = fandom_get(url, timeout=(15, 120), retries=2, stream=True, headers=headers)
-        except Exception as e:
-            return {"success": False, "error": f"Network error: {e}"}
-        if resp is None:
-            return {"success": False, "error": "Media request failed (network)"}
-        if resp.status_code not in (200, 206):
-            return {"success": False, "error": f"CDN refused the download (HTTP {resp.status_code})"}
-        try:
-            total = int(resp.headers.get("Content-Length") or 0)
-        except (TypeError, ValueError):
-            total = 0
-        if total > 1024 * 1024 * 1024:
-            return {"success": False, "error": "File is too large"}
+        from biome_tracker.base_support import fandom_get, safe_get
+        cap = self._media_cache_cap_bytes()
+        limit_error = "File exceeds the Sol's Book cache limit"
         tmp = dest.with_suffix(dest.suffix + ".part")
-        got = 0
+        resp = None
         try:
-            with open(tmp, "wb") as f:
-                for chunk in resp.iter_content(chunk_size=1024 * 512):
+            if cdn:
+                # A rate limit on the wiki API must not hold up files on the CDN.
+                with self._media_cdn_lock:
+                    now = time.monotonic()
+                    if self._media_cdn_state["retry"] > now:
+                        return {"success": False, "error": "Fandom's media server is rate-limiting requests"}
+                    time.sleep(max(0.0, self._media_cdn_state["next"] - now))
+                    self._media_cdn_state["next"] = time.monotonic() + 0.4
+                resp = safe_get(url, timeout=(6, 9 if preview else 18 if image else 45),
+                                retries=0 if preview else 1, stream=True, headers=headers)
+                if resp is not None and resp.status_code == 429:
+                    try:
+                        wait = max(5.0, min(60.0, float(resp.headers.get("Retry-After") or 15)))
+                    except (TypeError, ValueError):
+                        wait = 15.0
+                    with self._media_cdn_lock:
+                        self._media_cdn_state["retry"] = time.monotonic() + wait
+                    return {"success": False, "error": "Fandom's media server is rate-limiting requests"}
+            else:
+                resp = fandom_get(url, timeout=(8, 18 if image else 45), retries=0, stream=True, headers=headers)
+            if resp is None:
+                return {"success": False, "error": "Could not connect to the Fandom media server"}
+            if resp.status_code not in (200, 206):
+                return {"success": False, "error": f"Fandom media server returned HTTP {resp.status_code}"}
+            mime = (resp.headers.get("Content-Type") or "").split(";", 1)[0].lower()
+            if mime in {"text/html", "text/plain", "application/json"} or (image and mime and
+                    not (mime.startswith("image/") or mime == "application/octet-stream")):
+                return {"success": False, "error": "Fandom did not return a media file"}
+            try:
+                total = int(resp.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError):
+                total = 0
+            if total > cap:
+                return {"success": False, "error": limit_error}
+            if resp.status_code == 206 and resp.headers.get("Content-Range") != f"bytes 0-{total - 1}/{total}":
+                return {"success": False, "error": "Fandom returned an incomplete media file"}
+            got = 0
+            with tmp.open("wb") as f:
+                for chunk in resp.iter_content(chunk_size=128 * 1024):
                     if not chunk:
                         continue
                     got += len(chunk)
-                    if got > 1024 * 1024 * 1024:
-                        raise ValueError("File is too large")
+                    if got > cap:
+                        return {"success": False, "error": limit_error}
                     f.write(chunk)
-            if got == 0:
-                return {"success": False, "error": "Empty response"}
-            os.replace(str(tmp), str(dest))
+            if not got or (total and not resp.headers.get("Content-Encoding") and got != total):
+                return {"success": False, "error": "Fandom returned an incomplete media file"}
+            os.replace(tmp, dest)
             return {"success": True, "size": got}
-        except Exception as e:
-            try:
-                tmp.unlink(missing_ok=True)
-            except Exception:
-                pass
-            return {"success": False, "error": f"Save failed: {e}"}
+        except (OSError, requests.RequestException) as e:
+            return {"success": False, "error": f"Could not download media: {e}"}
         finally:
             try:
-                resp.close()
-            except Exception:
+                tmp.unlink(missing_ok=True)
+            except OSError:
                 pass
+            if resp is not None:
+                resp.close()
 
-    def _enforce_media_cache_cap(self):
-        try:
-            self._media_cache_dir()
-            # Purge abandoned partial downloads from crashed/finished runs
-            # before measuring the total size.
-            for p in self._media_cache_dir().glob("*.part"):
+    def _enforce_media_cache_cap(self, *, purge_partials=False, keep=None):
+        cap = self._media_cache_cap_bytes()
+        with self._media_cache_lock:
+            directory = self._media_cache_dir()
+            entries = {}
+            for path in directory.iterdir():
                 try:
-                    p.unlink()
-                except Exception:
-                    pass
-            entries = [(p.stat().st_mtime, p.stat().st_size, p)
-                       for p in self._media_cache_dir().iterdir()
-                       if p.is_file() and p.suffix.lower() != ".src"]
-        except Exception:
-            return
-        total = sum(size for _, size, _ in entries)
-        if total <= self._MEDIA_CACHE_MAX_BYTES:
-            return
-        for mtime, size, p in sorted(entries):
-            if total <= self._MEDIA_CACHE_MAX_BYTES:
-                break
-            try:
-                total -= size
-                p.unlink()
-                # The sidecar and the thumbnail belong to the file that just
-                # went away - they would only take space.
-                for extra in list(p.parent.glob(p.stem + ".*")):
+                    if path.suffix == ".part":
+                        if purge_partials:
+                            path.unlink()
+                        continue
+                    stem = re.sub(r"_t[0-9]+$", "", path.stem)
+                    if not re.fullmatch(r"[a-f0-9]{40}", stem) or not path.is_file():
+                        continue
+                    stat = path.stat()
+                    entries.setdefault(stem, []).append((path, stat.st_size, stat.st_mtime))
+                except OSError:
+                    continue
+            total = sum(size for files in entries.values() for _, size, _ in files)
+            for stem, files in sorted(entries.items(), key=lambda e: max(f[2] for f in e[1])):
+                if total <= cap:
+                    break
+                if stem == keep:
+                    continue
+                for path, size, _ in files:
                     try:
-                        extra.unlink()
-                    except Exception:
+                        path.unlink()
+                        total -= size
+                    except OSError:
                         pass
-            except Exception:
-                continue
-        # Sidecars whose file is gone are dead weight as well.
-        try:
-            media = {p.stem for p in self._media_cache_dir().iterdir()
-                     if p.is_file() and p.suffix.lower() != ".src"}
-            for p in self._media_cache_dir().glob("*.src"):
-                if p.stem not in media:
-                    try:
-                        p.unlink()
-                    except Exception:
-                        pass
-        except Exception:
-            pass
 
     def _media_local_url(self, path) -> str:
         """A URL the UI can actually load. file:// resources are blocked from
@@ -1090,102 +1131,87 @@ class Api:
         return Path(str(path)).as_uri()
 
     def ensure_media_cached(self, url):
-        """Download a Fandom media file into the local cache and return a
-        local URL the WebView can play reliably (local = no CDN challenges)."""
         url = str(url or "").strip()
         try:
-            from biome_tracker.base_support import _is_fandom_url
-            if not url or not _is_fandom_url(url):
+            if not self._media_allowed(url):
                 return {"success": False, "error": "Not a Fandom media URL"}
-            # The cache is keyed by the url the wiki gave us, NOT by the
-            # resolved CDN link: resolving needs the network, and a file that
-            # is already cached has to be found even when the wiki is
-            # unreachable (offline use of an already loaded tab).
             dest = self._media_local_path(url)
-            if dest.exists() and dest.stat().st_size > 0:
-                # Touch it: the cache is trimmed oldest-first, so a file that
-                # is still in use must not look like the oldest one.
-                try:
-                    os.utime(str(dest), None)
-                except Exception:
-                    pass
-                return {"success": True, "cached": True, "size": dest.stat().st_size,
+            with self._media_file_lock(url):
+                if not self._media_file_ready(dest):
+                    slots = self._media_image_slots if dest.suffix in self._MEDIA_IMAGE_EXTS else self._media_player_slots
+                    with slots:
+                        source = self._media_source_url(url)
+                        if not self._media_file_ready(dest):
+                            result = self._fetch_media_to(source, dest)
+                            if not result["success"]:
+                                return result
+                            self._enforce_media_cache_cap(keep=dest.stem)
+                            cached = False
+                        else:
+                            cached = True
+                else:
+                    cached = True
+                size = dest.stat().st_size
+                os.utime(dest)
+                return {"success": True, "cached": cached, "size": size,
                         "path": str(dest), "local_url": self._media_local_url(dest)}
-            with self._media_download_lock:
-                # Double-check after acquiring: another thread may have it.
-                if dest.exists() and dest.stat().st_size > 0:
-                    try:
-                        os.utime(str(dest), None)
-                    except Exception:
-                        pass
-                    return {"success": True, "cached": True, "size": dest.stat().st_size,
-                            "path": str(dest), "local_url": self._media_local_url(dest)}
-                source = self._media_source_url(url)
-                # The migration above may have brought the file over.
-                if dest.exists() and dest.stat().st_size > 0:
-                    try:
-                        os.utime(str(dest), None)
-                    except Exception:
-                        pass
-                    return {"success": True, "cached": True, "size": dest.stat().st_size,
-                            "path": str(dest), "local_url": self._media_local_url(dest)}
-                res = self._fetch_media_to(source, dest)
-            if not res.get("success"):
-                return res
-            self._enforce_media_cache_cap()
-            return {"success": True, "cached": False, "size": res.get("size", 0),
-                    "path": str(dest), "local_url": self._media_local_url(dest)}
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    def _media_thumbnail_source(self, url, dest, max_dim):
+        with self._media_image_slots:
+            source = urllib.parse.urlsplit(self._media_source_url(url))
+            if (source.hostname or "") != "static.wikia.nocookie.net":
+                return False
+            path = source.path.split("/revision/", 1)[0]
+            preview = source._replace(path=f"{path}/revision/latest/scale-to-width-down/{max_dim}")
+            return self._fetch_media_to(urllib.parse.urlunsplit(preview), dest)["success"]
 
     def ensure_media_thumbnail(self, url, max_dim=288):
-        """Static downscaled preview for grids/lists/galleries.
-
-        Root cause of the FPS drops while browsing Sol's Book media: the
-        thumbnail strips and galleries rendered the FULL obtainment GIFs
-        (several MB, dozens of frames) side by side, and WebView2 kept
-        compositing every animation at once. The fix: lists get a small
-        static PNG (first frame for GIFs) generated once per file; the
-        full animation is only loaded in the main viewer.
-        """
+        url = str(url or "").strip()
+        if not self._media_allowed(url):
+            return {"success": False, "error": "Not a Fandom media URL"}
+        if self._media_ext(url) not in {".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".avif"}:
+            return self.ensure_media_cached(url)
         base = {}
         try:
-            base = self.ensure_media_cached(url) or {}
-            if not base.get("success"):
-                return base
-            src = Path(base["path"])
-            if src.suffix.lower() not in (".gif", ".png", ".jpg", ".jpeg", ".webp"):
-                return base  # videos/audio have no thumbnail
-            try:
-                max_dim = max(64, min(int(max_dim or 288), 512))
-            except Exception:
-                max_dim = 288
+            max_dim = max(64, min(int(max_dim or 288), 512))
+        except (TypeError, ValueError):
+            max_dim = 288
+        try:
+            src = self._media_local_path(url)
             thumb = src.with_name(src.stem + f"_t{max_dim}.png")
-            if not thumb.exists() or thumb.stat().st_size <= 0:
-                from PIL import Image
-                with Image.open(str(src)) as im:
-                    try:
-                        im.seek(0)  # first frame for animated sources
-                    except Exception:
-                        pass
-                    frame = im.convert("RGBA")
-                    w, h = frame.size
-                    scale = min(1.0, max_dim / float(max(w, h)))
-                    if scale < 1.0:
-                        frame = frame.resize(
-                            (max(1, int(w * scale)), max(1, int(h * scale))),
-                            Image.LANCZOS,
-                        )
+            with self._media_file_lock(url):
+                if not thumb.is_file() or not thumb.stat().st_size:
+                    from PIL import Image
                     tmp = thumb.with_name(thumb.name + ".part")
-                    frame.save(str(tmp), "PNG")
-                os.replace(str(tmp), str(thumb))
-            return {"success": True, "cached": True, "path": str(thumb),
-                    "local_url": self._media_local_url(thumb), "full_url": base.get("local_url")}
+                    try:
+                        with tempfile.TemporaryDirectory(prefix="endsol-preview-") as work:
+                            preview = Path(work) / "preview.webp"
+                            if self._media_file_ready(src):
+                                preview = src
+                            elif not self._media_thumbnail_source(url, preview, max_dim):
+                                base = self.ensure_media_cached(url)
+                                if not base.get("success"):
+                                    return base
+                                preview = src
+                            with Image.open(preview) as im:
+                                frame = im.convert("RGBA")
+                                frame.thumbnail((max_dim, max_dim), Image.LANCZOS)
+                                frame.save(tmp, "PNG")
+                        # Keep room for the parent even at the minimum cache size.
+                        if src.exists() and src.stat().st_size + tmp.stat().st_size > self._media_cache_cap_bytes():
+                            return base
+                        os.replace(tmp, thumb)
+                        self._enforce_media_cache_cap(keep=src.stem)
+                    finally:
+                        tmp.unlink(missing_ok=True)
+                else:
+                    os.utime(thumb)
+                return {"success": True, "cached": True, "path": str(thumb),
+                        "local_url": self._media_local_url(thumb), "full_url": self._media_local_url(src)}
         except Exception as e:
-            # Any thumbnail failure falls back to the full cached file.
-            if base.get("success") and base.get("local_url"):
-                return base
-            return {"success": False, "error": str(e)}
+            return base if base.get("success") else {"success": False, "error": str(e)}
 
     def ensure_media_preview(self, url, max_dim=288):
         """Backward-compatible alias — some UI builds call the preview name."""
@@ -1247,9 +1273,9 @@ class Api:
             return {"ok": False, "error": "Start the macro first"}
         if not tracker.mm_is_enabled():
             return {"ok": False, "error": "Enable Memory Match first"}
-        if getattr(tracker, "_mm_session_active", False):
-            return {"ok": False, "error": "A Memory Match session is already running"}
-        import threading as _th
+        if getattr(tracker, "_mm_session_active", False) or getattr(tracker, "_mm_play_pending", False):
+            return {"ok": False, "error": "A Memory Match session is already running or queued"}
+        tracker._mm_play_pending = True
 
         def _run():
             try:
@@ -1263,8 +1289,10 @@ class Api:
                     tracker.error_logging(e, "manual memory match run")
                 except Exception:
                     pass
+            finally:
+                tracker._mm_play_pending = False
 
-        _th.Thread(target=_run, daemon=True).start()
+        tracker._action_scheduler.enqueue_action(_run, name="memory_match:manual", priority=4)
         return {"ok": True}
 
     def get_full_item_data(self):
@@ -1288,15 +1316,14 @@ class Api:
         the live refresh uses, so the panel never renders raw wikitext
         ("|-|New=", File: gallery lines, Category:NPC)."""
         data = self._sol_book_cached("npcs") or self._sol_book_bundled("npcs")
-        # A cache written before the image fallback can carry empty image_url
-        # fields; fill them from the bundled snapshot so portraits stay.
         try:
+            from biome_tracker import sol_book_data as _sbd
             bundled = self._sol_book_bundled("npcs") or {}
             if isinstance(data, dict) and isinstance(bundled, dict):
                 for name, rec in data.items():
-                    if isinstance(rec, dict) and not rec.get("image_url"):
+                    if isinstance(rec, dict) and not rec.get("_portrait_verified"):
                         src = bundled.get(name) or {}
-                        if isinstance(src, dict) and src.get("image_url"):
+                        if isinstance(src, dict) and _sbd.is_npc_portrait(src.get("image_url")):
                             rec["image_url"] = src["image_url"]
         except Exception:
             pass
@@ -1387,7 +1414,7 @@ class Api:
                 mtime = cache_path.stat().st_mtime if cache_path.is_file() else 0
             except Exception:
                 mtime = 0
-            if now - mtime < self._SOL_BOOK_REFRESH_INTERVAL:
+            if now - mtime < self._SOL_BOOK_REFRESH_INTERVAL and self._sol_book_cached(kind):
                 return
             self._sol_book_refresh_state[kind] = now
             threading.Thread(target=self._refresh_sol_book_task, args=(kind,), daemon=True).start()
@@ -1416,6 +1443,7 @@ class Api:
                 fresh = _sbd.refresh_gauntlets(current=current, progress=_log)
             if fresh is None:
                 _log(f"[SolBook] {kind}: wiki unavailable or refresh rejected — offline dataset kept")
+                self._sol_book_refresh_state[kind] = time.time() - self._SOL_BOOK_REFRESH_INTERVAL + 300
                 return
             cache_dir = APPDATA_BASE / "cache"
             cache_dir.mkdir(parents=True, exist_ok=True)
@@ -1438,7 +1466,7 @@ class Api:
         except Exception as e:
             # allow a retry on the next Sol's Book open
             try:
-                self._sol_book_refresh_state[kind] = 0.0
+                self._sol_book_refresh_state[kind] = time.time() - self._SOL_BOOK_REFRESH_INTERVAL + 300
             except Exception:
                 pass
             print(f"[SolBook] {kind} refresh failed: {e}", flush=True)
@@ -1492,6 +1520,17 @@ class Api:
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
+
+    def get_developer_notice_seen(self):
+        return (APPDATA_BASE / "developer-notice-1.1.5.dismissed").is_file()
+
+    def dismiss_developer_notice(self):
+        try:
+            APPDATA_BASE.mkdir(parents=True, exist_ok=True)
+            (APPDATA_BASE / "developer-notice-1.1.5.dismissed").touch()
+            return True
+        except OSError:
+            return False
 
     # ── Sol's Sim (sandbox) ───────────────────────────────────────────
     # The simulator keeps its stats + settings in its own file so a reset
@@ -1674,7 +1713,9 @@ class Api:
         if self._tracker and isinstance(getattr(self._tracker, "config", None), dict):
             prev_anti_afk = bool(self._tracker.config.get("anti_afk", False))
 
+        previous_cache_mb = normalize_sol_book_cache_mb(self.get_config().get("sol_book_media_cache_mb"))
         cfg = dict(config_data) if isinstance(config_data, dict) else dict(self.get_config())
+        cfg["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(cfg.get("sol_book_media_cache_mb"))
 
         raw_urls = cfg.get("webhook_url") or cfg.get("webhook_urls") or []
         if isinstance(raw_urls, str):
@@ -1730,6 +1771,9 @@ class Api:
                         threading.Thread(target=self._tracker.perform_anti_afk_action, daemon=True).start()
                     except Exception:
                         pass
+
+        if cfg["sol_book_media_cache_mb"] < previous_cache_mb:
+            self._enforce_media_cache_cap()
 
     def import_config(self):
         try:
@@ -1916,12 +1960,48 @@ class Api:
                         ".mov": "video/quicktime", ".ogv": "video/ogg", ".ogg": "audio/ogg",
                         ".oga": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
                     }.get(ext, "application/octet-stream")
-                    self.send_response(200)
+                    size = os.path.getsize(full)
+                    start, end = 0, size - 1
+                    range_header = self.headers.get("Range")
+                    if range_header:
+                        match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+                        if not match or not any(match.groups()) or not size:
+                            self.send_response(416)
+                            self.send_header("Content-Range", f"bytes */{size}")
+                            self.end_headers()
+                            return
+                        first, last = match.groups()
+                        if first:
+                            start = int(first)
+                            end = min(int(last), size - 1) if last else size - 1
+                        else:
+                            suffix = int(last)
+                            start = max(0, size - suffix)
+                        if start >= size or start > end:
+                            self.send_response(416)
+                            self.send_header("Content-Range", f"bytes */{size}")
+                            self.end_headers()
+                            return
+                    self.send_response(206 if range_header else 200)
                     self.send_header("Content-type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(max(0, end - start + 1)))
+                    if range_header:
+                        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                     self.send_header("Cache-Control", "max-age=31536000, immutable")
                     self.end_headers()
-                    with open(full, "rb") as f:
-                        self.wfile.write(f.read())
+                    try:
+                        with open(full, "rb") as f:
+                            f.seek(start)
+                            remaining = end - start + 1
+                            while remaining > 0:
+                                chunk = f.read(min(remaining, 64 * 1024))
+                                if not chunk:
+                                    break
+                                self.wfile.write(chunk)
+                                remaining -= len(chunk)
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                        pass
                 else:
                     # Serve files from any valid dist directory
                     file_path = self.path.split('?')[0].lstrip('/')
@@ -1963,7 +2043,7 @@ class Api:
             _API_HTTP_DENY = {
                 "apply_update", "import_config", "import_calibration_file",
                 "import_theme_file", "reset_config_to_defaults", "close_window",
-                "test_webhook", "sim_notify_discord",
+                "test_webhook", "sim_notify_discord", "dismiss_developer_notice",
                 "set_remote_access", "restart_remote_bot",
                 "start_remote_bot", "stop_remote_bot",
                 "launcher_start_login", "launcher_launch_account",
@@ -2018,16 +2098,20 @@ class Api:
 
             def log_message(self, format, *args): pass
 
-        self.emergency_port = random.randint(18000, 19000)
-        def _run():
-            try:
-                server = ThreadingHTTPServer(('127.0.0.1', self.emergency_port), SafeModeHandler)
-                print(f"Browser mode running on http://127.0.0.1:{self.emergency_port}")
-                server.serve_forever()
-            except Exception as e:
-                print(f"Server failed: {e}")
+        class PanelServer(ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                error = sys.exc_info()[1]
+                if not isinstance(error, (BrokenPipeError, ConnectionAbortedError, ConnectionResetError)):
+                    super().handle_error(request, client_address)
 
-        threading.Thread(target=_run, daemon=True).start()
+        try:
+            server = PanelServer(("127.0.0.1", 0), SafeModeHandler)
+        except OSError as e:
+            print(f"Browser mode server failed: {e}")
+            return
+        self.emergency_port = server.server_port
+        print(f"Browser mode running on http://127.0.0.1:{self.emergency_port}")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def _setup_emergency_hotkey(self):
         def trigger():
@@ -2412,14 +2496,14 @@ class Api:
         t = self._tracker
         if not t or not getattr(t, "detection_running", False): return False
         if not self._is_fishing_mode_enabled(): return False
-
         # pause during reconnect, but mark that we need to sell when we come back
         if getattr(t, "reconnecting_state", False):
             self._fishing_runtime_state["rejoin_in_progress"] = True
             return False
         if self._fishing_runtime_state.get("rejoin_in_progress"):
             self._fishing_runtime_state["rejoin_in_progress"] = False
-            self._fishing_runtime_state["force_sell_on_next_cycle"] = True
+            if t.config.get("fishing_enable_selling") and self._fishing_runtime_state.get("fish_caught_count", 0):
+                self._fishing_runtime_state["force_sell_on_next_cycle"] = True
 
         # Never fish from the loading screen / main menu: clicks there start
         # nothing and the no-minigame failsafe then kills a client that was
@@ -2436,54 +2520,41 @@ class Api:
                 return False
             self._fishing_runtime_state["waiting_in_game"] = False
         except Exception:
-            pass
+            return False
 
-        _STALE_TIMEOUT = 240
-        now = time.time()
-        blocking_flags = ("auto_pop_state",)
-        any_blocking = False
+        if any(getattr(t, flag, False) for flag in (
+            "auto_pop_state", "_potion_thread_active", "_eden_running",
+            "_obby_running", "_mm_session_active", "_custom_path_running",
+        )):
+            return False
 
-        # Yield the mouse to any running scheduled action (Daily Check-In,
-        # Memory Match, Quest Board, potions...): those click sequences must
-        # never overlap with fishing clicks.
         scheduler = getattr(t, "_action_scheduler", None)
-        if scheduler is not None:
-            try:
-                if scheduler._action_active.is_set():
-                    return False
-            except Exception:
-                pass
-
-        for flag_name in blocking_flags:
-            if getattr(t, flag_name, False):
-                ts_key = f"_fishing_block_ts_{flag_name}"
-                first_seen = self._fishing_runtime_state.get(ts_key, 0)
-                if first_seen == 0:
-                    self._fishing_runtime_state[ts_key] = now
-                    any_blocking = True
-                elif (now - first_seen) >= _STALE_TIMEOUT:
-                    setattr(t, flag_name, False)
-                    self._fishing_runtime_state[ts_key] = 0
-                    try:
-                        t.append_log(
-                            f"[FishingMode] Force cleared stale '{flag_name}' flag "
-                            f"after {_STALE_TIMEOUT}s — was blocking fishing."
-                        )
-                    except Exception: pass
-                else:
-                    any_blocking = True
-            else:
-                ts_key = f"_fishing_block_ts_{flag_name}"
-                if self._fishing_runtime_state.get(ts_key, 0): self._fishing_runtime_state[ts_key] = 0
-
-        if any_blocking: return False
-        return True
+        return scheduler is None or not scheduler._action_active.is_set()
 
     def _fishing_config_provider(self):
         t = self._tracker
         if t and isinstance(getattr(t, "config", None), dict):
             return dict(t.config)
         return load_config()
+
+    def _run_fishing_window(self):
+        tracker = self._tracker
+        scheduler = getattr(tracker, "_action_scheduler", None)
+        return bool(scheduler and scheduler.run_fishing_window(self._fishing_can_run))
+
+    def _fishing_cast_button_visible(self, point):
+        if not self._tracker:
+            return False
+        x, y = point
+        text = self._tracker.extract_text_winocr((x - 105, y - 29, 210, 58))
+        return any(re.fullmatch(r"[\W_]*(?:fish|start fishing)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
+
+    def _fishing_result_close_visible(self, point):
+        if not self._tracker:
+            return False
+        x, y = point
+        text = self._tracker.extract_text_winocr((x - 62, y - 24, 124, 48))
+        return any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _on_fishing_failsafe_timeout(self):
         if not self._tracker: return
@@ -2497,7 +2568,7 @@ class Api:
                     "[FishingMode] Failsafe reached outside the game - waiting instead of rejoining.")
                 return
         except Exception:
-            pass
+            return
 
         biome = str(getattr(self._tracker, "current_biome", "") or "").upper().strip()
 
@@ -2507,38 +2578,16 @@ class Api:
             self._tracker._pending_fishing_failsafe_rejoin = True
             try:
                 self._tracker.append_log(f"[FishingMode] Failsafe timed out during {biome}; delaying rejoin.")
-                self._tracker.send_webhook_status(
-                    f"Fishing failsafe timed out during {biome}. Rejoin delayed until biome ends.",
-                    color=0xffcc00,
-                )
+                threading.Thread(
+                    target=self._tracker.send_webhook_status,
+                    args=(f"Fishing failsafe timed out during {biome}. Rejoin delayed until biome ends.",),
+                    kwargs={"color": 0xffcc00}, daemon=True,
+                ).start()
             except Exception: pass
             return
 
-        # Rejoin only with a verified connection: killing Roblox just to
-        # relaunch it into a dead line is pointless. No internet -> the macro
-        # switches OFF with a background watcher that restarts and rejoins
-        # once the connection is stable again.
-        try:
-            if not self._tracker._network_ready_for_reconnect():
-                self._tracker.append_log(
-                    "[FishingMode] Failsafe reached but the internet connection is down - "
-                    "switching to offline mode instead of reconnecting."
-                )
-                self._tracker._enter_offline_mode(
-                    "Fishing failsafe timed out and the internet connection is down."
-                )
-                return
-        except Exception as e:
-            print(f"Fishing failsafe network check failed: {e}")
-
-        try: self._tracker.terminate_roblox_processes()
-        except Exception as e: print(f"Fishing failsafe close Roblox failed: {e}")
-
-        if not self._fishing_config_provider().get("auto_reconnect", False):
-            self._emit_fishing_failsafe_warning(
-                "Fishing failsafe timeout: Roblox closed after 60s with no minigame. "
-                "Enable PS reconnect in Misc so it can recover automatically."
-            )
+        if self._fishing_config_provider().get("auto_reconnect", False):
+            self._tracker._fishing_rejoin_requested = True
 
     def _run_fishing_br_sc_sequence(self):
         if not self._tracker: return False
@@ -2555,15 +2604,17 @@ class Api:
             except Exception: pass
 
             try:
-                t._use_br_sc_impl("strange controller")
-                t.last_sc_time = datetime.now()
-                ran = True
+                if t._use_br_sc_impl("strange controller"):
+                    t.last_sc_time = datetime.now()
+                    ran = True
             except Exception as e:
                 print(f"Fishing SC step failed: {e}")
+            if t._biome_action_pending():
+                return ran
             try:
-                t._use_br_sc_impl("biome randomizer")
-                t.last_br_time = datetime.now()
-                ran = True
+                if t._use_br_sc_impl("biome randomizer"):
+                    t.last_br_time = datetime.now()
+                    ran = True
             except Exception as e:
                 print(f"Fishing BR step failed: {e}")
         except Exception as e:
@@ -2593,16 +2644,15 @@ class Api:
                 print("Fishing merchant sequence skipped: _merchant_teleporter_impl unavailable")
                 return False
 
-            # reuse the same merchant logic so we get buy, webhook, limbo, everything
             merchant_fn()
             ran = bool(getattr(t, "_last_merchant_sequence_ran", False))
-            self._fishing_runtime_state["merchant_requires_reset"] = bool(
-                getattr(t, "_last_merchant_sequence_requires_reset", False)
-            )
             if ran: t.last_mt_time = datetime.now()
         except Exception as e:
             print(f"Fishing merchant sequence failed: {e}")
         finally:
+            self._fishing_runtime_state["merchant_requires_reset"] = bool(
+                getattr(t, "_last_merchant_sequence_requires_reset", False)
+            )
             t._fishing_br_sc_override = old_override
             t._fishing_busy = old_busy
         return ran
@@ -2618,22 +2668,38 @@ class Api:
             def _run_fishing():
                 try:
                     from biome_tracker.fishing import run_fishing_loop
-                    run_fishing_loop(
-                        stop_event=self._fishing_stop_event,
-                        can_run_cb=self._fishing_can_run,
-                        config_provider=self._fishing_config_provider,
-                        log_prefix="[FishingMode]",
-                        print_start_stop=True,
-                        on_failsafe_timeout=self._on_fishing_failsafe_timeout,
-                        run_br_sc_sequence_cb=self._run_fishing_br_sc_sequence,
-                        run_merchant_sequence_cb=self._run_fishing_merchant_sequence,
-                        activate_roblox_cb=self._tracker.activate_roblox_window,
-                        close_chat_fn=self._tracker.close_chat_if_open,
-                        runtime_state=self._fishing_runtime_state,
-                        set_fishing_busy_cb=lambda busy: setattr(self._tracker, "_fishing_busy", busy),
-                        on_f2_pressed_cb=lambda: (self.set_biome_detection(False), self._emit_shortcut("STOP")),
-                        merchant_ocr_check_cb=getattr(self._tracker, "_scheduled_merchant_ocr_check", None),
-                    )
+                    tracker = self._tracker
+                    scheduler = tracker._action_scheduler
+                    while tracker.detection_running and not self._fishing_stop_event.is_set():
+                        handoff = run_fishing_loop(
+                            stop_event=self._fishing_stop_event,
+                            can_run_cb=self._fishing_can_run,
+                            config_provider=self._fishing_config_provider,
+                            log_prefix="[FishingMode]",
+                            print_start_stop=True,
+                            on_failsafe_timeout=self._on_fishing_failsafe_timeout,
+                            run_br_sc_sequence_cb=self._run_fishing_br_sc_sequence,
+                            run_merchant_sequence_cb=self._run_fishing_merchant_sequence,
+                            activate_roblox_cb=self._tracker.activate_roblox_window,
+                            close_chat_fn=self._tracker.close_chat_if_open,
+                            runtime_state=self._fishing_runtime_state,
+                            set_fishing_busy_cb=scheduler.set_fishing_busy,
+                            on_f2_pressed_cb=lambda: (self.set_biome_detection(False), self._emit_shortcut("STOP")),
+                            merchant_ocr_check_cb=lambda: self._tracker._scheduled_merchant_ocr_check(fishing=True),
+                            run_safe_window_cb=self._run_fishing_window,
+                            cast_button_visible_cb=self._fishing_cast_button_visible,
+                            result_close_visible_cb=self._fishing_result_close_visible,
+                            biome_pending_cb=scheduler.biome_action_pending,
+                            recovery_pending_cb=lambda: getattr(tracker, "_fishing_rejoin_requested", False),
+                        )
+                        if not handoff:
+                            return
+                        while tracker.detection_running and (
+                            scheduler.biome_action_pending() or scheduler._action_active.is_set()
+                            or getattr(tracker, "_fishing_rejoin_requested", False)
+                        ):
+                            if self._fishing_stop_event.wait(0.05):
+                                return
                 except Exception as e:
                     print(f"Fishing worker failed: {e}")
 

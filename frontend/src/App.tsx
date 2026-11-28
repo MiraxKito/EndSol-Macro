@@ -5,9 +5,9 @@ import { ToastProvider } from "./contexts/ToastContext";
 import { MusicPlayerProvider } from "./contexts/MusicPlayerContext";
 import MusicPlayerPanel from "./components/MusicPlayerPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import HalloweenAmbience from "./components/HalloweenAmbience";
 import Sidebar from "./components/Sidebar";
 import HeaderBar from "./components/HeaderBar";
+import DeveloperNotice from "./components/DeveloperNotice";
 import NoticePage from "./pages/NoticePage";
 import WebhookPage from "./pages/WebhookPage";
 import CalibrationPage from "./pages/CalibrationPage";
@@ -547,9 +547,7 @@ function App() {
     }
   };
 
-  // Event overlay switch (Halloween today, any seasonal theme later). The
-  // overlay is independent from the colour preset above.
-  const eventThemeEnabled = config ? (config as any).event_theme_enabled !== false : true;
+  const eventThemeEnabled = config?.event_theme_enabled !== false;
   const handleEventThemeChange = (enabled: boolean) => {
     if (config) {
       saveConfig({ ...config, event_theme_enabled: enabled });
@@ -634,10 +632,13 @@ function App() {
               }}
             />
           )}
-          <div className="page-content">
-            {Object.entries(pages).map(([pageId, PageComponent]) => (
-              <PageHost key={pageId} component={PageComponent} active={activeTab === pageId} />
-            ))}
+          <div className="page-viewport">
+            <div className="page-content">
+              {Object.entries(pages).map(([pageId, PageComponent]) => (
+                <PageHost key={pageId} component={PageComponent} active={activeTab === pageId} />
+              ))}
+            </div>
+            <div id="page-effects" />
           </div>
         </div>
       </div>
@@ -651,7 +652,6 @@ function App() {
         </div>
       )}
       {isGlitching && <GlitchOverlay />}
-      {eventThemeEnabled && <HalloweenAmbience />}
     </div>
   );
 
@@ -662,6 +662,7 @@ function App() {
         <MusicPlayerProvider>
           {appContent}
           <MusicPlayerPanel />
+          {isApiReady && appReady && config && !(window as any).isSafeMode && <DeveloperNotice />}
         </MusicPlayerProvider>
       </ErrorBoundary>
     </ToastProvider>

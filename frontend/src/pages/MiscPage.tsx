@@ -83,9 +83,6 @@ export default function MiscPage() {
     version: string | null;
   } | null>(null);
   const [autorollPickerOpen, setAutorollPickerOpen] = useState(false);
-  const [dailyBusy, setDailyBusy] = useState(false);
-  const [dailyMsg, setDailyMsg] = useState("");
-  const [dailyOk, setDailyOk] = useState(false);
   const [mmMsg, setMmMsg] = useState("");
   const [mmOk, setMmOk] = useState(false);
   useEffect(() => {
@@ -252,50 +249,6 @@ export default function MiscPage() {
 
   const updateConfig = (key: string, value: any) => {
     saveConfig({ ...config, [key]: value });
-  };
-
-  const runDailyTest = async () => {
-    if (!window.pywebview?.api?.collect_daily_event_now) {
-      setDailyOk(false);
-      setDailyMsg("API bridge is not ready yet.");
-      return;
-    }
-    setDailyBusy(true);
-    setDailyMsg("");
-    try {
-      const res: any = await window.pywebview.api.collect_daily_event_now();
-      setDailyOk(!!res?.success);
-      setDailyMsg(
-        res?.message ||
-          res?.reason ||
-          (res?.success ? "Daily Rewards claimed." : "Claim failed."),
-      );
-      if (res?.claimed_date !== undefined) {
-        saveConfig({ ...config, daily_event_claimed_date: res.claimed_date });
-      }
-    } catch (e: any) {
-      setDailyOk(false);
-      setDailyMsg(String(e));
-    } finally {
-      setDailyBusy(false);
-    }
-  };
-
-  const resetDailyClaim = async () => {
-    if (!window.pywebview?.api?.reset_daily_event_claim) return;
-    setDailyBusy(true);
-    setDailyMsg("");
-    try {
-      const res: any = await window.pywebview.api.reset_daily_event_claim();
-      setDailyOk(true);
-      setDailyMsg(res?.message || "Claim date reset.");
-      saveConfig({ ...config, daily_event_claimed_date: "" });
-    } catch (e: any) {
-      setDailyOk(false);
-      setDailyMsg(String(e));
-    } finally {
-      setDailyBusy(false);
-    }
   };
 
   const startOCRCalibration = async () => {
@@ -1227,33 +1180,6 @@ export default function MiscPage() {
           checked={config.collect_daily_event_checkin || false}
           onChange={(value) => updateConfig("collect_daily_event_checkin", value)}
         />
-        {config.collect_daily_event_checkin && (
-          <div style={{ margin: "4px 0 16px" }}>
-            <p className="form-hint" style={{ margin: "6px 0 10px" }}>Configure Daily Rewards buttons and OCR region in Macro Calibrations.</p>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <button
-                className="btn btn-accent"
-                disabled={dailyBusy || !window.pywebview?.api}
-                onClick={runDailyTest}
-              >
-                {dailyBusy ? "Collecting…" : "Collect now (test)"}
-              </button>
-              <button className="btn btn-secondary" disabled={dailyBusy} onClick={resetDailyClaim}>
-                Reset claimed date
-              </button>
-              <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                {config.daily_event_claimed_date
-                  ? `Last claim: ${config.daily_event_claimed_date}`
-                  : "Not claimed yet — auto claim runs after the 00:00 UTC reset"}
-              </span>
-            </div>
-            {dailyMsg && (
-              <p className="form-hint" style={{ marginTop: 8, color: dailyOk ? "#22c55e" : "#f87171" }}>
-                {dailyMsg}
-              </p>
-            )}
-          </div>
-        )}
 
         <ToggleSwitch
           label="Auto claim daily quests"

@@ -528,7 +528,7 @@ class LifecycleMixin:
 
     def is_fishing_mode_enabled(self):
         try:
-            return bool(self.config.get("fishing_mode", False))
+            return bool(self.config.get("fishing_mode", False) and not self.config.get("enable_idle_mode", False))
         except Exception:
             return False
 

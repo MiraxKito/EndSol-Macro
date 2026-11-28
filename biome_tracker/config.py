@@ -626,11 +626,12 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     if "webhook_url" not in data and "webhook_urls" in data:
         data["webhook_url"] = data.get("webhook_urls")
     try:
-        from .defaults import get_default_config
+        from .defaults import get_default_config, normalize_sol_book_cache_mb
         defaults = get_default_config()
         for k, v in defaults.items():
             if k not in data:
                 data[k] = v
+        data["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(data["sol_book_media_cache_mb"])
     except Exception:
         pass
     try:

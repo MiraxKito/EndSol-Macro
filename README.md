@@ -47,7 +47,7 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 **Sol's Sim — sandbox minigame 🎲**
 - A sandbox of Sol's RNG inside the panel: roll auras on the real in-game odds (1 in N ÷ luck, the rarest hit wins, luck-exempt auras ignore luck), simulated biome spawns with a day/night clock, and gauntlet boosts taken straight from the wiki values.
 - **Honest mode** (gauntlets only) or **Sandbox cheats** — roll speed ×2/×3/×5, luck slider, forced biome spawns; the in-game style Roll button shows the roll cooldown.
-- **Halloween 2026 content** — Pumpkin Moon and Graveyard roll 1 in 3 per night, Blood Rain lasts 10 minutes and is summoned with a Cursed Rune Fragment from either of them (Sandbox button); every Halloween-exclusive aura is in the pool.
+- **Radiant Forest** — track the Seven Radiant Moons and unlock the Remember roll for Tomorrow.
 - Stats are stored locally and can be reset; drop alerts appear as in-panel banners with an optional Discord embed (no pings, no Windows notifications).
 <p align="center"><img width="1920" height="1017" alt="image" src="https://github.com/user-attachments/assets/b42f4551-bd6e-4024-bbdc-95374d6fbb06" /></p>
 
@@ -105,7 +105,7 @@ EndSol Macro does not contain any virus or tracker. Feel free to scan the files 
 
 ## 💜 Support
 
-EndSol Macro is free and will stay free. If you want to support development: [Boosty](https://boosty.to/eds_mirax/donate).
+EndSol Macro is free and will stay free. Support development through [Boosty](https://boosty.to/eds_mirax/donate) or [send Robux to @ictorma1](https://www.roblox.com/users/500242633/profile) with Roblox Plus.
 
 ## 📄 License
 

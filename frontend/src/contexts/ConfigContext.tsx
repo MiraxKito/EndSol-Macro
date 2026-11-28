@@ -108,7 +108,6 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
                 return;
             }
             const data = await window.pywebview.api.get_config() as AppConfig;
-            console.log("Config loaded:", data);
 
             if (data.session_time) {
                 const parts = data.session_time.split(":");

@@ -162,7 +162,7 @@ def _coerce_float(raw: Any, fallback: float, min_value: float, max_value: float)
 
 def load_fishing_config(raw_config: dict[str, Any] | None = None) -> dict[str, Any]:
     raw = raw_config if isinstance(raw_config, dict) else _load_config_file()
-    start_fishing_button = raw.get("start_fishing_button", raw.get("fishing_click_position"))
+    start_fishing_button = raw.get("fishing_click_position", raw.get("start_fishing_button"))
     auto_reconnect_enabled = bool(raw.get("auto_reconnect", False))
     fishing_failsafe_enabled = bool(raw.get("fishing_failsafe_rejoin", False)) and auto_reconnect_enabled
     movement_aura_name = str(raw.get("fishing_movement_aura_name", "")).strip()
@@ -334,6 +334,7 @@ def _run_recorded_events(
     speed_multiplier: float = 1.0,
 ) -> bool:
     pressed_keys: set[str] = set()
+    pressed_buttons: set[str] = set()
     # Absolute scheduling: every event fires at start + recorded t (scaled for
     # the non-VIP walk stretch). The old version slept the RELATIVE gap before
     # each event and never subtracted the autoit call overhead, so the more
@@ -372,9 +373,13 @@ def _run_recorded_events(
                 if typ == "mouse_move":
                     autoit.mouse_move(int(ev.get("x", 0)), int(ev.get("y", 0)), 0)
                 elif typ == "mouse_down":
-                    autoit.mouse_down(str(ev.get("button", "left")))
+                    button = str(ev.get("button", "left"))
+                    autoit.mouse_down(button)
+                    pressed_buttons.add(button)
                 elif typ == "mouse_up":
-                    autoit.mouse_up(str(ev.get("button", "left")))
+                    button = str(ev.get("button", "left"))
+                    autoit.mouse_up(button)
+                    pressed_buttons.discard(button)
                 elif typ == "mouse_wheel":
                     delta = int(ev.get("delta", 0))
                     if delta != 0:
@@ -395,6 +400,11 @@ def _run_recorded_events(
             last_t = t
         return should_continue() and can_run()
     finally:
+        for button in pressed_buttons:
+            try:
+                autoit.mouse_up(button)
+            except Exception:
+                pass
         for key_name in list(pressed_keys):
             try:
                 _autoit_key_up(key_name)
@@ -775,49 +785,64 @@ def run_fishing_loop(
     on_failsafe_timeout: Callable[[], None] | None = None,
     run_br_sc_sequence_cb: Callable[[], bool] | None = None,
     run_merchant_sequence_cb: Callable[[], bool] | None = None,
-    merchant_ocr_check_cb: Callable[[], None] | None = None,
+    merchant_ocr_check_cb: Callable[[], bool] | None = None,
     activate_roblox_cb: Callable[[], None] | None = None,
     close_chat_fn: Callable[[], None] | None = None,
     runtime_state: dict[str, Any] | None = None,
     set_fishing_busy_cb: Callable[[bool], None] | None = None,
     on_f2_pressed_cb: Callable[[], None] | None = None,
-) -> None:
+    run_safe_window_cb: Callable[[], bool] | None = None,
+    cast_button_visible_cb: Callable[[tuple[int, int]], bool] | None = None,
+    result_close_visible_cb: Callable[[tuple[int, int]], bool] | None = None,
+    biome_pending_cb: Callable[[], bool] | None = None,
+    recovery_pending_cb: Callable[[], bool] | None = None,
+) -> bool:
     stop_event = stop_event or threading.Event()
     config_provider = config_provider or _load_config_file
+    merchant_retry_at = 0.0
+    merchant_ocr_retry_at = 0.0
+    br_sc_retry_at = 0.0
+    busy_owned = False
 
     def _set_busy(busy: bool) -> None:
+        nonlocal busy_owned
+        busy_owned = busy
         if set_fishing_busy_cb is not None:
             try:
                 set_fishing_busy_cb(busy)
             except Exception:
                 pass
 
-    def _notify_failsafe_timeout() -> None:
-        if on_failsafe_timeout is None:
-            return
-        try:
-            on_failsafe_timeout()
-        except Exception:
-            pass
-
     def _run_br_sc_sequence() -> bool:
+        nonlocal br_sc_retry_at
         if run_br_sc_sequence_cb is None:
+            br_sc_retry_at = time.monotonic() + 60.0
             return False
         try:
-            return bool(run_br_sc_sequence_cb())
+            result = bool(run_br_sc_sequence_cb())
         except Exception:
-            return False
+            result = False
+        br_sc_retry_at = 0.0 if result else time.monotonic() + 60.0
+        return result
 
     def _run_merchant_sequence() -> bool:
+        nonlocal merchant_retry_at
         if run_merchant_sequence_cb is None:
+            merchant_retry_at = time.monotonic() + 60.0
             return False
         try:
-            return bool(run_merchant_sequence_cb())
+            result = bool(run_merchant_sequence_cb())
         except Exception:
-            return False
+            result = False
+        merchant_retry_at = 0.0 if result else time.monotonic() + 60.0
+        return result
 
     def _should_continue() -> bool:
         return not stop_event.is_set()
+
+    def _handoff_pending() -> bool:
+        return bool((biome_pending_cb and biome_pending_cb())
+                    or (recovery_pending_cb and recovery_pending_cb()))
 
     def _can_run() -> bool:
         if can_run_cb is None:
@@ -845,15 +870,17 @@ def run_fishing_loop(
 
         use_merchant_every_x = bool(cfg.get("fishing_use_merchant_every_x_fish", False))
         merchant_after = max(1, int(cfg.get("fishing_merchant_every_x_fish", 30)))
-        should_use_merchant = use_merchant_every_x and (fish_caught_since_merchant >= merchant_after)
+        should_use_merchant = use_merchant_every_x and (fish_caught_since_merchant >= merchant_after) and time.monotonic() >= merchant_retry_at
 
         use_merchant_ocr_every_x = bool(cfg.get("fishing_use_merchant_ocr_every_x_fish", False))
         merchant_ocr_after = max(1, int(cfg.get("fishing_merchant_ocr_every_x_fish_amt", 30)))
-        should_use_merchant_ocr = use_merchant_ocr_every_x and (fish_caught_since_merchant_ocr >= merchant_ocr_after)
+        should_use_merchant_ocr = (use_merchant_ocr_every_x and not use_merchant_every_x
+                                   and fish_caught_since_merchant_ocr >= merchant_ocr_after
+                                   and time.monotonic() >= merchant_ocr_retry_at)
 
         use_br_sc_every_x = bool(cfg.get("fishing_use_br_sc_every_x_fish", False))
         br_sc_after = max(1, int(cfg.get("fishing_br_sc_every_x_fish", 30)))
-        should_use_br_sc = use_br_sc_every_x and (fish_caught_since_br_sc >= br_sc_after)
+        should_use_br_sc = use_br_sc_every_x and (fish_caught_since_br_sc >= br_sc_after) and time.monotonic() >= br_sc_retry_at
 
         return should_sell, sell_count, should_use_merchant, should_use_br_sc, should_use_merchant_ocr
 
@@ -908,9 +935,58 @@ def run_fishing_loop(
         runtime_state_dict["fish_caught_since_merchant_ocr"] = max(0, int(fish_caught_since_merchant_ocr))
         runtime_state_dict["fish_caught_since_br_sc"] = max(0, int(fish_caught_since_br_sc))
 
-    _persist_runtime_counters()
+    def _record_catch():
+        nonlocal fish_caught_count, fish_caught_since_merchant
+        nonlocal fish_caught_since_merchant_ocr, fish_caught_since_br_sc
+        fish_caught_count += 1
+        fish_caught_since_merchant += 1
+        fish_caught_since_merchant_ocr += 1
+        fish_caught_since_br_sc += 1
+        _persist_runtime_counters()
 
+    def _run_window_actions() -> bool:
+        nonlocal fish_caught_since_merchant, fish_caught_since_merchant_ocr, fish_caught_since_br_sc
+        nonlocal merchant_ocr_retry_at
+        needs_route = bool(run_safe_window_cb and _should_continue() and _can_run()
+                           and not _handoff_pending() and run_safe_window_cb())
+        _, _, merchant_due, br_sc_due, ocr_due = _get_due_actions()
+        if merchant_due and _should_continue() and _can_run() and not _handoff_pending():
+            print(f"{log_prefix} Merchant due after {fish_caught_since_merchant} catches.")
+            ran, moved = _run_merchant_sequence_with_state()
+            if ran:
+                fish_caught_since_merchant = 0
+            if moved:
+                _persist_runtime_counters()
+                return True
+        if (ocr_due and merchant_ocr_check_cb is not None and _should_continue()
+                and _can_run() and not _handoff_pending()):
+            print(f"{log_prefix} Merchant OCR due after {fish_caught_since_merchant_ocr} catches.")
+            try:
+                if merchant_ocr_check_cb():
+                    fish_caught_since_merchant_ocr = 0
+                else:
+                    merchant_ocr_retry_at = time.monotonic() + 60.0
+            except Exception as e:
+                merchant_ocr_retry_at = time.monotonic() + 60.0
+                print(f"{log_prefix} Merchant OCR failed: {e}")
+        if br_sc_due and _should_continue() and _can_run() and not _handoff_pending():
+            print(f"{log_prefix} BR/SC due after {fish_caught_since_br_sc} catches.")
+            if _run_br_sc_sequence():
+                fish_caught_since_br_sc = 0
+        _persist_runtime_counters()
+        return needs_route
+
+    def _button_visible(probe, point):
+        try:
+            return bool(probe and probe(point))
+        except Exception:
+            return False
+
+    _persist_runtime_counters()
     last_start_fishing_click_at: float | None = None
+    recovery_attempted = False
+    result_unconfirmed = False
+    result_was_visible = False
     sct = None
     if mss is not None:
         try:
@@ -920,7 +996,6 @@ def run_fishing_loop(
 
     if print_start_stop:
         print(f"{log_prefix} started")
-        print(f"{log_prefix} using calibration: {cfg}")
         print(
             f"{log_prefix} session fish counters: total={fish_caught_count}, "
             f"merchant={fish_caught_since_merchant}, br_sc={fish_caught_since_br_sc}"
@@ -940,48 +1015,23 @@ def run_fishing_loop(
                 _set_busy(False)
                 was_runnable = False
                 last_start_fishing_click_at = None
+                result_unconfirmed = False
+                result_was_visible = False
                 time.sleep(0.05)
                 continue
 
+            _set_busy(True)
+            if not _should_continue() or not _can_run():
+                continue
+
             if not was_runnable:
-                _set_busy(True)
-                if close_chat_fn is not None:
-                    try:
-                        close_chat_fn()
-                    except Exception as e:
-                        print(f"{log_prefix} close_chat_fn error on resume: {e}")
-
-                if _state_flag("force_sell_on_next_cycle"):
-                    _set_state_flag("force_sell_on_next_cycle", False)
-                    force_sell_count = max(1, int(cfg.get("fishing_sell_how_many_fish", 1)))
-                    print(
-                        f"{log_prefix} rejoin completed; forced selling flow before fishing path "
-                        f"(selling {force_sell_count} fish)."
-                    )
-                    if not _run_sell_fish_sequence(
-                        cfg=cfg,
-                        fish_sell_count=force_sell_count,
-                        sleep_interruptible=_sleep_interruptible,
-                        should_continue=_should_continue,
-                        can_run=_can_run,
-                        activate_roblox_cb=activate_roblox_cb,
-                        close_chat_fn=close_chat_fn,
-                        set_busy_cb=_set_busy,
-                    ):
-                        continue
-                    fish_caught_count = 0
-                    _persist_runtime_counters()
-                    last_start_fishing_click_at = None
-                    was_runnable = False
-                    continue
-
-                should_sell, sell_count, should_use_merchant, should_use_br_sc, should_use_merchant_ocr = _get_due_actions()
-
-                if should_sell:
-                    print(
-                        f"{log_prefix} pending selling flow triggered before fishing path "
-                        f"after {fish_caught_count} catches (selling {sell_count} fish)."
-                    )
+                if _handoff_pending():
+                    return True
+                result_unconfirmed = False
+                result_was_visible = False
+                should_sell, sell_count, _, _, _ = _get_due_actions()
+                if _state_flag("force_sell_on_next_cycle") or should_sell:
+                    print(f"{log_prefix} Starting sale after {fish_caught_count} catches ({sell_count} selections).")
                     if not _run_sell_fish_sequence(
                         cfg=cfg,
                         fish_sell_count=sell_count,
@@ -992,108 +1042,18 @@ def run_fishing_loop(
                         close_chat_fn=close_chat_fn,
                         set_busy_cb=_set_busy,
                     ):
+                        if _should_continue() and _can_run():
+                            _sleep_interruptible(2.0)
                         continue
+                    _set_state_flag("force_sell_on_next_cycle", False)
                     fish_caught_count = 0
                     _persist_runtime_counters()
-
-                    # Re-evaluate counters after selling because merchant/BRSC counters are independent.
-                    _, _, should_use_merchant, should_use_br_sc, should_use_merchant_ocr = _get_due_actions()
-
-                    if should_use_merchant:
-                        print(f"{log_prefix} merchant flow triggered after pending selling.")
-                        merchant_ran, _ = _run_merchant_sequence_with_state()
-                        if merchant_ran:
-                            fish_caught_since_merchant = 0
-                        _persist_runtime_counters()
-                        if not merchant_ran:
-                            print(f"{log_prefix} merchant flow skipped/failed during fishing.")
-                            
-                    if should_use_merchant_ocr and merchant_ocr_check_cb is not None:
-                        print(f"{log_prefix} merchant OCR triggered after pending selling.")
-                        try:
-                            _set_busy(True)
-                            merchant_ocr_check_cb()
-                        except Exception as e:
-                            print(f"{log_prefix} merchant OCR check failure: {e}")
-                        finally:
-                            _set_busy(False)
-                            fish_caught_since_merchant_ocr = 0
-                            _persist_runtime_counters()
-
-                    if should_use_br_sc:
-                        print(f"{log_prefix} BR/SC flow triggered after pending selling.")
-                        br_sc_ran = _run_br_sc_sequence()
-                        if br_sc_ran:
-                            fish_caught_since_br_sc = 0
-                        _persist_runtime_counters()
-
-                    last_start_fishing_click_at = None
-                    was_runnable = False
-                    continue
-
-                if should_use_merchant:
-                    print(
-                        f"{log_prefix} pending merchant flow triggered before fishing path "
-                        f"after {fish_caught_since_merchant} catches."
-                    )
-                    merchant_ran, _ = _run_merchant_sequence_with_state()
-                    if merchant_ran:
-                        fish_caught_since_merchant = 0
-                    _persist_runtime_counters()
-                    if not merchant_ran:
-                        print(f"{log_prefix} merchant flow skipped/failed during fishing.")
-
-                    if should_use_br_sc:
-                        print(f"{log_prefix} BR/SC flow triggered after pending merchant.")
-                        br_sc_ran = _run_br_sc_sequence()
-                        if br_sc_ran:
-                            fish_caught_since_br_sc = 0
-                        _persist_runtime_counters()
-
-                    last_start_fishing_click_at = None
-                    was_runnable = False
-                    continue
-                    
-                if should_use_merchant_ocr and merchant_ocr_check_cb is not None:
-                    print(
-                        f"{log_prefix} pending merchant OCR flow triggered before fishing path "
-                        f"after {fish_caught_since_merchant_ocr} catches."
-                    )
-                    try:
-                        _set_busy(True)
-                        merchant_ocr_check_cb()
-                    except Exception as e:
-                        print(f"{log_prefix} merchant OCR check failure: {e}")
-                    finally:
-                        _set_busy(False)
-                        fish_caught_since_merchant_ocr = 0
-                        _persist_runtime_counters()
-                        
-                        
-                    if should_use_br_sc:
-                        print(f"{log_prefix} BR/SC flow triggered after merchant OCR.")
-                        br_sc_ran = _run_br_sc_sequence()
-                        if br_sc_ran:
-                            fish_caught_since_br_sc = 0
-                        _persist_runtime_counters()
-
-                    last_start_fishing_click_at = None
-                    was_runnable = False
-                    continue
-
-                if should_use_br_sc:
-                    print(
-                        f"{log_prefix} pending BR/SC flow triggered before fishing path "
-                        f"after {fish_caught_since_br_sc} catches."
-                    )
-                    br_sc_ran = _run_br_sc_sequence()
-                    if br_sc_ran:
-                        fish_caught_since_br_sc = 0
-                    _persist_runtime_counters()
-
-                    last_start_fishing_click_at = None
-                    was_runnable = False
-                    continue
+                    print(f"{log_prefix} Sale route complete; checking queued actions before fishing.")
+                    _run_window_actions()
+                    if _handoff_pending():
+                        return True
+                    if not _should_continue() or not _can_run():
+                        continue
 
                 if not _run_pre_fishing_sequence(
                     cfg=cfg,
@@ -1104,6 +1064,8 @@ def run_fishing_loop(
                     close_chat_fn=close_chat_fn,
                 ):
                     continue
+                if _handoff_pending():
+                    return True
                 if not _run_equip_aura_before_movement(
                     cfg=cfg,
                     sleep_interruptible=_sleep_interruptible,
@@ -1111,6 +1073,8 @@ def run_fishing_loop(
                     can_run=_can_run,
                 ):
                     continue
+                if _handoff_pending():
+                    return True
                 _non_vip = bool(cfg.get("non_vip_movement_path", False))
                 _walk_multiplier = NON_VIP_WALK_SPEED_MULTIPLIER if _non_vip else 1.0
                 _playback_mult = float(cfg.get("fishing_playback_multiplier", 1.0))
@@ -1132,55 +1096,69 @@ def run_fishing_loop(
                     if not _sleep_interruptible(0.35): break
                 if not _sleep_interruptible(0.3): continue
 
+                if _handoff_pending():
+                    return True
                 click_x, click_y = cfg["fishing_click_position"]
                 autoit.mouse_click("left", click_x, click_y, speed=3)
                 last_start_fishing_click_at = time.monotonic()
                 if not _sleep_interruptible(0.25): continue
                 was_runnable = True
-                _set_busy(False)
 
-            if (
-                was_runnable
-                and bool(cfg.get("fishing_failsafe_rejoin", False))
-                and last_start_fishing_click_at is not None
-                and (time.monotonic() - float(last_start_fishing_click_at)) >= 60.0
-            ):
-                # UI navigation failsafe
-                if not getattr(_notify_failsafe_timeout, '_ui_nav_attempted', False):
-                    print(f"{log_prefix} failsafe: 60s timeout! Attempting UI navigation to close minigame popup...")
-                    try:
-                        _autoit_key_tap("\\")
-                        if not _sleep_interruptible(1.5): continue
-                        _autoit_key_tap("s")
-                        if not _sleep_interruptible(1.5): continue
-                        _autoit_key_tap("a")
-                        if not _sleep_interruptible(1.5): continue
-                        _autoit_key_tap("enter")
-                        if not _sleep_interruptible(1.5): continue
-                        _autoit_key_tap("\\")
-                        if not _sleep_interruptible(1.0): continue
-                    except Exception as e:
-                        print(f"{log_prefix} UI nav failsafe error: {e}")
-
-                    try:
-                        click_x, click_y = cfg["fishing_click_position"]
-                        autoit.mouse_click("left", click_x, click_y, speed=3)
-                        if not _sleep_interruptible(0.3): continue
-                        print(f"{log_prefix} UI nav failsafe: clicked fish button")
-                    except Exception as e:
-                        print(f"{log_prefix} UI nav failsafe: failed to click fish button: {e}")
-
-                    last_start_fishing_click_at = time.monotonic()
-                    _notify_failsafe_timeout._ui_nav_attempted = True
-                    print(f"{log_prefix} UI nav failsafe done, retrying fishing...")
+            if last_start_fishing_click_at is not None and now - last_start_fishing_click_at >= 60.0:
+                if recovery_pending_cb and recovery_pending_cb():
+                    return True
+                if _handoff_pending():
+                    print(f"{log_prefix} Catch stalled; returning to spawn before handing off.")
+                    if _run_respawn_sequence(
+                        sleep_interruptible=_sleep_interruptible,
+                        should_continue=_should_continue,
+                        can_run=_can_run,
+                        activate_roblox_cb=activate_roblox_cb,
+                    ):
+                        return True
                     continue
+                if recovery_attempted and cfg.get("fishing_failsafe_rejoin") and on_failsafe_timeout:
+                    print(f"{log_prefix} Fishing still stalled after the local recovery; checking rejoin.")
+                    try:
+                        on_failsafe_timeout()
+                    except Exception as e:
+                        print(f"{log_prefix} Rejoin check failed: {e}")
                 else:
-                    print(f"{log_prefix} failsafe triggered: no minigame detected for 60s after UI nav failsafe!")
-                    _notify_failsafe_timeout._ui_nav_attempted = False
-                    _notify_failsafe_timeout()
-                    was_runnable = False
-                    last_start_fishing_click_at = None
+                    print(f"{log_prefix} No fishing progress for 60s; restarting the route.")
+                recovery_attempted = True
+                was_runnable = False
+                last_start_fishing_click_at = None
+                continue
+
+            if result_unconfirmed:
+                close_point = cfg["fishing_close_button_pos"]
+                cast_point = cfg["fishing_click_position"]
+                if _button_visible(result_close_visible_cb, close_point):
+                    result_was_visible = True
+                    autoit.mouse_click("left", *close_point, speed=3)
+                    if not _sleep_interruptible(0.7):
+                        continue
+                if (result_was_visible and _button_visible(cast_button_visible_cb, cast_point)
+                        and not _button_visible(result_close_visible_cb, close_point)):
+                    result_unconfirmed = False
+                    recovery_attempted = False
+                    _record_catch()
+                    if _handoff_pending():
+                        return True
+                    should_sell, _, _, _, _ = _get_due_actions()
+                    needs_route = not should_sell and _run_window_actions()
+                    if _handoff_pending():
+                        return True
+                    if should_sell or needs_route:
+                        was_runnable = False
+                        last_start_fishing_click_at = None
+                    else:
+                        autoit.mouse_click("left", *cast_point, speed=3)
+                        last_start_fishing_click_at = time.monotonic()
+                        _sleep_interruptible(0.3)
                     continue
+                time.sleep(0.15)
+                continue
 
             detect_x, detect_y = cfg["fishing_detect_pixel"]
             pixel = _get_pixel_rgb(detect_x, detect_y, sct=sct)
@@ -1198,7 +1176,6 @@ def run_fishing_loop(
             _set_busy(True)
             click_x, click_y = cfg["fishing_click_position"]
             autoit.mouse_click("left", click_x, click_y, speed=3)
-            last_start_fishing_click_at = time.monotonic()
             if not _sleep_interruptible(float(cfg.get("fishing_pre_reel_wait", 0.18))):
                 continue
 
@@ -1207,14 +1184,14 @@ def run_fishing_loop(
 
             midbar_x, midbar_y = cfg["fishing_midbar_sample_pos"]
             bar_color = _get_pixel_rgb(midbar_x, midbar_y, sct=sct)
-            start_time = time.time()
+            start_time = time.monotonic()
             # A "catch" is only counted when the reel loop actually saw the
             # minigame bar: a spurious indicator (weather effects, UI overlay)
             # used to count as a catch too and inflated the sell/merchant
             # counters.
             saw_minigame = False
 
-            while (time.time() - start_time) < 9:
+            while time.monotonic() - start_time < 9:
                 if not _should_continue() or not _can_run():
                     break
                 found = detect_colour(
@@ -1243,158 +1220,74 @@ def run_fishing_loop(
             if not _sleep_interruptible(1.0):
                 continue
 
-            close_x, close_y = cfg["fishing_close_button_pos"]
+            close_point = cfg["fishing_close_button_pos"]
+            cast_point = cfg["fishing_click_position"]
+            close_visible = saw_minigame and _button_visible(result_close_visible_cb, close_point)
+            cast_visible_before = saw_minigame and _button_visible(cast_button_visible_cb, cast_point)
+            cast_visible_after = False
             for _ in range(5):
-                autoit.mouse_click("left", close_x, close_y, speed=3)
+                if not _should_continue() or not _can_run():
+                    break
+                if cast_visible_before and not close_visible:
+                    cast_visible_after = True
+                    break
+                autoit.mouse_click("left", *close_point, speed=3)
                 if not _sleep_interruptible(0.7):
                     break
-
-            if saw_minigame:
-                fish_caught_count += 1
-                fish_caught_since_merchant += 1
-                fish_caught_since_merchant_ocr += 1
-                fish_caught_since_br_sc += 1
-            else:
-                print(f"{log_prefix} no minigame bar seen during the reel window - not counted as a catch.")
-            _persist_runtime_counters()
-
-            _set_busy(False)
-            if not _sleep_interruptible(0.42): continue
-            _set_busy(True)
+                if saw_minigame and _button_visible(cast_button_visible_cb, cast_point):
+                    if _button_visible(result_close_visible_cb, close_point):
+                        close_visible = True
+                        continue
+                    cast_visible_after = True
+                    break
 
             if not _should_continue() or not _can_run():
                 continue
 
-            use_merchant_every_x = bool(cfg.get("fishing_use_merchant_every_x_fish", False))
-            merchant_after = max(1, int(cfg.get("fishing_merchant_every_x_fish", 30)))
-            should_use_merchant = use_merchant_every_x and (fish_caught_since_merchant >= merchant_after)
+            ready = saw_minigame and (
+                cast_button_visible_cb is None
+                or (cast_visible_after and (close_visible or not cast_visible_before))
+            )
+            if saw_minigame and not cast_visible_after and cast_button_visible_cb is not None:
+                if not result_unconfirmed:
+                    print(f"{log_prefix} Fish button not confirmed after closing the result; queued actions will wait.")
+                result_unconfirmed = True
+                result_was_visible = close_visible
+            elif cast_visible_after:
+                result_unconfirmed = False
 
-            use_merchant_ocr_every_x = bool(cfg.get("fishing_use_merchant_ocr_every_x_fish", False))
-            merchant_ocr_after = max(1, int(cfg.get("fishing_merchant_ocr_every_x_fish_amt", 30)))
-            should_use_merchant_ocr = use_merchant_ocr_every_x and (fish_caught_since_merchant_ocr >= merchant_ocr_after)
+            if ready and _should_continue() and _can_run():
+                recovery_attempted = False
+                _record_catch()
 
-            use_br_sc_every_x = bool(cfg.get("fishing_use_br_sc_every_x_fish", False))
-            br_sc_after = max(1, int(cfg.get("fishing_br_sc_every_x_fish", 30)))
-            should_use_br_sc = use_br_sc_every_x and (fish_caught_since_br_sc >= br_sc_after)
-
-            if bool(cfg.get("fishing_enable_selling", False)):
-                sell_after = int(cfg.get("fishing_sell_after_x_fish", 30))
-                sell_count = int(cfg.get("fishing_sell_how_many_fish", 1))
-                if fish_caught_count >= max(1, sell_after):
-                    _set_busy(True)
-                    print(
-                        f"{log_prefix} selling flow triggered after {fish_caught_count} catches "
-                        f"(selling {max(1, sell_count)} fish)."
-                    )
-                    if not _run_sell_fish_sequence(
-                        cfg=cfg,
-                        fish_sell_count=max(1, sell_count),
-                        sleep_interruptible=_sleep_interruptible,
-                        should_continue=_should_continue,
-                        can_run=_can_run,
-                        activate_roblox_cb=activate_roblox_cb,
-                        close_chat_fn=close_chat_fn,
-                        set_busy_cb=_set_busy,
-                    ):
-                        continue
-                    fish_caught_count = 0
-                    _persist_runtime_counters()
-
-                    if should_use_merchant:
-                        print(f"{log_prefix} merchant flow triggered after selling.")
-                        merchant_ran, _ = _run_merchant_sequence_with_state()
-                        if merchant_ran:
-                            fish_caught_since_merchant = 0
-                        _persist_runtime_counters()
-                        if not merchant_ran:
-                            print(f"{log_prefix} merchant flow skipped/failed during fishing.")
-
-                    if should_use_merchant_ocr and merchant_ocr_check_cb is not None:
-                        print(f"{log_prefix} merchant OCR triggered after selling.")
-                        try:
-                            merchant_ocr_check_cb()
-                        except Exception as e:
-                            print(f"{log_prefix} merchant OCR check failure: {e}")
-                        finally:
-                            fish_caught_since_merchant_ocr = 0
-                            _persist_runtime_counters()
-
-                    if should_use_br_sc:
-                        print(f"{log_prefix} BR/SC flow triggered after selling.")
-                        br_sc_ran = _run_br_sc_sequence()
-                        if br_sc_ran:
-                            fish_caught_since_br_sc = 0
-                        _persist_runtime_counters()
-
-                    was_runnable = False
-                    last_start_fishing_click_at = None
-                    _set_busy(False)
-                    continue
-
-            if should_use_merchant:
-                print(f"{log_prefix} merchant flow triggered after {fish_caught_since_merchant} catches.")
-                merchant_ran, merchant_requires_reset = _run_merchant_sequence_with_state()
-                if merchant_ran:
-                    fish_caught_since_merchant = 0
-                _persist_runtime_counters()
-                if not merchant_ran:
-                    print(f"{log_prefix} merchant flow skipped/failed during fishing.")
-
-                if should_use_merchant_ocr and merchant_ocr_check_cb is not None:
-                    print(f"{log_prefix} merchant OCR triggered after merchant flow.")
-                    try:
-                        merchant_ocr_check_cb()
-                    except Exception as e:
-                        print(f"{log_prefix} merchant OCR check failure: {e}")
-                    finally:
-                        fish_caught_since_merchant_ocr = 0
-                        _persist_runtime_counters()
-
-                if should_use_br_sc:
-                    print(f"{log_prefix} BR/SC flow triggered after merchant.")
-                    br_sc_ran = _run_br_sc_sequence()
-                    if br_sc_ran:
-                        fish_caught_since_br_sc = 0
-                    should_use_br_sc = False
-                    _persist_runtime_counters()
-
-                if merchant_requires_reset:
-                    if not _sleep_interruptible(0.4 + _get_fishing_actions_delay_seconds(cfg)):
-                        continue
+                if _handoff_pending():
+                    return True
+                should_sell, _, _, _, _ = _get_due_actions()
+                needs_route = not should_sell and _run_window_actions()
+                if _handoff_pending():
+                    return True
+                if should_sell or needs_route:
                     was_runnable = False
                     last_start_fishing_click_at = None
                     continue
 
-            if should_use_merchant_ocr and merchant_ocr_check_cb is not None:
-                print(f"{log_prefix} merchant OCR triggered after {fish_caught_since_merchant_ocr} catches.")
-                try:
-                    merchant_ocr_check_cb()
-                except Exception as e:
-                    print(f"{log_prefix} merchant OCR check failure: {e}")
-                finally:
-                    fish_caught_since_merchant_ocr = 0
-                    _persist_runtime_counters()
-
-            if should_use_br_sc:
-                print(f"{log_prefix} BR/SC flow triggered after {fish_caught_since_br_sc} catches.")
-                br_sc_ran = _run_br_sc_sequence()
-                if br_sc_ran:
-                    fish_caught_since_br_sc = 0
-                _persist_runtime_counters()
-
+            if not _should_continue() or not _can_run():
+                continue
+            if result_unconfirmed or (_handoff_pending() and not ready and not cast_visible_after):
+                time.sleep(0.05)
+                continue
             start_x, start_y = cfg["fishing_click_position"]
             autoit.mouse_click("left", start_x, start_y, speed=3)
-            last_start_fishing_click_at = time.monotonic()
+            if ready or cast_visible_after:
+                last_start_fishing_click_at = time.monotonic()
             _sleep_interruptible(0.3)
-            _set_busy(False)
     finally:
-        _set_busy(False)
-        
-        for k in ("w", "a", "s", "d", "space"):
-            try:
-                _autoit_key_up(k)
-            except Exception:
-                pass
+        if busy_owned:
+            for k in ("w", "a", "s", "d", "space"):
+                try:
+                    _autoit_key_up(k)
+                except Exception:
+                    pass
             
         if sct is not None:
             try:
@@ -1403,6 +1296,8 @@ def run_fishing_loop(
                 pass
         if print_start_stop:
             print(f"{log_prefix} stopped")
+        _set_busy(False)
+    return False
 
 def main():
     try:
@@ -1413,5 +1308,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
-print("Sven is sick") 

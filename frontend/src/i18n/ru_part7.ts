@@ -592,4 +592,9 @@ export const RU_P7: Record<string, string> = {
         "Пути запоминают, в каком режиме (Non-VIP в Movements) они записаны. При другом режиме проигрывание автоматически подстраивается (x1.22).",
     "recorded on Non-VIP": "записан на Non-VIP",
     "recorded on VIP": "записан на VIP",
+    "Seven Radiant Moons": "Семь сияющих лун",
+    "Moon collected": "Луна получена",
+    "Moon not collected": "Луна ещё не получена",
+    "Remember is ready": "Remember доступно",
+    "Tomorrow obtained": "Tomorrow получена",
 };

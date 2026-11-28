@@ -11,6 +11,18 @@ export type Lang = "en" | "ru";
  */
 const RU: Record<string, string> = {
     ...RU_EXTRA,
+    "A note from the developer": "Сообщение от разработчика",
+    "I’m still updating EndSol Macro and adding new features. If you find a bug or something doesn’t work as expected, please report it on GitHub. I’ll look into it and work on a fix. Reports in the official Sol’s RNG Discord are easy for me to miss.": "Я продолжаю обновлять EndSol Macro и добавлять новые функции. Если заметите ошибку или что-то работает не так, напишите в GitHub Issues. Я разберусь и постараюсь исправить проблему. В официальном Discord Sol’s RNG такие сообщения легко пропустить.",
+    "I work on EndSol Macro on my own, and updates and bug fixes take time and patience. If you’d like to support my work, you can donate on Boosty or send Robux through my Roblox profile.": "Я работаю над EndSol Macro один, и обновления и исправления требуют времени и терпения. Если хотите поддержать мою работу, можете сделать донат на Boosty или отправить Robux через мой профиль Roblox.",
+    "GitHub Issues": "GitHub Issues",
+    "Support on Boosty": "Поддержать на Boosty",
+    "Send Robux": "Отправить Robux",
+    "Send Robux to the EndSol Macro developer's Roblox account. Sending requires Roblox Plus.": "Отправьте Robux на аккаунт разработчика EndSol Macro в Roblox. Для перевода нужен Roblox Plus.",
+    "Thanks for using EndSol Macro and helping me improve it!": "Спасибо, что пользуетесь EndSol Macro и помогаете мне его улучшать!",
+    "Skip this time": "Пропустить в этот раз",
+    "Close message": "Закрыть сообщение",
+    "Could not save your choice. Please try again.": "Не удалось сохранить выбор. Попробуйте ещё раз.",
+    "Drag to reorder": "Перетащите, чтобы изменить порядок",
     // ── Sidebar ──
     "Notice": "Новости",
     "Webhook": "Вебхук",
@@ -272,6 +284,15 @@ const RU: Record<string, string> = {
     "Automatically check for, download and install new releases on startup (EXE builds only). When OFF, the panel still checks on startup and shows an update notice on the Notice page.":
         "Автоматически проверять, скачивать и устанавливать новые релизы при запуске (только EXE-сборка). Когда выключено — панель всё равно проверяет обновления при старте и показывает уведомление на странице «Новости».",
     "Panel GPU acceleration": "GPU-ускорение панели",
+    "Sol's Book media cache limit": "Лимит кэша медиа Sol’s Book",
+    "50 MB to 5 GB. The oldest cached media are removed first.": "От 50 МБ до 5 ГБ. Сначала удаляются медиа, которые дольше всего не открывали.",
+    "Cache size unit": "Единица размера кэша",
+    "Search settings": "Поиск настроек",
+    "No matching settings": "Настройки не найдены",
+    "Macro Theme": "Тема панели",
+    "Event themes": "Ивентовая тематика",
+    "No seasonal theme is active.": "Сейчас сезонная тема недоступна.",
+    "Sol’s Sim": "Sol’s Sim",
     "Lets the panel use your graphics card for rendering instead of the CPU. Can noticeably improve FPS in Sol's Book and heavy pages. If the panel shows glitches or a black screen, turn this off again. Takes effect after a restart.":
         "Позволяет панели использовать видеокарту для рендеринга вместо процессора. Может заметно поднять FPS в Sol's Book и на тяжёлых страницах. Если панель начнёт глючить или покажет чёрный экран — выключите обратно. Вступает в силу после перезапуска.",
 

@@ -1,6 +1,8 @@
 interface PyWebViewApi {
   get_config(): Promise<Record<string, unknown>>;
   save_config(config: Record<string, unknown>): Promise<void>;
+  get_developer_notice_seen?(): Promise<boolean>;
+  dismiss_developer_notice?(): Promise<boolean>;
   get_multi_instance_state(): Promise<Record<string, unknown>>;
   set_multi_instance_enabled(enabled: boolean): Promise<{ success: boolean; error?: string }>;
   set_multi_instance_main(pid: number): Promise<{ success: boolean; main_pid?: number; error?: string }>;

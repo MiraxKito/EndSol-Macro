@@ -421,6 +421,7 @@ class QuestBoardMixin:
                             self._qb_process_via_scheduler,
                             name="quest_board:process",
                             priority=4,
+                            coalesce=True,
                         )
                     except Exception:
                         pass
@@ -447,6 +448,9 @@ class QuestBoardMixin:
             if not self._game_ready_for_actions():
                 return
             res = self.process_quest_board()
+            if isinstance(res, dict) and res.get("action") == "biome":
+                self._action_scheduler.enqueue_action(
+                    self._qb_process_via_scheduler, name="quest_board:process", priority=4, coalesce=True)
             try:
                 if isinstance(res, dict) and res.get("action"):
                     self.append_log(f"[QuestBoard] {res.get('action')}: {res.get('detail', '')}")
@@ -518,6 +522,9 @@ class QuestBoardMixin:
             # 2. Process each of 5 slots
             for slot_idx in range(5):
                 if not getattr(self, "detection_running", False):
+                    break
+                if self._biome_action_pending():
+                    out["action"] = "biome"
                     break
 
                 # OCR the quest name
@@ -668,8 +675,7 @@ class QuestBoardMixin:
                     return False
                 should_continue = lambda: bool(getattr(self, "detection_running", False))
                 can_run = lambda: True
-                _replay_walk_path(events, self._qb_sleep, should_continue, can_run, walk_mult)
-                if not should_continue():
+                if not _replay_walk_path(events, self._qb_sleep, should_continue, can_run, walk_mult):
                     return False
                 # Press E after walking
                 try:
@@ -739,7 +745,8 @@ class QuestBoardMixin:
     def _qb_sleep(self, seconds: float, slice_len: float = 0.05) -> bool:
         end = time.time() + max(0.0, seconds)
         while time.time() < end:
-            if not getattr(self, "detection_running", False):
+            if (not getattr(self, "detection_running", False)
+                    or getattr(self, "reconnecting_state", False)):
                 return False
             time.sleep(min(slice_len, end - time.time()))
         return True

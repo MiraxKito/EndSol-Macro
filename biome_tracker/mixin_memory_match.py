@@ -975,9 +975,7 @@ class MemoryMatchMixin:
                 eff = None
             walk_mult = eff if eff is not None else (_nv if non_vip_now else 1.0)
             speed = walk_mult * float(self._mm_get("memory_match_playback_multiplier", 1.0))
-            _replay_walk_path(events, sleep_interruptible, should_continue, can_run, speed)
-
-            if not should_continue():
+            if not _replay_walk_path(events, sleep_interruptible, should_continue, can_run, speed):
                 result["error"] = "Cancelled"
                 return result
 

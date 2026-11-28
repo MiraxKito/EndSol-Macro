@@ -14,7 +14,7 @@ let audioOwnerSeq = 0;
 type Entry = Record<string, any>;
 type MapData = Record<string, Entry>;
 type ImageItem = { url: string; caption?: string };
-type MediaRole = "art" | "ingame" | "collection" | "cutscene" | "opening" | "music";
+type MediaRole = "art" | "ingame" | "collection" | "cutscene" | "opening" | "aftermath" | "music";
 
 const normColor = (value: any) => {
   const raw = String(value ?? "#8b7cff");
@@ -533,7 +533,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
     void window.pywebview.api.get_aura_detail(selected).then((detail: Record<string, any>) => {
       if (!alive || !detail || detail.error) return;
       setAuraDetailOverrides(current => ({ ...current, [selected]: { ...current[selected], ...detail } }));
-    }).finally(() => { if (alive) setDetailLoading(false); });
+    }).catch(() => {}).finally(() => { if (alive) setDetailLoading(false); });
     return () => { alive = false; };
   }, [section, selected]);
 
@@ -646,7 +646,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
             )}
 
             {detailTab === "media" && section === "auras" ? (
-              <AuraMediaViewer images={auraImages} videoUrl={auraVideoUrl} videoKind={auraVideoKind} cutsceneNote={auraCutsceneNote} musicUrl={auraMusicUrl} musicFile={auraMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="aura" />
+              <AuraMediaViewer images={auraImages} videoUrl={auraVideoUrl} videoKind={auraVideoKind} aftermathVideos={Array.isArray(entry?.aftermath_videos) ? entry.aftermath_videos : []} cutsceneNote={auraCutsceneNote} musicUrl={auraMusicUrl} musicFile={auraMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="aura" />
             ) : detailTab === "media" && section === "biomes" ? (
               <AuraMediaViewer images={biomeImages} videoUrl={biomeVideoUrl} videoKind={biomeVideoKind} cutsceneNote={biomeCutsceneNote} musicUrl={biomeMusicUrl} musicFile={biomeMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="biome" />
             ) : section === "gauntlets" ? <>
@@ -852,6 +852,7 @@ function mediaFileName(url: string): string {
 /** What kind of media a Fandom file is — guessed from its file name + video_kind. */
 function mediaRole(url: string, videoKind?: string): MediaRole {
   const name = mediaFileName(url).toLowerCase();
+  if (videoKind === "aftermath") return "aftermath";
   if (videoKind === "opening" || name.includes("opening")) return "opening";
   if (name.includes("ingame") || name.includes("in_game") || name.includes("in-game")) return "ingame";
   if (name.includes("collection")) return "collection";
@@ -865,6 +866,7 @@ const ROLE_LABELS: Record<MediaRole, string> = {
   collection: "Collection icon",
   cutscene: "Cutscene",
   opening: "Opening cutscene",
+  aftermath: "Aftermath",
   music: "Theme music",
 };
 
@@ -878,75 +880,96 @@ async function saveMedia(url: string, setStatus: (s: string) => void) {
   } catch (e) { setStatus(`Save failed: ${e}`); }
 }
 
-function useCachedMedia(remoteUrl?: string): { src: string; state: "idle" | "loading" | "ready" | "failed" } {
-  const [src, setSrc] = useState("");
-  const [state, setState] = useState<"idle" | "loading" | "ready" | "failed">("idle");
+type MediaResult = { success?: boolean; local_url?: string; error?: string };
+type MediaLoad = { key: string; src: string; state: "idle" | "loading" | "ready" | "failed"; error?: string };
+
+const mediaRequests = new Map<string, Promise<MediaResult>>();
+
+function useCachedMedia(remoteUrl?: string, thumbnail = false) {
+  const key = remoteUrl ? (thumbnail ? "thumb:" : "full:") + remoteUrl : "";
+  const [load, setLoad] = useState<MediaLoad>({ key: "", src: "", state: "idle" });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    setSrc("");
-    if (!remoteUrl) { setState("idle"); return; }
+    if (!remoteUrl) return;
     let alive = true;
-    setState("loading");
-    window.pywebview?.api?.ensure_media_cached?.(remoteUrl).then((res: Record<string, any>) => {
+    setLoad({ key, src: "", state: "loading" });
+    let request = mediaRequests.get(key);
+    if (!request) {
+      const api = window.pywebview?.api;
+      const run = thumbnail ? api?.ensure_media_thumbnail : api?.ensure_media_cached;
+      request = Promise.resolve().then(() => run?.(remoteUrl)).then((res: MediaResult | undefined) => res || {});
+      mediaRequests.set(key, request);
+      void request.finally(() => mediaRequests.delete(key)).catch(() => {});
+    }
+    void request.then(result => {
       if (!alive) return;
-      if (res && res.success && res.local_url) { setSrc(String(res.local_url)); setState("ready"); }
-      else setState("failed");
-    }).catch(() => { if (alive) setState("failed"); });
+      if (result.success && result.local_url) {
+        setLoad({ key, src: result.local_url, state: "ready" });
+      } else {
+        setLoad({ key, src: "", state: "failed", error: result.error });
+      }
+    }).catch(() => {
+      if (alive) setLoad({ key, src: "", state: "failed" });
+    });
     return () => { alive = false; };
-  }, [remoteUrl]);
-  return { src, state };
+  }, [key, remoteUrl, thumbnail, attempt]);
+  const current = key === load.key ? load : { key, src: "", state: key ? "loading" as const : "idle" as const, error: undefined };
+  return { ...current, retry: () => setAttempt(a => a + 1) };
 }
 
-function CachedImage({ url, alt, style, onClick, placeholder }: { url?: string; alt?: string; style?: React.CSSProperties; onClick?: () => void; placeholder?: React.ReactNode }) {
-  const { src, state } = useCachedMedia(url || undefined);
-  // Deterministic source order: the local cache FIRST, the raw wiki URL only
-  // after the cache resolved or failed, then the placeholder. The old flow
-  // rendered the direct CDN URL while the cache call was still in flight —
-  // Cloudflare rejected it instantly and the image was declared dead before
-  // the good local copy could ever appear (why full GIFs "never loaded" while
-  // thumbnails, whose URL swap arrives later, worked fine).
-  const [usedDirect, setUsedDirect] = useState(false);
-  const [dead, setDead] = useState(false);
-  useEffect(() => { setUsedDirect(false); setDead(false); }, [url]);
-  const fallback = placeholder ?? (
-    <div style={{
-      ...style, display: "grid", placeItems: "center", minHeight: 48,
-      background: "rgba(255,255,255,.05)", color: "rgba(226,232,240,.5)", fontSize: 18, lineHeight: 1,
-    }}>✧</div>
-  );
-  if (!url || dead) return <>{fallback}</>;
-  const usingDirect = usedDirect || state === "failed";
-  const effective = usingDirect ? url : src;
-  if (!effective) return <>{fallback}</>; // cache still resolving — hold
-  return (
-    <img
-      src={effective}
-      alt={alt}
-      onClick={onClick}
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-      referrerPolicy="no-referrer"
-      onError={() => { if (!usingDirect) setUsedDirect(true); else setDead(true); }}
-      style={{ display: "block", ...style }}
-    />
-  );
+function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false, staticOnly = false }: {
+  url?: string; alt?: string; style?: React.CSSProperties; onClick?: () => void;
+  placeholder?: React.ReactNode; thumbnail?: boolean; staticOnly?: boolean;
+}) {
+  const { src, state, error, retry } = useCachedMedia(url, thumbnail);
+  const [failedSource, setFailedSource] = useState("");
+  const [directFailed, setDirectFailed] = useState(false);
+  useEffect(() => { setFailedSource(""); setDirectFailed(false); }, [url]);
+  const loading = state === "loading";
+  const useDirect = !staticOnly && (state === "failed" || (!!src && failedSource === src));
+  const effective = useDirect ? url : src !== failedSource ? src : "";
+  const failed = directFailed || state === "failed" || (!!src && failedSource === src);
+  if (!url || !effective || directFailed) {
+    if (placeholder) return <span title={loading ? "Loading image…" : failed ? error || "Image unavailable" : undefined}>{placeholder}</span>;
+    return <div style={{ ...style, display: "grid", placeItems: "center", minHeight: 48, textAlign: "center", color: "var(--text-secondary)" }}
+      role={loading ? "status" : undefined}>
+      {loading ? "Loading image…" : failed && !thumbnail ? (
+        <div>
+          <div>{error || "Image unavailable"}</div>
+          <button className="btn" onClick={e => { e.stopPropagation(); setFailedSource(""); setDirectFailed(false); retry(); }}>Retry</button>
+        </div>
+      ) : <span title={error || (failed ? "Image unavailable" : undefined)}>✧</span>}
+    </div>;
+  }
+  return <img
+    src={effective} alt={alt} onClick={onClick} loading={thumbnail ? "lazy" : "eager"}
+    decoding="async" draggable={false} referrerPolicy="no-referrer"
+    onError={() => { if (useDirect) setDirectFailed(true); else setFailedSource(effective); }}
+    style={{ display: "block", ...style }}
+  />;
 }
 
-function CachedThumb({ url, alt, style, placeholder, staticOnly }: { url?: string; alt?: string; style?: React.CSSProperties; placeholder?: React.ReactNode; staticOnly?: boolean }) {  const [previewSrc, setPreviewSrc] = useState<string>("");
+function CachedThumb({ url, alt, style, placeholder, staticOnly }: {
+  url?: string; alt?: string; style?: React.CSSProperties; placeholder?: React.ReactNode; staticOnly?: boolean;
+}) {
+  const container = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
   useEffect(() => {
-    setPreviewSrc("");
-    if (!url) return;
-    let alive = true;
-    window.pywebview?.api?.ensure_media_thumbnail?.(url).then((res: Record<string, any>) => {
-      if (!alive) return;
-      if (res && res.success && res.local_url) setPreviewSrc(String(res.local_url));
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [url]);
-
-  // staticOnly keeps animated GIFs out of thumbnail grids: a dozen live GIFs
-  // decode on the CPU and tank FPS on weak GPUs. The active media still plays.
-  return <CachedImage url={previewSrc || (staticOnly ? "" : url)} alt={alt} style={style} placeholder={placeholder} />;
+    const element = container.current;
+    if (!element || visible) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "100px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [visible]);
+  return <span ref={container} style={{ display: "grid", placeItems: "center", width: style?.width ?? "100%", height: style?.height, minHeight: 16 }}>
+    <CachedImage key={url} url={visible ? url : undefined} alt={alt} style={style} placeholder={placeholder}
+      thumbnail staticOnly={staticOnly} />
+  </span>;
 }
 
 /* Volume slider styled like the seek bar (flat track, small angular thumb)
@@ -964,8 +987,9 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
   source?: string;
   sourceName?: string;
 }) {
-  const { src, state } = useCachedMedia(url);
-  const audioSrc = src || url;
+  const { src, state, error } = useCachedMedia(url);
+  const [audioFallback, setAudioFallback] = useState(false);
+  const audioSrc = audioFallback || state === "failed" ? url : src;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadedSrc = useRef<string>("");
   const prevUrl = useRef<string>("");
@@ -980,6 +1004,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
   const title = fileLabel ? prettyName(fileLabel) : prettyName(mediaFileName(url));
   // The built-in player: the track can be added to it from here.
   const player = useMusicPlayer();
+  const trackId = fileLabel || url;
   const ownerId = useMemo(() => `${BOOK_MUSIC_OWNER}:${++audioOwnerSeq}`, []);
 
   // A tab/entry switch swaps the src under the same element: the browser
@@ -987,6 +1012,14 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
   // button kept lying (and the first click seemed dead). Reset on track
   // change and keep the icon in sync with the real element state.
   useEffect(() => {
+    const el = audioRef.current;
+    if (el && loadedSrc.current) {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+      loadedSrc.current = "";
+    }
+    setAudioFallback(false);
     setPlaying(false);
     setCurrent(0);
     setDuration(0);
@@ -1067,23 +1100,16 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
         <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, opacity: .75 }}>
           {state === "loading" ? "Fetching…" : state === "ready" ? "✓ Cached" : state === "failed" ? "Streaming" : ""}
           {saveState ? <span>{saveState}</span> : null}
-          <button
+          {!player.isFavorite(trackId, url) && <button
             className="btn"
             style={{ padding: "3px 10px", fontSize: 12, borderRadius: "4px" }}
             onClick={() => {
-              const id = fileLabel || url;
-              if (player.isFavorite(id)) {
-                setSaveState("Already in the player");
-              } else {
-                player.addTrack({ id, title: title || fileLabel || url, url, source, source_name: sourceName });
-                setSaveState("Added to the player");
-              }
-              setTimeout(() => setSaveState(""), 2500);
+              player.addTrack({ id: trackId, title, url, source, source_name: sourceName });
             }}
             title="Add this track to the music player"
           >
             ＋
-          </button>
+          </button>}
           <button className="btn" style={{ padding: "3px 10px", fontSize: 12, borderRadius: "4px" }} onClick={() => void saveMedia(url, setSaveState)} title="Save music to disk">💾</button>
         </span>
       </div>
@@ -1091,6 +1117,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
         <button
           className="btn btn-accent"
           onClick={toggle}
+          disabled={!audioSrc}
           title={playing ? "Pause" : "Play"}
           style={{ borderRadius: "4px", padding: "5px 14px", fontWeight: 600, minWidth: 50, flex: "0 0 auto" }}
         >
@@ -1134,6 +1161,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
       <audio
         ref={audioRef}
         preload="metadata"
+        onError={() => { if (src) setAudioFallback(true); }}
         onPlay={() => { setPlaying(true); claimAudio(ownerId); }}
         onPause={() => { setPlaying(false); releaseAudio(ownerId); }}
         onEnded={() => { setPlaying(false); setCurrent(0); releaseAudio(ownerId); }}
@@ -1145,6 +1173,8 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
         onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
         style={{ display: "none" }}
       />
+      {state === "loading" && <div className="form-hint" role="status">Loading audio…</div>}
+      {state === "failed" && error && <div className="form-hint">{error}</div>}
     </div>
   );
 }
@@ -1218,12 +1248,10 @@ function BiomePreview({ item }: { item: ImageItem }) {
   );
 }
 
-function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, musicFile, name, accent, source }: { images: ImageItem[]; videoUrl?: string; videoKind?: string; cutsceneNote?: string; musicUrl?: string; musicFile?: string; name: string; accent: string; source?: string }) {
+function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cutsceneNote, musicUrl, musicFile, name, accent, source }: { images: ImageItem[]; videoUrl?: string; videoKind?: string; aftermathVideos?: { url: string; file?: string }[]; cutsceneNote?: string; musicUrl?: string; musicFile?: string; name: string; accent: string; source?: string }) {
   type MediaItem = { kind: "image" | "video"; url: string; remoteUrl?: string; role: MediaRole; caption: string };
-  const videoCached = useCachedMedia(videoUrl || undefined);
   const [videoFallback, setVideoFallback] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const videoSrc = (!videoFallback && videoCached.src) ? videoCached.src : (videoUrl || "");
 
   // The cutscene takes the single audio slot: when it starts, the music
   // player of the book and the built-in player stop.
@@ -1239,13 +1267,15 @@ function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, 
       const role = mediaRole(im.url);
       return { kind: "image" as const, url: im.url, role, caption: im.caption || ROLE_LABELS[role] };
     }),
-    ...(videoSrc ? [{
+    ...(videoUrl ? [{
       kind: "video" as const,
-      url: videoSrc,
-      remoteUrl: videoUrl || "",
-      role: mediaRole(videoUrl || "", videoKind),
+      url: videoUrl,
+      remoteUrl: videoUrl,
+      role: mediaRole(videoUrl, videoKind),
       caption: videoKind === "opening" ? "Opening cutscene" : "Cutscene video",
     }] : []),
+    ...aftermathVideos.filter(video => typeof video?.url === "string" && video.url && video.url !== videoUrl)
+      .map(video => ({ kind: "video" as const, url: video.url, remoteUrl: video.url, role: "aftermath" as const, caption: "Aftermath" })),
   ];
   const [idx, setIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -1253,7 +1283,7 @@ function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, 
   const [isFull, setIsFull] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
-  const listKey = images.map(im => im.url).join("|") + "|" + (videoSrc || "");
+  const listKey = items.map(item => item.url).join("|");
   const [saveState, setSaveState] = useState("");
 
   useEffect(() => { setIdx(0); setZoom(1); setPan({ x: 0, y: 0 }); setIsFull(false); setVideoFallback(false); }, [listKey]);
@@ -1278,11 +1308,15 @@ function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, 
     return () => window.removeEventListener("keydown", onKey);
   }, [items.length]);
 
+  const active = items[Math.min(idx, Math.max(0, items.length - 1))];
+  const activeVideoUrl = active?.kind === "video" ? active.url : "";
+  const videoCached = useCachedMedia(activeVideoUrl || undefined);
+  useEffect(() => { setVideoFallback(false); }, [activeVideoUrl]);
+  const videoSrc = videoFallback || videoCached.state === "failed" ? activeVideoUrl : videoCached.src;
+
   if (!items.length && !musicUrl) {
     return <div className="form-hint" style={{ padding: 18 }}>No media available for this entry.</div>;
   }
-
-  const active = items[Math.min(idx, Math.max(0, items.length - 1))];
 
   const onWheel = (e: React.WheelEvent) => {
     if (active?.kind !== "image") return;
@@ -1308,7 +1342,7 @@ function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, 
   const mediaEl = () => !active ? null : active.kind === "video" ? (
     <video
       key={active.url}
-      src={active.url}
+      src={videoSrc || undefined}
       controls
       preload="metadata"
       ref={(el) => { videoRef.current = el; }}
@@ -1382,11 +1416,11 @@ function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, 
         </div>
       )}
 
-      {videoUrl && (
+      {activeVideoUrl && (
         <div style={{ marginTop: 6, fontSize: 12, color: "var(--text-secondary)" }}>
           {videoCached.state === "loading" ? "⏳ Preparing the video (cached for reliable playback)…"
             : videoCached.state === "ready" ? "✓ Playing from the local cache — works offline"
-            : videoCached.state === "failed" ? "⚠ Could not cache — playing directly"
+            : videoCached.state === "failed" ? videoCached.error || "Could not cache the video"
             : ""}
           {saveState ? ` · ${saveState}` : ""}
         </div>
@@ -1414,9 +1448,9 @@ function AuraMediaViewer({ images, videoUrl, videoKind, cutsceneNote, musicUrl, 
               title={item.caption}
               style={{ padding: 0, position: "relative", border: i === idx ? `2px solid ${accent}` : "2px solid transparent", background: "rgba(255,255,255,.06)", cursor: "pointer", lineHeight: 0, borderRadius: "4px", overflow: "hidden" }}
             >
-              <CachedThumb url={item.url} alt={item.caption} staticOnly
+              {item.kind === "video" ? <div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} /> : <CachedThumb url={item.url} alt={item.caption} staticOnly
                 placeholder={<div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} />}
-                style={{ width: "100%", height: 84, objectFit: "cover", background: "rgba(255,255,255,.05)" }} />
+                style={{ width: "100%", height: 84, objectFit: "cover", background: "rgba(255,255,255,.05)" }} />}
               <span style={{ position: "absolute", top: 3, left: 3, fontSize: 8.5, letterSpacing: ".05em", textTransform: "uppercase", padding: "1px 5px", borderRadius: 3, background: "rgba(10,8,20,.78)", color: accent, fontWeight: 600, lineHeight: 1.5 }}>
                 {ROLE_LABELS[item.role]}
               </span>

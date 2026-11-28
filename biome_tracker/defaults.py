@@ -19,6 +19,19 @@ def _default_biome_overrides() -> dict:
     return default_biome_overrides()
 
 
+SOL_BOOK_CACHE_DEFAULT_MB = 300
+SOL_BOOK_CACHE_MIN_MB = 50
+SOL_BOOK_CACHE_MAX_MB = 5 * 1024
+
+
+def normalize_sol_book_cache_mb(value):
+    try:
+        size = round(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return SOL_BOOK_CACHE_DEFAULT_MB
+    return max(SOL_BOOK_CACHE_MIN_MB, min(SOL_BOOK_CACHE_MAX_MB, size))
+
+
 DEFAULT_CONFIG: dict = {
     # ── Webhook / Private server (user must fill) ────────────────────
     "webhook_urls": [],                 # list[str] — Discord webhook URLs
@@ -54,6 +67,7 @@ DEFAULT_CONFIG: dict = {
     "auto_reconnect": False,
     # Panel UI language ("en" | "ru") - set from Other Features -> System Settings.
     "panel_language": "en",
+    "sol_book_media_cache_mb": SOL_BOOK_CACHE_DEFAULT_MB,
     # Silent-disconnect watchdog threshold (seconds of Roblox log silence).
     "auto_reconnect_interval": "30",
 

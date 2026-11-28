@@ -38,7 +38,7 @@
     "name": "Biome Selector",
     "category": "Tools",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/0/01/BiomeSelectorView.gif/revision/latest?cb=20260118133756",
-    "how_to_get": "To craft the Biome Selector, the player must first unlock its recipe through the achievement: \"Access Granted\" which is obtained by triggering the Cyberspace biome.",
+    "how_to_get": "To craft the Biome Selector, the player must first unlock its recipe through the achievement: \"Access Granted\" which is obtained by triggering the Cyberspace biome. After unlocking its recipe, you can craft it by using Biome Randomizer and Cyber Technology, which can also be obtained through the achievement “Access Granted”.",
     "usage": "Allows the player to select a Normal Biome to spawn.",
     "description": "A device engineered with [Cyber City]'s advanced technology, it reads the data stored in the Biome Data Drive and recreates the biome in the space around the device.",
     "flags": [
@@ -77,7 +77,7 @@
   "Diver Potion": {
     "name": "Diver Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e0/DiverPotTransparent.webp/revision/latest?cb=20250403072824",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/d/de/DiverPotion.png/revision/latest?cb=20261119033327",
     "how_to_get": "The Diver Potion can be obtained by brewing it at Stella's Cauldron. | Recipe: 20x Speed Potion, 1x Nautilus",
     "usage": "+40% Roll Speed — lasts 10 minutes",
     "description": "Let's dive into the Water.Gives you 10 minutes of [Dived]",
@@ -185,7 +185,7 @@
   "Fortune Potion I": {
     "name": "Fortune Potion I",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/Fortune1Potion.png/revision/latest?cb=20240310055622",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/Fortune1Potion.png/revision/latest?cb=20261119031302",
     "how_to_get": "",
     "usage": "+50% Luck — lasts 300 Seconds",
     "description": "Gives you 5 minutes of [Fortune I]: +50% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
@@ -202,7 +202,7 @@
   "Fortune Potion II": {
     "name": "Fortune Potion II",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3e/Fortune2Potion.png/revision/latest?cb=20240310063822",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3e/Fortune2Potion.png/revision/latest?cb=20261119031333",
     "how_to_get": "",
     "usage": "+75% Luck — lasts 300 Seconds",
     "description": "Gives you 5 minutes of [Fortune II]: +75% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
@@ -219,7 +219,7 @@
   "Fortune Potion III": {
     "name": "Fortune Potion III",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/73/Fortune3Potion.png/revision/latest?cb=20240310063834",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/73/Fortune3Potion.png/revision/latest?cb=20261119031429",
     "how_to_get": "",
     "usage": "+100% Luck — lasts 300 Seconds",
     "description": "Gives you 5 minutes of [Fortune III]: +100% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
@@ -315,7 +315,7 @@
   "Godlike Potion": {
     "name": "Godlike Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ea/Godlike_pot.webp/revision/latest?cb=20250403075753",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/6/63/GodlikePotion.png/revision/latest?cb=20261119033515",
     "how_to_get": "The Godlike Potion is obtainable through brewing at Stella's Cauldron. However it can also be bought from FischI's daily shop. | Recipe: 1x Godly Potion (Zeus), 1x Godly Potion (Hades), 1x Godly Potion (Poseidon), 600x Lucky Potion",
     "usage": "+40,000,000% Luck (400,000 Luck) — lasts 1 Roll",
     "description": "Drinking this potion blesses you with the power of 3 LORDS. Gives you [Deification]",
@@ -335,7 +335,7 @@
   "Godly Potion (Hades)": {
     "name": "Godly Potion (Hades)",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ed/GodHadesPotion.png/revision/latest?cb=20250402162426",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ed/GodHadesPotion.png/revision/latest?cb=20261119032653",
     "how_to_get": "Godly Potion (Hades) is used in brewing with the Cauldron in the cave, and can be used to make the following: | Recipe: 50x Lucky Potion, 1x Hades, 6x Diaboli, 6x Bleeding",
     "usage": "+300% Luck, -10% Roll Speed — lasts 4 Hours",
     "description": "Gives you 4 hours of [Lord of Hell]",
@@ -355,7 +355,7 @@
   "Godly Potion (Poseidon)": {
     "name": "Godly Potion (Poseidon)",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b3/GodPoseidonPotion.png/revision/latest?cb=20250402162310",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b3/GodPoseidonPotion.png/revision/latest?cb=20261119032626",
     "how_to_get": "Godly Potion (Poseidon) is used in brewing with the Cauldron in the cave, and can be used to make the following: | Recipe: 50x Speed Potion, 1x Poseidon, 1x Nautilus, 1x Aquatic",
     "usage": "-50% Luck, +75% Roll Speed — lasts 4 Hours",
     "description": "Gives you 4 hours of [Lord of Sea]",
@@ -375,7 +375,7 @@
   "Godly Potion (Zeus)": {
     "name": "Godly Potion (Zeus)",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/6/60/GodZeusPOT.png/revision/latest?cb=20250402162028",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/45/GodZeusPotion.png/revision/latest?cb=20261119032549",
     "how_to_get": "Godly Potion (Zeus) is used in brewing with the Cauldron in the cave, and can be used to make the following: | Recipe: 25x Lucky Potion, 25x Speed Potion, 1x Zeus, 1x Stormal, 15x Wind",
     "usage": "+200% Luck, +30% Roll Speed — lasts 4 Hours",
     "description": "Gives you 4 hours of [Lord of Sky]",
@@ -396,7 +396,7 @@
   "Haste Potion I": {
     "name": "Haste Potion I",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/6/60/Haste1Potion.png/revision/latest?cb=20240310063854",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/6/60/Haste1Potion.png/revision/latest?cb=20261119031047",
     "how_to_get": "",
     "usage": "+20% Roll Speed — lasts 5 Minutes",
     "description": "Gives you 5 minutes of [Haste I]: +20% Roll Speed",
@@ -413,7 +413,7 @@
   "Haste Potion II": {
     "name": "Haste Potion II",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/1/1b/Haste2Potion.png/revision/latest?cb=20240310063901",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/1/1b/Haste2Potion.png/revision/latest?cb=20261119031128",
     "how_to_get": "",
     "usage": "+25% Roll Speed — lasts 5 Minutes",
     "description": "Gives you 5 minutes of [Haste II]: +25% Roll Speed",
@@ -430,7 +430,7 @@
   "Haste Potion III": {
     "name": "Haste Potion III",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/43/Haste_Potion_III.GIF/revision/latest?cb=20240411074036",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/52/Haste3Potion.png/revision/latest?cb=20261119031157",
     "how_to_get": "",
     "usage": "+30% Roll Speed — lasts 5 Minutes",
     "description": "Gives you 5 minutes of [Haste III]: +30% Roll Speed",
@@ -447,7 +447,7 @@
   "Heavenly Potion": {
     "name": "Heavenly Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ea/Heavenly2Potion.png/revision/latest?cb=20240310063930",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ea/Heavenly2Potion.png/revision/latest?cb=20261119032339",
     "how_to_get": "Heavenly Potion can currently be obtained by completing the: \"When is payday??“ Achievement for two, the: \"Perfect Attendance\" Achievement to receive five, #DAY100 Achievement to receive 15, the \"Touch the grass\" Achievement or the \"Eternal time...\" Achievement, or by brewing it in Stella's Cauldron. The cauldron can be found by either entering through a portal to Stella’s cave after finishing her quest, or by entering the cave located inside of the waterfall, and completing the obby, to reach Stella’s hideout. The Heavenly Potion can also be bought from the Jester for 1000P. It can also obtained by completing certain event quests, Previously before the halloween event ended, it can be bought from Jack The Pumpkin costing 500 Pump Tokens It can also be obtained via Potion Gift Boxes, and can also be obtained by collecting it after it spawns in Dreamspace. | Recipe: 250x Lucky Potion, 2x Celestial, 1x Exotic, 2x Powered, 5x Quartz",
     "usage": "+15,000,000% Luck (150,000 luck) — lasts 1 Roll",
     "description": "Gives you [Heavenly]: +150,000 Luck for Next 1 Roll",
@@ -502,7 +502,7 @@
   "Huge Fortune Potion I": {
     "name": "Huge Fortune Potion I",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/Fortune1Potion.png/revision/latest?cb=20240310055622",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/Fortune1Potion.png/revision/latest?cb=20261119031302",
     "how_to_get": "",
     "usage": "+50% Luck — lasts 1 hour",
     "description": "Gives you 1 hour of [Fortune I]: +50% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
@@ -536,7 +536,7 @@
   "Jewelry Potion": {
     "name": "Jewelry Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/7b/Jewelry.png/revision/latest?cb=20250402095438",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/0/0d/JewelryPotion.png/revision/latest?cb=20261119033241",
     "how_to_get": "The Jewelry Potion can be obtained by brewing it at Stella's Cauldron. | Recipe: 20x Lucky Potion, 1x Aquamarine, 1x Sapphire, 1x Gilded, 1x Emerald, 1x Ruby, 1x Topaz",
     "usage": "+120% Luck — lasts 10 Minutes",
     "description": "A combination of Shiny Jewels, that's more than Golden! Gives you 10 minutes of [Brilliant]",
@@ -570,7 +570,7 @@
   "Lucky Potion": {
     "name": "Lucky Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b2/LuckyPotion.png/revision/latest?cb=20240121132109",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b2/LuckyPotion.png/revision/latest?cb=20261119030016",
     "how_to_get": "The Lucky Potion is the most common spawnable potion. Methods of obtainment include:; Found randomly around the map.; Purchased from Mari for 1,000 Coins each.; Bought from the Jester for 1 Dark Point each.; Purchased from Captain Flarg’s shop for 25 Fish Points each.; Can be purchased from FischI's for 100 Coins or 1 Dark Point each.; Obtained from Quest Board.; Obtained from Achievements.; Obtained from Daily Quests.; As a reward from the Memory Match (from 100 to 200 Lucky Potion).; Included in the Starter Pack.; Can be obtained from Potion Chest, Rare Potion Chest and Mega Potion Chest.; As a reward in both the normal and infinite phases of the Season Pass.; By having RIA Points at the end of the 2024 RIA Event (gives 1 for each RIA Points you have).; By using a Gear Basing (gives 20 per use).; Bought from event NPCs.; Can be obtained from Potion Gift Box, Potion Ice Box, Uncommon Potion Ice Box, Legendary Potion Ice Box.",
     "usage": "+25% Luck — lasts 60 Seconds",
     "description": "Gives you 1 minute of [Lucky]: +25% Luck Total Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
@@ -652,7 +652,7 @@
   "Mixed Potion": {
     "name": "Mixed Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/43/Mixed_potion.png/revision/latest?cb=20240630100455",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/23/MixedPotion.png/revision/latest?cb=20261119032754",
     "how_to_get": "Mixed Potion can be obtained from the traveling merchant, Mari, for 3000 coins per potion.",
     "usage": "+25% Luck & +10% Quick Roll — lasts 180 Seconds",
     "description": "Gives you 3 minutes of [Lucky] and [Quick Roll] [Lucky]: +25% Luck [Quick Roll]: +10% Roll Speed",
@@ -675,7 +675,7 @@
   "Oblivion Potion": {
     "name": "Oblivion Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/21/OblivionPotionRender.png/revision/latest?cb=20240707232251",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4a/OblivionPotion.png/revision/latest?cb=20261119032851",
     "how_to_get": "The Oblivion Potion is obtainable from the traveling merchant, Jester, who has a spawn rate of 1 in 10 (10%) every 15-45 minutes. The player is able to purchase an Oblivion Potion from Jester for 5 Void Coins, and from Fischl for 3,500,000 Coins or 70,000 Dark Points. You can also obtain this potion via the 20, 30, 50 and 100 million roll achievements which give one, two, five and ten of them respectfully. The Update Packages, which refresh every major update, provide Potion Chests which have a chance of obtaining an Oblivion Potion. During the Winter 2025 event, it was possible to have rolled the Oblivion Potion from Potion Gift Boxes, with a 0.09% chance from the Normal Potion Gift Box, a 0.42% chance from the Rare Potion Gift Box, and a 2.82% chance from the Mega Potion Gift Box.",
     "usage": "60,000,000% (+600,000 Luck) — lasts Next 1 Roll",
     "description": "Gives you [Oblivion] status [Oblivion]: +600,000 Luck for Next 1 Roll Also allows you to obtain [????????] with chance of 1 in 2,000 And [Memory] with chance of 1 in 100",
@@ -698,7 +698,7 @@
   "Potion of Bound": {
     "name": "Potion of Bound",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a4/Potionofbound.png/revision/latest?cb=20250401162038",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/87/PotionofBound.png/revision/latest?cb=20261119033607",
     "how_to_get": "The Potion of Bound can be obtained by either brewing it at Stella's Cauldron, completing the “Play in Null” Daily Quest, completing \"Finding a person\" quest from a Quest Board, completing the \"A Sincere Person\", \"Waste of Time\" and \"Professional Helper\" achievements, progressing in the Season Pass, buying it from Captain Flarg for 2000 Fish Points, buying it from Jester with 500 Void Points, buying it from Fischl for 75000 coins or 350 Void Points or from the Memory Match. | Recipe: 1 in 200,000x Bounded, 1 in 73,500 (1 in 24,500 in Snowy)x Permafrost, 1 in 9,200x Lost Soul, Foundx Lucky Potion",
     "usage": "+5,000,000% Luck (+50,000 Luck) — lasts 1 Roll",
     "description": "A potion that is so Powerful it got BOUNDED. Gives you [Binding]:+50,000 Luck for Next 1 Roll",
@@ -718,7 +718,7 @@
   "Potion of the Dune": {
     "name": "Potion of the Dune",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3c/PotionOfDune.gif/revision/latest?cb=20250824155556",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/2e/PotionoftheDune.png/revision/latest?cb=20261119071853",
     "how_to_get": "The Potion of the Dune can be obtained by the Season II Pass or by defeating Crawler. The Potion of the Dune can only be obtained via theCrawler boss seven times per week (resets on Sunday) guaranteed, and then with an 8% chance afterwards.",
     "usage": "+10,000 luck — lasts 1 Roll",
     "description": "Gives you [Burrower's Gift] status [Burrower's Gift]: +10,000 Luck for the Next 1 Roll Also allows you to obtain [????????] with a chance of 1 in 1,000 ^ Chances are not affected by Lucks",
@@ -765,7 +765,7 @@
   "Rage Potion": {
     "name": "Rage Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a7/Ragepotiongif.gif/revision/latest?cb=20250904131918",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e7/RagePotion.png/revision/latest?cb=20261119033025",
     "how_to_get": "The Rage Potion can be obtained by brewing it at Stella's Cauldron. | Recipe: Craftedx Speed Potion, 1 in 1004x Diaboli, 1 in 128x Rage",
     "usage": "+35% Roll Speed — lasts 10 minutes",
     "description": "A potion that somehow makes you Angry. Gives you 10 minutes of [Raged]",
@@ -784,7 +784,7 @@
   "Raid Potion": {
     "name": "Raid Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/c8/RaidPotion.gif/revision/latest?cb=20250904123658",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/f9/RaidPotion.png/revision/latest?cb=20261119033730",
     "how_to_get": "",
     "usage": "+100% Luck — lasts 15 Minutes",
     "description": "Gives you 15 minutes of [RaidPotionBuff]: +100% Luck",
@@ -818,10 +818,10 @@
   "Random Potion Sack": {
     "name": "Random Potion Sack",
     "category": "Chests",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/cf/Random_Potion_Sack.png/revision/latest?cb=20241227170714",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/5f/RandomPotionSack.png/revision/latest?cb=20261119035619",
     "how_to_get": "",
     "usage": "",
-    "description": "Random Potion Sack is an item that can be bought from the Jester for ten Dark Points, and has a max stock of ten. When used, it gives a random potion to the player. It could also be bought from Jack The Pumpkin during the Halloween Event for 10 Pump Tokens, with a max stock of 1000, It could also be bought from Lime's Easter Shop during the Easter 2026 event for 100 easter coins, and it could be bought from the Summer 2026 event in Lime's shop for 100 Summer Points.",
+    "description": "Random Potion Sack is an item that can be bought from the Jester for ten Dark Points, and it has a max stock of ten. When used, it gives a random potion to the player. It could also be bought from Jack The Pumpkin during the Halloween Event for 10 Pump Tokens, with a max stock of 1000, It could also be bought from Lime's Easter Shop during the Easter 2026 event for 100 easter coins, and it could be bought from the Summer 2026 event in Lime's shop for 100 Summer Points.",
     "flags": [
       "fandom"
     ],
@@ -831,7 +831,7 @@
   "Red Moon Potion I": {
     "name": "Red Moon Potion I",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/c2/RMoonPotOne.gif/revision/latest?cb=20260530213955",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/RedMoonPotion1.png/revision/latest?cb=20261119033811",
     "how_to_get": "The Red Moon Potion I can be obtained by defeating the The Amalgamation, aswell as from the Season VII Pass. The Red Moon Potion I can only be obtained via The Amalgamation 7 times per week (resets on sunday) guaranteed, and with an 6% chance afterwards.",
     "usage": "+11,000 Luck — lasts 1 Roll",
     "description": "Gives you [Fragmented Moonlight] status. [Fragmented Moonlight]: 11,000 Luck for Next 1 Roll Also allows you to obtain [????????] with chance of 1 in 1,000 ^ Chances are not affected by Lucks",
@@ -843,7 +843,7 @@
   "Red Moon Potion II": {
     "name": "Red Moon Potion II",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/0/0f/Red_moon_potion_II.gif/revision/latest?cb=20260601071542",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/cc/RedMoonPotion2.png/revision/latest?cb=20261119033843",
     "how_to_get": "To obtain Red Moon Potion II, the player must defeat The Amalgamation's Hell Mode, or from the Season VII Pass. It can also be obtain through the 02. Amalgamation achievement which also gives 1 Red Moon Potion II.",
     "usage": "+200,000 Luck — lasts 1 Roll",
     "description": "Gives you [絶滅] status. [絶滅]: +200,000 Luck for Next 1 Roll Also allows you to obtain [????????] with chance of 1 in 100 ^ Chances are not affected by Lucks",
@@ -855,7 +855,7 @@
   "Rune of Corruption": {
     "name": "Rune of Corruption",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/7d/Rune_of_Corruption_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503133043",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/1/10/RuneofCorruption.png/revision/latest?cb=20261119034836",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Corruption]: Allows you to roll Corruption Auras with Native Rarity Regardless of Current Biome",
@@ -866,7 +866,7 @@
   "Rune of Dust": {
     "name": "Rune of Dust",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/8f/Rune_of_Dust_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503132534",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/c0/RuneofDust.png/revision/latest?cb=20261119034647",
     "how_to_get": "Achievements Jester Random Rune Chest The Crawler (Removed) Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Dust]: Allows you to roll Sandstorm Auras with Native Rarity Regardless of Current Biome",
@@ -888,7 +888,7 @@
   "Rune of Everything": {
     "name": "Rune of Everything",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/fc/Rune_of_Everything_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503133103",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/20/RuneofEverything.png/revision/latest?cb=20261119035232",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "A powerful stone containing the magic of all the runes put together. Gives you 5 minutes of [Rune of Everything]: Allows you to roll Every Biome Amplified Auras at Native Rarity. Does Not include Rare Biome(Glitched, Dreamspace, Cyberspace, Singularity) Auras.",
@@ -899,7 +899,7 @@
   "Rune of Frost": {
     "name": "Rune of Frost",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4e/Rune_of_Frost_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503132258",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/43/RuneofFrost.png/revision/latest?cb=20261119034449",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Frost]: Allows you to roll Snowy Auras with Native Rarity Regardless of Current Biome",
@@ -910,7 +910,7 @@
   "Rune of Galaxy": {
     "name": "Rune of Galaxy",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/bc/Rune_of_Galaxy_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503132631",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e0/RuneofGalaxy.png/revision/latest?cb=20261119034803",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Galaxy] [Rune of Galaxy ]: Allows you to roll Starfall Auras with Native Rarity Regardless of Current Biome",
@@ -932,7 +932,7 @@
   "Rune of Hell": {
     "name": "Rune of Hell",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/c4/Rune_of_Hell_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503034551",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/1/13/RuneofHell.png/revision/latest?cb=20261119034711",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Hell]: Allows you to roll Hell Auras with Native Rarity Regardless of Current Biome",
@@ -943,7 +943,7 @@
   "Rune of Nothing": {
     "name": "Rune of Nothing",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/84/Rune_of_Nothing_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503132821",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/2b/RuneofNothing.png/revision/latest?cb=20261119035119",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Nothing]: Allows you to roll Null Auras with Native Rarity Regardless of Current Biome",
@@ -954,7 +954,7 @@
   "Rune of Rainstorm": {
     "name": "Rune of Rainstorm",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/bd/Rune_of_Rainstorm_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503033148",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/0/0d/RuneofRainstorm.png/revision/latest?cb=20261119034520",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Rainstorm]: Allows you to roll Rainy Auras with Native Rarity Regardless of Current Biome",
@@ -965,7 +965,7 @@
   "Rune of Wind": {
     "name": "Rune of Wind",
     "category": "Runes",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/c3/Rune_of_Wind_%28Eon_1-4.5%29.gif/revision/latest?cb=20250503031714",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/77/RuneofWind.png/revision/latest?cb=20261119034420",
     "how_to_get": "Achievements Jester Random Rune Chest Memory Match",
     "usage": "",
     "description": "Gives you 10 minutes of [Rune of Wind]: Allows you to roll Windy Auras with Native Rarity Regardless of Current Biome",
@@ -1023,7 +1023,7 @@
   "Speed Potion": {
     "name": "Speed Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/40/SpeedPotion.png/revision/latest?cb=20240121132434",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/40/SpeedPotion.png/revision/latest?cb=20261119031016",
     "how_to_get": "The Speed Potion is used to brew potions with Stella's Cauldron. It can be used to make the following:",
     "usage": "+10% Roll Speed — lasts 1 minute",
     "description": "Gives you 1 minute of [Quick Roll]: +10% Roll Speed",
@@ -1059,7 +1059,7 @@
   "Stella's Candle": {
     "name": "Stella's Candle",
     "category": "Tools",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/1/14/Stella%27sCandle.webp/revision/latest?cb=20240703032313",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a7/Stella%27sCandle.png/revision/latest?cb=20261119035422",
     "how_to_get": "",
     "usage": "+20% Luck — lasts 20 Minutes",
     "description": "Using this item will install [Stella's Candle] at your current location. Up to Five [Stella's Candle]s can be installed on one server. Standing close to [Stella's Candle] grants you [Warmth?]: +20% Luck",
@@ -1105,7 +1105,7 @@
   "Strange Potion I": {
     "name": "Strange Potion I",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/73/Strange_Potion_I.png/revision/latest?cb=20250122074122",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/31/StrangePotion1.png/revision/latest?cb=20261119034256",
     "how_to_get": "",
     "usage": "Variable — lasts 10 Minutes",
     "description": "Gives you 10 minutes of [???]: Gives you a RANDOM BLESSING/CURSE from {The List} [The Chosen]: +150% Luck ! +30% Roll Speed [The Power I]: +150% Luck [The Knowledge I]: +30% Roll Speed [The Wrath I]: -50% Luck [The Sloth I]: -15% Roll Speed",
@@ -1117,7 +1117,7 @@
   "Strange Potion II": {
     "name": "Strange Potion II",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/2b/Strange_Potion_II.png/revision/latest?cb=20240701180903",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b6/StrangePotion2.png/revision/latest?cb=20261119034319",
     "how_to_get": "",
     "usage": "Variable — lasts 10 Minutes",
     "description": "Gives you 10 minutes of [!!!]: Gives you a RANDOM BLESSING/CURSE from {The List II} [GODLIKE]: +250% Luck ! +40% Roll Speed [The Power II]: +250% Luck [The Knowledge II]: +40% Roll Speed [The Wrath II]: -100% Luck [The Sloth II]: -25% Roll Speed",
@@ -1220,7 +1220,7 @@
   "Zombie Potion": {
     "name": "Zombie Potion",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e7/Zombiepot.png/revision/latest?cb=20250402101931",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/2a/ZombiePotion.png/revision/latest?cb=20261119033004",
     "how_to_get": "Zombie Potion can be obtained by brewing it at Stella's Cauldron | Recipe: Foundx Lucky Potion, 1 in 12,000x Undead, 1 in 4,444x Bleeding",
     "usage": "+150% Luck — lasts 10 Minutes",
     "description": "A potion resurrected from Death. Gives you 10 minutes of [Undying]",
@@ -1250,7 +1250,7 @@
   "Potion Chest": {
     "name": "Potion Chest",
     "category": "Chests",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/fe/Potion_Chest_%28Regular%29.gif/revision/latest?cb=20250528003336",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e3/PotionChest.png/revision/latest?cb=20261119035654",
     "how_to_get": "Update Packages Alpha, Beta, Gamma, & Delta, or Daily Quests",
     "usage": "",
     "description": "The Potion Chest is obtainable by buying any of the Four Update Packages. The quantity in which you receive this chest depends on which package is bought. The Alpha Update Package will give you 20, the Beta Update Package will give you 50, and the Gamma Update Package and the Delta Update Package, both will give you 100, while also being obtained through completing all Daily Quests, giving a total of 15.",
@@ -1262,7 +1262,7 @@
   "Rare Potion Chest": {
     "name": "Rare Potion Chest",
     "category": "Chests",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/f1/Chest_potiona.gif/revision/latest?cb=20250528002708",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/fc/RarePotionChest.png/revision/latest?cb=20261119035751",
     "how_to_get": "Update Packages Alpha, Beta, Gamma, & Delta",
     "usage": "",
     "description": "The Rare Potion Chest is obtainable by buying any of the four Update Package Gamepasses. The quantity in which you receive this chest depends on which Package you buy. The Alpha Update Package will give you 5, the Beta Update Package will give you 10, the Gamma Update Package will give you 25, and the Delta Update Package will give you 60. The chances of obtaining low rarity potions decrease and the chances of obtaining high rarity potions increase compared to the Potion Chest.",
@@ -1274,7 +1274,7 @@
   "Mega Potion Chest": {
     "name": "Mega Potion Chest",
     "category": "Chests",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/88/Potion_Chest_%28Mega%29.gif/revision/latest?cb=20250528003509",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/9/99/MegaPotionChest.png/revision/latest?cb=20261119035834",
     "how_to_get": "Update Packages Beta, Gamma, & Delta",
     "usage": "",
     "description": "The Mega Potion Chest is obtainable by buying either the Beta, Gamma or Delta Package Gamepass. This makes it the hardest Potion Chest to obtain, but that also means that it's rewards are better than the Rare Potion Chest. Buying the Beta Update Package will give you 3, the Gamma Update Package gives you 10, and the Delta Update Package will give you 40. The chances for high rarity potions increase while the low rarity potions have their chances decrease further. The most common potions you will get from this Potion Chest are the Fortune Potion II and Haste Potion II.",
@@ -2144,20 +2144,71 @@
   "Condensed Memory": {
     "name": "Condensed Memory",
     "category": "Tools",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/47/Placeholder.png/revision/latest?cb=20240701012621",
-    "how_to_get": "Jake’s Workshop | Recipe: 1x Scattered Condensed Memory, 70x Kyawthuite, 70x Twilight, 150x Jade",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/ba/Condensed_memory.gif/revision/latest?cb=20261018193651",
+    "how_to_get": "Jake’s Workshop | Recipe: 1x Scattered Condensed Memory, 1x Kyawthuite: Remembrance, 1x Twilight: Withering Grace, 3x Twilight: Iridescent Memory, 10x Jade: Purity, 70x Kyawthuite, 70x Twilight, 150x Jade",
     "usage": "Allows the player to spawn The Radiant Forest once during Lost Forest with Nighttime.",
     "description": "\"They\" wanted you to hear this story, one last time... To have a heart to remember, you must journey at night to a place that has a soul to be forgotten.",
     "flags": [
       "fandom",
       "craftable"
     ],
-    "recipe": "1x Scattered Condensed Memory, 70x Kyawthuite, 70x Twilight, 150x Jade",
+    "recipe": "1x Scattered Condensed Memory, 1x Kyawthuite: Remembrance, 1x Twilight: Withering Grace, 3x Twilight: Iridescent Memory, 10x Jade: Purity, 70x Kyawthuite, 70x Twilight, 150x Jade",
     "recipe_lines": [
       "1x Scattered Condensed Memory",
+      "1x Kyawthuite: Remembrance",
+      "1x Twilight: Withering Grace",
+      "3x Twilight: Iridescent Memory",
+      "10x Jade: Purity",
       "70x Kyawthuite",
       "70x Twilight",
       "150x Jade"
+    ]
+  },
+  "Conductor Pumpkin": {
+    "name": "Conductor Pumpkin",
+    "category": "Potions",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/47/Placeholder.png/revision/latest?cb=20240701012621",
+    "how_to_get": "",
+    "usage": "",
+    "description": "TBA",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Allows you to spawn Sinister P. during Pumpkin Moon biome."
+  },
+  "Gravekeeper Pumpkin": {
+    "name": "Gravekeeper Pumpkin",
+    "category": "Potions",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/41/GravekeeperPumpkin.gif/revision/latest?cb=20261103134538",
+    "how_to_get": "",
+    "usage": "",
+    "description": "The Gravekeeper's most treasured collectible. Think twice before touching it, for the Gravekeeper is 'Undead'. Jack: \"But all the reward's are just for yours, my friend.\"",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Allows you to spawn Sinister S. during Graveyard biome."
+  },
+  "Hallow Point": {
+    "name": "Hallow Point",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/BountyPoint.gif/revision/latest?cb=20261111181701",
+    "how_to_get": "Hallow Point can be Obtained from killing Biome Orbs, killing Sinister S., Memory Match, Fischl's Shop, and the Season IX Season Pass.",
+    "usage": "",
+    "description": "[2026 Halloween] A coin minted to celebrate a Spooky Day.(This item will be removed after the Halloween event ends)",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Currency used in Jack The Pumpkin's shop or to buy Halloween Packages."
+  },
+  "Scattered Condensed Memory": {
+    "name": "Scattered Condensed Memory",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/71/Scattered_condensed_memory.gif/revision/latest?cb=20261020152804",
+    "how_to_get": "Clear Stella's 3rd quest, Use Condensed Memory",
+    "usage": "",
+    "description": "It is as empty as the hearts that left you... ※Used for creating special summoning items... You can only have one at time.",
+    "flags": [
+      "fandom"
     ]
   }
 }

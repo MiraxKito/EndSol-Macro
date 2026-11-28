@@ -162,7 +162,7 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label="Fishing failsafe (rejoin if timeout)"
-                    description="If no fishing minigame is detected for 60 seconds after the last Start Fishing click, close Roblox so reconnect logic can take over."
+                    description="If restarting the fishing route does not fix a stall, request a rejoin through Auto Reconnect."
                     checked={fishingFailsafe}
                     onChange={handleFishingFailsafeToggle}
                 />
@@ -219,7 +219,7 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label="Use merchant teleporter every x fishes"
-                    description="Runs full auto-merchant flow directly from fishing mode."
+                    description="At a fishing break, verify and use one teleporter, run the configured shop purchases, then return to the fishing spot."
                     checked={fishingMerchantEnabled}
                     onChange={handleFishingMerchantMTPToggle}
                 />
@@ -239,7 +239,7 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label="Check merchant on roblox chat (OCR) every x fishes"
-                    description="Check chat for merchant spawns via OCR directly from fishing mode."
+                    description="At a fishing break, scan chat for a new merchant announcement and send the configured alert."
                     checked={config.fishing_use_merchant_ocr_every_x_fish || false}
                     onChange={handleFishingMerchantOCRToggle}
                 />

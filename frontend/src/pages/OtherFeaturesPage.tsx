@@ -14,6 +14,21 @@ export default function OtherFeaturesPage() {
     const [profileMsg, setProfileMsg] = useState("");
     const [resetArmed, setResetArmed] = useState(false);
     const [resetMsg, setResetMsg] = useState("");
+    const [bookCacheUnit, setBookCacheUnit] = useState<"MB" | "GB">("MB");
+    const [bookCacheInput, setBookCacheInput] = useState<string | null>(null);
+    const bookCacheMb = Number(config?.sol_book_media_cache_mb) || 300;
+    const bookCacheFactor = bookCacheUnit === "GB" ? 1024 : 1;
+    const bookCacheValue = bookCacheInput ?? String(Number((bookCacheMb / bookCacheFactor).toFixed(4)));
+
+    const commitBookCache = () => {
+        if (bookCacheInput === null) return;
+        const entered = bookCacheInput.trim() ? Number(bookCacheInput) : NaN;
+        setBookCacheInput(null);
+        if (Number.isFinite(entered)) {
+            const mb = Math.max(50, Math.min(5120, Math.round(entered * bookCacheFactor)));
+            if (mb !== bookCacheMb) updateConfig("sol_book_media_cache_mb", mb);
+        }
+    };
 
     const handleResetSettings = async () => {
         if (!resetArmed) { setResetArmed(true); setTimeout(() => setResetArmed(false), 5000); return; }
@@ -202,6 +217,25 @@ export default function OtherFeaturesPage() {
                     checked={config.webview_gpu_acceleration === true}
                     onChange={(val) => updateConfig("webview_gpu_acceleration", val)}
                 />
+
+                <div className="setting-row" style={{ padding: "15px 20px", borderBottom: "1px solid var(--border)", display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
+                    <div>
+                        <label htmlFor="sol-book-cache-limit" style={{ fontWeight: 600, color: "var(--text-bright)" }}>{t("Sol's Book media cache limit")}</label>
+                        <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>{t("50 MB to 5 GB. The oldest cached media are removed first.")}</div>
+                    </div>
+                    <div style={{ display: "flex", gap: 6 }}>
+                        <input id="sol-book-cache-limit" className="form-input" type="number" step="any" min={50 / bookCacheFactor} max={5120 / bookCacheFactor}
+                            style={{ width: 106 }} value={bookCacheValue}
+                            onChange={e => setBookCacheInput(e.currentTarget.value)}
+                            onBlur={commitBookCache}
+                            onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                        <select className="form-input" aria-label={t("Cache size unit")} style={{ width: "auto" }} value={bookCacheUnit}
+                            onChange={e => { setBookCacheInput(null); setBookCacheUnit(e.currentTarget.value as "MB" | "GB"); }}>
+                            <option value="MB">MB</option>
+                            <option value="GB">GB</option>
+                        </select>
+                    </div>
+                </div>
 
                 <ToggleSwitch
                     label={t("Daily stats webhook (totals for the day, resets at 00:00 UTC)")}

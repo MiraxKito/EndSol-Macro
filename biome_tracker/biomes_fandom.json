@@ -655,8 +655,152 @@
     "image_file": "Heaven03.10.26.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/HEAVEN",
     "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Heaven03.10.26.gif",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Pro_Sound_Effects_-_Heavenly_Presence_Eerie_Melodic_Tones_Mystic.ogg",
-    "music_file": "Pro Sound Effects - Heavenly Presence Eerie Melodic Tones Mystic.ogg"
+    "music_file": "Pro Sound Effects - Heavenly Presence Eerie Melodic Tones Mystic.ogg",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Pro_Sound_Effects_-_Heavenly_Presence_Eerie_Melodic_Tones_Mystic.ogg"
+  },
+  "LOST FOREST": {
+    "name": "LOST FOREST",
+    "color": "#27F55E",
+    "chat_message": "Leaves and bark unearth around you..",
+    "category": "biome",
+    "spawn_chance": "1 in 8,128/s",
+    "duration": "450 seconds (7 minutes and 30 seconds)",
+    "how_to_get": "Not to be confused with The Radiant Forest, a rare biome that requires this biome to summon it.",
+    "description": "Not to be confused with The Radiant Forest, a rare biome that requires this biome to summon it. The Lost Forest is a biome that was released in the Eon 1-30 update. It has a 1 in 8,128/s (0.012303149%/s) chance of appearing, lasting for 450 seconds (7 minutes and 30 seconds). During the Lost Forest biome, the map is shrouded in a deep green ambiance, enormous trees and stylistic windows are seen around the map, lights rise from the ground and small pixelated flowers are seen around. This biome has a Breakthrough Multiplier of 2x, it includes 17 unique Auras (with 5 being mutations)",
+    "breakthrough_multiplier": 2,
+    "native_auras": [
+      {
+        "name": "Flora",
+        "native_rarity": 1850,
+        "breakthrough_rarity": 3700,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Flutter",
+        "native_rarity": 2500,
+        "breakthrough_rarity": 5000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Marsh",
+        "native_rarity": 12500,
+        "breakthrough_rarity": 25000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Lantern",
+        "native_rarity": 166666,
+        "breakthrough_rarity": 333333,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Artifact",
+        "native_rarity": 250000,
+        "breakthrough_rarity": 500000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Veylune",
+        "native_rarity": 277500,
+        "breakthrough_rarity": 555000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Flutter : Buggify",
+        "native_rarity": 1000000,
+        "breakthrough_rarity": 2000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Entropy",
+        "native_rarity": 15000000,
+        "breakthrough_rarity": 30000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Flora : Florest",
+        "native_rarity": 16400000,
+        "breakthrough_rarity": 32800000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Runic",
+        "native_rarity": 25000000,
+        "breakthrough_rarity": 50000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Runic : Wilt",
+        "native_rarity": 43694372,
+        "breakthrough_rarity": 87388744,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Lily",
+        "native_rarity": 56000000,
+        "breakthrough_rarity": 112000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Perpetual",
+        "native_rarity": 157500000,
+        "breakthrough_rarity": 315000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Flora : Evergreen",
+        "native_rarity": 185036865,
+        "breakthrough_rarity": 370073730,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Hasuen",
+        "native_rarity": 242500000,
+        "breakthrough_rarity": 485000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Ruins",
+        "native_rarity": 250000000,
+        "breakthrough_rarity": 500000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Ruins : Withered",
+        "native_rarity": 400000000,
+        "breakthrough_rarity": 800000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Tree House",
+        "native_rarity": 1900000000,
+        "breakthrough_rarity": 3800000000,
+        "exclusive_only": false,
+        "limited": false
+      }
+    ],
+    "image_file": "LostForest.gif",
+    "fandom_page": "https://sol-rng.fandom.com/wiki/LOST_FOREST",
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LostForest.gif",
+    "music_file": "Alex Guenoun - Ominous Nature.mp3",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Alex_Guenoun_-_Ominous_Nature.mp3"
   },
   "CORRUPTION": {
     "name": "CORRUPTION",
@@ -735,7 +879,7 @@
   "NULL": {
     "name": "NULL",
     "color": "",
-    "chat_message": "It's too dark here..",
+    "chat_message": "",
     "category": "biome",
     "spawn_chance": "1 in 10,100/s",
     "duration": "99 seconds (1 minute and 39 seconds)",
@@ -799,104 +943,188 @@
     "music_file": "Tension： Luminate.mp3",
     "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Tension：_Luminate.mp3"
   },
-  "DREAMSPACE": {
-    "name": "DREAMSPACE",
-    "color": "#FF69B4",
-    "chat_message": "You begin to feel sleepy...",
-    "category": "rare",
-    "spawn_chance": "1 in 3,500,000/s",
-    "duration": "3mins 12sec (192s)",
-    "how_to_get": "Not to be confused with Dreamscape, an aura with a similar name.",
-    "description": "Not to be confused with Dreamscape, an aura with a similar name. The Dreamspace biome is the second rarest biome, having a chance of 1 in 3,500,000/s (0.00002857%/s) to spawn during Normal Biome. This biome has a duration of 3mins 12sec (192s). This biome is themed pink, surrounded by pink effects similar as the effect while rolling a 1m+ aura. There are also tables, doors, beds, chairs that are colored pink floating in the sky. All the leaves of the trees turn pink and the wood turns white with white soil. In some corners of the island there are tall pink trunks that have many branches. The whole island is covered in pink mist. This biome is themed around someone who dreams and sees his imagination. There was a bug when released where you could accidentally obtain the new biome with the Biome Randomizer or the Strange Controller, but it was shortly fixed. Because of this bug, the first server to be in the Dreamspace biome and have players obtain both the ★ and ★★ Dreamspace auras; These players being Neon(NeonOof2) and Nexzo(NotNexz) each obtaining the first ★ and ★★ auras respectively. This biome has no Breakthrough Multiplier, and as of now has five auras, more could exist though. Each respective star auras have their unique features. ★ has one small pink star orbiting the player. ★★ instead has two medium sized pink stars orbiting the player , forming a 180° angle between each star. Lastly, ★★★ has the same two orbiting stars, as well as two pink doors to the side of the player. Meanwhile, Dreammetric, has its own distinct appearance. This biome can also spawn Heavenly Potion|Heavenly Potions, which can spawn on the ground with a chance of 3% every 10 seconds (1 guaranteed when biome spawns)",
-    "breakthrough_multiplier": null,
-    "native_auras": [
-      {
-        "name": "★",
-        "native_rarity": 100,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "★★",
-        "native_rarity": 1000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "★★★",
-        "native_rarity": 10000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Borealis",
-        "native_rarity": 13333333,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Dreammetric",
-        "native_rarity": 320000000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      }
-    ],
-    "image_file": "Dreamspace_Biome.png",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/DREAMSPACE",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Dreamspace_Biome.png",
-    "music_file": "DreamspaceTheme.mp3",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DreamspaceTheme.mp3"
-  },
-  "GLITCHED": {
-    "name": "GLITCHED",
-    "color": "#65FF65",
+  "SINGULARITY": {
+    "name": "SINGULARITY",
+    "color": "#FFA375",
     "chat_message": "",
     "category": "rare",
-    "spawn_chance": "1 in 30,000",
-    "duration": "2 minutes and 44 seconds (164 seconds) before disappearing",
-    "how_to_get": "The biome no longer sends the messages below in the chatbox when it spawns.",
-    "description": "The biome no longer sends the messages below in the chatbox when it spawns. The Glitched biome is the rarest biome in the game, having a chance of 1 in 30,000 (0.00333%) to be chosen every biome change. However, it had a 1 in 15,000 (0.00666%) chance during the \"x2 Glitched Biome\" event. Every tree has their leaves turn into a glowing glitchy computer fuzz while the entire map is covered in a deep darkness. The ground turns black and gray with the pitch-black sky, simulating the event where the \"sky\" parts breaks down. The biome lasts for 2 minutes and 44 seconds (164 seconds) before disappearing. All native auras (except auras native to Rare Biomes) ignore Breakthrough odds, meaning they are obtainable at their native rarities. It also grants the hidden achievement \"??? (Something Went Wrong)\" upon a player's first time encounter (Must be in the server before the biome spawns). This biome features four unique auras that cannot be obtained in any other biome. This Biome also doesn’t spawn a Biome-Exclusive Item. The Glitched biome also includes a special effect where every GUI would \"Corrupt\" for a brief period every once in a while, it also causes any sound playing to corrupt as well for the same duration",
-    "breakthrough_multiplier": null,
+    "spawn_chance": "1/100 to replace STARFALL",
+    "duration": "20 minutes or until someone in the server rolls Astraios, which will play the aura's aftermath effect",
+    "how_to_get": "It seems like you have committed an act you shouldn't have.",
+    "description": "It seems like you have committed an act you shouldn't have. The Singularity biome has a 1/100 (1%) chance to replace the Starfall Biome when it spawns. The method of how Starfall spawns does not matter, be it from a Biome Randomizer, Biome Selector, or even just a naturally spawning Starfall. It can also be spawned using a Singularity Catalyst. If a player is present before the biome spawns and witnesses the cutscene of it spawning, the Accretion Disk buff will be given. The biome lasts for 20 minutes or until someone in the server rolls Astraios, which will play the aura's aftermath effect. This biome has a Breakthrough Multiplier of 5x, it includes 3 unique auras and 9 exclusives",
+    "breakthrough_multiplier": 5,
     "native_auras": [
       {
-        "name": "Fault",
-        "native_rarity": 3000,
+        "name": "Comet",
+        "native_rarity": 24000,
+        "breakthrough_rarity": 120000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Pleiades",
+        "native_rarity": 65358,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       },
       {
-        "name": "Content Deleted",
-        "native_rarity": 4040,
+        "name": "Pulsar",
+        "native_rarity": 83345,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       },
       {
-        "name": "Glitch",
-        "native_rarity": 12210110,
+        "name": "Constella",
+        "native_rarity": 86988,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       },
       {
-        "name": "Oppression",
-        "native_rarity": 220000000,
+        "name": "Galaxy",
+        "native_rarity": 1000000,
+        "breakthrough_rarity": 5000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Vega",
+        "native_rarity": 2580000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Astronaut",
+        "native_rarity": 6117196,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Centurion",
+        "native_rarity": 25000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Gargantua",
+        "native_rarity": 86000000,
+        "breakthrough_rarity": 430000000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Projection",
+        "native_rarity": 197000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Point : Zero",
+        "native_rarity": 521121900,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Astraios",
+        "native_rarity": 1750000000,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       }
     ],
-    "image_file": "GlitchedBiomeSpawnIndicator.png",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/GLITCHED",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GlitchedBiomeSpawnIndicator.png",
-    "music_file": "OgresnidelyWhiplash.mp3",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OgresnidelyWhiplash.mp3"
+    "image_file": "SingularityBiome.png",
+    "fandom_page": "https://sol-rng.fandom.com/wiki/SINGULARITY",
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SingularityBiome.png",
+    "music_file": "SUBVERSION ACT (SRNG Ver.) (Loop).mp3",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SUBVERSION_ACT_(SRNG_Ver.)_(Loop).mp3"
+  },
+  "THE RADIANT FOREST": {
+    "name": "THE RADIANT FOREST",
+    "color": "#8A48A8",
+    "chat_message": "Yet again, THEIR Memories Begin to Let Go...",
+    "category": "rare",
+    "spawn_chance": "The Radiant Forest is a Rare Biome that can only be spawned by using the Condensed Memory item inside of the Lost Forest biome during Nighttime, lasting for 900 Seconds (15 Minutes).",
+    "duration": "900 Seconds (15 Minutes)",
+    "how_to_get": "\"I will remember you again, I promise.\" Not to be confused with Lost Forest, a normal biome with a similar name that is required to summon this biome.",
+    "description": "\"I will remember you again, I promise.\" Not to be confused with Lost Forest, a normal biome with a similar name that is required to summon this biome. The Radiant Forest is a Rare Biome that can only be spawned by using the Condensed Memory item inside of the Lost Forest biome during Nighttime, lasting for 900 Seconds (15 Minutes). During The Radiant Forest, a mechanic called \"Moon Catch\" becomes active, in which stars fall from the sky marked by a circle. Catching them gives a stack of Cor Lunae's Blessing, which grants +0.015x final luck up to 10 stacks. The biome has a breakthrough multiplier of 2x and will lock the current time to Nighttime while active; it includes 4 special, 4 unique auras (with 1 being a mutation) and 5 exclusives. During The Radiant Forest, a new mechanic called \"The Seven Radiant Moons\" becomes active. Located at the top of the screen, each moon lights up upon rolling a specific aura",
+    "breakthrough_multiplier": 2,
+    "native_auras": [
+      {
+        "name": "Watcher",
+        "native_rarity": 5000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Rekindle",
+        "native_rarity": 7500,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Jade",
+        "native_rarity": 62500,
+        "breakthrough_rarity": 125000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Kyawthuite",
+        "native_rarity": 425000,
+        "breakthrough_rarity": 850000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Jade : Purity",
+        "native_rarity": 4625000,
+        "breakthrough_rarity": 9250000,
+        "exclusive_only": false,
+        "limited": false
+      },
+      {
+        "name": "Moonchild",
+        "native_rarity": 5000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Nightshade",
+        "native_rarity": 8262026,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Cor Lunae",
+        "native_rarity": 50000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Kyawthuite : Remembrance",
+        "native_rarity": 225000000,
+        "breakthrough_rarity": 450000000,
+        "exclusive_only": false,
+        "limited": false
+      }
+    ],
+    "image_file": "RadiantForestStill.png",
+    "fandom_page": "https://sol-rng.fandom.com/wiki/THE_RADIANT_FOREST",
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/RadiantForestStill.png",
+    "music_file": "Spade_-_He_Who_Bore_The_Eternal_Moon.mp3",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Spade_-_He_Who_Bore_The_Eternal_Moon.mp3"
   },
   "CYBERSPACE": {
     "name": "CYBERSPACE",
@@ -1056,117 +1284,114 @@
     "music_file": "Underworld Factory.ogg",
     "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Underworld_Factory.ogg"
   },
-  "SINGULARITY": {
-    "name": "SINGULARITY",
-    "color": "#FFA375",
-    "chat_message": "The Singularity pulls in everything, including you...",
+  "DREAMSPACE": {
+    "name": "DREAMSPACE",
+    "color": "#FF69B4",
+    "chat_message": "",
     "category": "rare",
-    "spawn_chance": "1/100 to replace STARFALL",
-    "duration": "20 minutes or until someone in the server rolls Astraios, which will play the aura's aftermath effect",
-    "how_to_get": "It seems like you have committed an act you shouldn't have.",
-    "description": "It seems like you have committed an act you shouldn't have. The Singularity biome has a 1/100 (1%) chance to replace the Starfall Biome when it spawns. The method of how Starfall spawns does not matter, be it from a Biome Randomizer, Biome Selector, or even just a naturally spawning Starfall. It can also be spawned using a Singularity Catalyst. If a player is present before the biome spawns and witnesses the cutscene of it spawning, the Accretion Disk buff will be given. The biome lasts for 20 minutes or until someone in the server rolls Astraios, which will play the aura's aftermath effect. This biome has a Breakthrough Multiplier of 5x, it includes 3 unique auras and 9 exclusives",
-    "breakthrough_multiplier": 5,
+    "spawn_chance": "1 in 3,500,000/s",
+    "duration": "3mins 12sec (192s)",
+    "how_to_get": "Not to be confused with Dreamscape, an aura with a similar name.",
+    "description": "Not to be confused with Dreamscape, an aura with a similar name. The Dreamspace biome is the second rarest biome, having a chance of 1 in 3,500,000/s (0.00002857%/s) to spawn during Normal Biome. This biome has a duration of 3mins 12sec (192s). This biome is themed pink, surrounded by pink effects similar as the effect while rolling a 1m+ aura. There are also tables, doors, beds, chairs that are colored pink floating in the sky. All the leaves of the trees turn pink and the wood turns white with white soil. In some corners of the island there are tall pink trunks that have many branches. The whole island is covered in pink mist. This biome is themed around someone who dreams and sees his imagination. There was a bug when released where you could accidentally obtain the new biome with the Biome Randomizer or the Strange Controller, but it was shortly fixed. Because of this bug, the first server to be in the Dreamspace biome and have players obtain both the ★ and ★★ Dreamspace auras; These players being Neon(NeonOof2) and Nexzo(NotNexz) each obtaining the first ★ and ★★ auras respectively. This biome has no Breakthrough Multiplier, and as of now has five auras, more could exist though. Each respective star auras have their unique features. ★ has one small pink star orbiting the player. ★★ instead has two medium sized pink stars orbiting the player , forming a 180° angle between each star. Lastly, ★★★ has the same two orbiting stars, as well as two pink doors to the side of the player. Meanwhile, Dreammetric, has its own distinct appearance. This biome can also spawn Heavenly Potion|Heavenly Potions, which can spawn on the ground with a chance of 3% every 10 seconds (1 guaranteed when biome spawns)",
+    "breakthrough_multiplier": null,
     "native_auras": [
       {
-        "name": "Comet",
-        "native_rarity": 24000,
-        "breakthrough_rarity": 120000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Pleiades",
-        "native_rarity": 65358,
+        "name": "★",
+        "native_rarity": 100,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       },
       {
-        "name": "Pulsar",
-        "native_rarity": 83345,
+        "name": "★★",
+        "native_rarity": 1000,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       },
       {
-        "name": "Constella",
-        "native_rarity": 86988,
+        "name": "★★★",
+        "native_rarity": 10000,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       },
       {
-        "name": "Galaxy",
-        "native_rarity": 1000000,
-        "breakthrough_rarity": 5000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Vega",
-        "native_rarity": 2580000,
+        "name": "Borealis",
+        "native_rarity": 13333333,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       },
       {
-        "name": "Astronaut",
-        "native_rarity": 6117196,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Centurion",
-        "native_rarity": 25000000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Gargantua",
-        "native_rarity": 86000000,
-        "breakthrough_rarity": 430000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Projection",
-        "native_rarity": 197000000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Point : Zero",
-        "native_rarity": 521121900,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Astraios",
-        "native_rarity": 1750000000,
+        "name": "Dreammetric",
+        "native_rarity": 320000000,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": false
       }
     ],
-    "image_file": "SingularityBiome.png",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/SINGULARITY",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SingularityBiome.png",
-    "music_file": "SUBVERSION ACT (SRNG Ver.) (Loop).mp3",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SUBVERSION_ACT_(SRNG_Ver.)_(Loop).mp3"
+    "image_file": "Dreamspace_Biome.png",
+    "fandom_page": "https://sol-rng.fandom.com/wiki/DREAMSPACE",
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Dreamspace_Biome.png",
+    "music_file": "DreamspaceTheme.mp3",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DreamspaceTheme.mp3"
+  },
+  "GLITCHED": {
+    "name": "GLITCHED",
+    "color": "#65FF65",
+    "chat_message": "",
+    "category": "rare",
+    "spawn_chance": "1 in 30,000",
+    "duration": "2 minutes and 44 seconds (164 seconds) before disappearing",
+    "how_to_get": "The biome no longer sends the messages below in the chatbox when it spawns.",
+    "description": "The biome no longer sends the messages below in the chatbox when it spawns. The Glitched biome is the rarest biome in the game, having a chance of 1 in 30,000 (0.00333%) to be chosen every biome change. However, it had a 1 in 15,000 (0.00666%) chance during the \"x2 Glitched Biome\" event. Every tree has their leaves turn into a glowing glitchy computer fuzz while the entire map is covered in a deep darkness. The ground turns black and gray with the pitch-black sky, simulating the event where the \"sky\" parts breaks down. The biome lasts for 2 minutes and 44 seconds (164 seconds) before disappearing. All native auras (except auras native to Rare Biomes) ignore Breakthrough odds, meaning they are obtainable at their native rarities. It also grants the hidden achievement \"??? (Something Went Wrong)\" upon a player's first time encounter (Must be in the server before the biome spawns). This biome features four unique auras that cannot be obtained in any other biome. This Biome also doesn’t spawn a Biome-Exclusive Item. The Glitched biome also includes a special effect where every GUI would \"Corrupt\" for a brief period every once in a while, it also causes any sound playing to corrupt as well for the same duration",
+    "breakthrough_multiplier": null,
+    "native_auras": [
+      {
+        "name": "Fault",
+        "native_rarity": 3000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Content Deleted",
+        "native_rarity": 4040,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Glitch",
+        "native_rarity": 12210110,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      },
+      {
+        "name": "Oppression",
+        "native_rarity": 220000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      }
+    ],
+    "image_file": "GlitchedBiomeSpawnIndicator.png",
+    "fandom_page": "https://sol-rng.fandom.com/wiki/GLITCHED",
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GlitchedBiomeSpawnIndicator.png",
+    "music_file": "OgresnidelyWhiplash.mp3",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OgresnidelyWhiplash.mp3"
   },
   "GRAVEYARD": {
     "name": "GRAVEYARD",
     "color": "#FFFFFF",
     "chat_message": "Nameless ghosts past by you...",
     "category": "event",
-    "spawn_chance": "Graveyard has a 1 in 3 (33.3%) chance per Night, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
+    "spawn_chance": "1 in 5 per night (Halloween 2026)",
     "duration": "Until Night ends",
-    "how_to_get": "Spawns at night during the Halloween event: 1 in 3 per Night, overriding the current biome except Glitched and Dreamspace.",
-    "description": "Halloween event biome: grey trees, grass, rocks, tombstones and coffins scattered across the map.",
+    "how_to_get": "In Halloween 2024, Graveyard had a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Rare Biomes, and lasts until Night ends.",
+    "description": "In Halloween 2024, Graveyard had a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Rare Biomes, and lasts until Night ends. In Halloween 2025, Graveyard was brought back, and had a 1 in 3 (33.3%) chance to spawn during night, overriding any current biome except for Rare Biomes. In Halloween 2026, Graveyard was brought back, and has a 1 in 5 (20%) chance to spawn during night, overriding any current biome except for Rare Biomes. This biome was added during the Halloween Update 2024, It consists of various shades of grey trees, grass, rocks, tombstones, and coffins are scattered across the map. These auras are only obtainable during the Halloween 2024 Event. These auras are only obtainable during the Halloween 2025 Event These auras are only obtainable during the Halloween 2026 Event",
     "breakthrough_multiplier": null,
     "native_auras": [
       {
@@ -1273,6 +1498,62 @@
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": true
+      },
+      {
+        "name": "Wraith : Phasmophobia",
+        "native_rarity": 6620000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Ghost",
+        "native_rarity": 10414606,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Dementor",
+        "native_rarity": 69000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Harvester : Necromancy",
+        "native_rarity": 225000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Withered",
+        "native_rarity": 283299000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Gaze",
+        "native_rarity": 977000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "GraftShifter",
+        "native_rarity": 1134903170,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Hollow",
+        "native_rarity": 2666666666,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
       }
     ],
     "image_file": "Graveyard_Biome.png",
@@ -1284,10 +1565,10 @@
     "color": "#D55F09",
     "chat_message": "An evil and eerie energy has taken over the world!",
     "category": "event",
-    "spawn_chance": "Pumpkin Moon has a 1 in 3 (33.3%) chance per Night, overriding the current biome except Glitched and Dreamspace, and lasts until Night ends.",
+    "spawn_chance": "1 in 5 per night (Halloween 2026)",
     "duration": "Until Night ends",
-    "how_to_get": "Spawns at night during the Halloween event: 1 in 3 per Night, overriding the current biome except Glitched and Dreamspace.",
-    "description": "Halloween event biome with orange theming, lamp posts, pumpkins and dirt paths. Jack's stall sells potions, runes and other items for Hallow Points, and his bounty board offers three biome tasks every 24 hours.",
+    "how_to_get": "In Halloween 2024, Pumpkin Moon had a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Rare Biomes, and lasts until Night ends.",
+    "description": "In Halloween 2024, Pumpkin Moon had a spawn rate of 1 in 4 (25%) per Nighttime, overriding the current biome except Rare Biomes, and lasts until Night ends. In Halloween 2025, Pumpkin Moon was brought back, and had a 1 in 3 (33.3%) chance to spawn during night, overriding any current biome except for Rare Biomes. In Halloween 2026, Pumpkin Moon was brought back, and has a 1 in 5 (20%) chance to spawn during night, overriding any current biome except for Rare Biomes. This biome was added during the Halloween Update 2024, it consists of orange theming and adds lamp posts, pumpkins and dirt pathways to the map. In Halloween 2024, during this biome, a merchant named \"Jack\" would spawn, selling a very large variety of potions, runes, and other objects for a currency known as \"Pumpkin|Pump Tokens\". Jack can now spawn independently of Pumpkin Moon. These auras are only obtainable during the Halloween 2024 Event. These auras are only obtainable during the Halloween 2025 Event These auras are only obtainable during the Halloween 2026 Event",
     "breakthrough_multiplier": null,
     "native_auras": [
       {
@@ -1363,6 +1644,69 @@
       {
         "name": "Arachnophobia",
         "native_rarity": 940000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Flushed : Pumpkinity",
+        "native_rarity": 69000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Enchanted",
+        "native_rarity": 445000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Lost Soul : Styx",
+        "native_rarity": 2000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Nightlight",
+        "native_rarity": 2666666,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Embercrypt",
+        "native_rarity": 9700000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Cauldron",
+        "native_rarity": 24000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Hylophobia",
+        "native_rarity": 66363166,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Hallow Treat",
+        "native_rarity": 70000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Memphis",
+        "native_rarity": 98000000,
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": true
@@ -1556,10 +1900,10 @@
     "color": "#FF0000",
     "chat_message": "Drops of blood begin to fall from the sky...",
     "category": "event",
-    "spawn_chance": "Summoned with a Cursed Rune Fragment during Graveyard or Pumpkin Moon; the fragment is sold by Fischl.",
+    "spawn_chance": "Blood Rain lasts for 10 minutes and is summoned by using a Cursed Rune Fragment during Graveyard or Pumpkin Moon which is obtainable from Fischl's shop.",
     "duration": "10 minutes",
-    "how_to_get": "Use a Cursed Rune Fragment while Graveyard or Pumpkin Moon is active (the fragment is sold by Fischl).",
-    "description": "Summoned event biome: bloody scenery, giant red crosses, deep maroon fog and black coffins covered in glowing cross symbols.",
+    "how_to_get": "Blood Rain lasts for 10 minutes and is summoned by using a Cursed Rune Fragment during Graveyard or Pumpkin Moon which is obtainable from Fischl's shop.",
+    "description": "Blood Rain lasts for 10 minutes and is summoned by using a Cursed Rune Fragment during Graveyard or Pumpkin Moon which is obtainable from Fischl's shop. In Halloween 2026, Blood Rain was brought back, functioning the same as last year. It consists of a bloody scenery and giant red crosses scattered around the map in different sizes with varying looks, with some being hollow as well. Deep maroon fog can be seen with surrounding water also being blood-like. Black coffins standing against some structures and buildings can also be found, with a similar glowing cross symbol as one of the map crosses. These auras are only obtainable during the Halloween 2025 Event These auras are only obtainable during the Halloween 2026 Event",
     "breakthrough_multiplier": null,
     "native_auras": [
       {
@@ -1631,6 +1975,48 @@
         "breakthrough_rarity": null,
         "exclusive_only": true,
         "limited": true
+      },
+      {
+        "name": "Former Gardens",
+        "native_rarity": 63000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Hanahaki",
+        "native_rarity": 66000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Rejoice",
+        "native_rarity": 700000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Hellhound",
+        "native_rarity": 800000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Death",
+        "native_rarity": 1400000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Ashraem",
+        "native_rarity": 2000000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
       }
     ],
     "image_file": "Bloodrain.png",
@@ -1642,7 +2028,7 @@
   "AURORA": {
     "name": "AURORA",
     "color": "#857EF0",
-    "chat_message": "An aurora begins to appear in the sky...",
+    "chat_message": "",
     "category": "event",
     "spawn_chance": "1 in 50,000/s",
     "duration": "5 minutes",
@@ -1990,8 +2376,8 @@
     "image_file": "AnotherRealmCutscene.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/THE_HYPERSPACE_REALM",
     "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AnotherRealmCutscene.gif",
-    "music_file": "Camellia - Literal Crystal In The Cyphisonia.mp3",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Camellia_-_Literal_Crystal_In_The_Cyphisonia.mp3"
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Camellia_-_Literal_Crystal_In_The_Cyphisonia.mp3",
+    "music_file": "Camellia - Literal Crystal In The Cyphisonia.mp3"
   },
   "THE NULL'S EXISTENCE": {
     "name": "THE NULL'S EXISTENCE",
@@ -2088,216 +2474,5 @@
     "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/RfmEventCutsceneNew.gif",
     "music_file": "Derpcat - Throwback (TubeRipper.cc).ogg",
     "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Derpcat_-_Throwback_(TubeRipper.cc).ogg"
-  },
-  "LOST FOREST": {
-    "description": "The Lost Forest is a biome that was released in the Eon 1-30 update. It has a 1 in 8,128/s (0.012303149%/s) chance of appearing, lasting for 450 seconds (7 minutes and 30 seconds). During the Lost Forest biome, the map is shrouded in a deep green ambiance, enormous trees and stylistic windows are seen around the map, lights rise from the ground and small pixelated flowers are seen around. This biome has a Breakthrough Multiplier of 2x, it includes 17 unique Auras (with 5 being mutations)",
-    "how_to_get": "The Lost Forest is a biome that was released in the Eon 1-30 update.",
-    "chat_message": "Leaves and bark unearth around you..",
-    "spawn_chance": "1 in 8,128/s",
-    "duration": "450 seconds (7 minutes and 30 seconds)",
-    "breakthrough_multiplier": 2,
-    "color": "#27F55E",
-    "category": "biome",
-    "name": "LOST FOREST",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Lost_Forest.png.png",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Alex_Guenoun_-_Ominous_Nature.mp3",
-    "music_file": "Alex Guenoun - Ominous Nature.mp3",
-    "native_auras": [
-      {
-        "name": "Flora",
-        "native_rarity": 1850,
-        "breakthrough_rarity": 3700,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Flutter",
-        "native_rarity": 2500,
-        "breakthrough_rarity": 5000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Marsh",
-        "native_rarity": 12500,
-        "breakthrough_rarity": 25000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Lantern",
-        "native_rarity": 166666,
-        "breakthrough_rarity": 333333,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Artifact",
-        "native_rarity": 250000,
-        "breakthrough_rarity": 500000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Veylune",
-        "native_rarity": 277500,
-        "breakthrough_rarity": 555000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Flutter : Buggify",
-        "native_rarity": 1000000,
-        "breakthrough_rarity": 2000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Flora : Florest",
-        "native_rarity": 16400000,
-        "breakthrough_rarity": 32800000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Runic",
-        "native_rarity": 25000000,
-        "breakthrough_rarity": 50000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Runic : Wilt",
-        "native_rarity": 43694372,
-        "breakthrough_rarity": 87388744,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Lily",
-        "native_rarity": 56000000,
-        "breakthrough_rarity": 112000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Perpetual",
-        "native_rarity": 157500000,
-        "breakthrough_rarity": 315000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Flora : Evergreen",
-        "native_rarity": 185036865,
-        "breakthrough_rarity": 370073730,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Hasuen",
-        "native_rarity": 242500000,
-        "breakthrough_rarity": 485000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Ruins",
-        "native_rarity": 250000000,
-        "breakthrough_rarity": 500000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Ruins : Withered",
-        "native_rarity": 400000000,
-        "breakthrough_rarity": 800000000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Tree House",
-        "native_rarity": 1900000000,
-        "breakthrough_rarity": 3800000000,
-        "exclusive_only": false,
-        "limited": false
-      }
-    ],
-    "image_file": "Lost_Forest.png.png",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/LOST_FOREST"
-  },
-  "THE RADIANT FOREST": {
-    "description": "\"I will remember you again, I promise.\" The Radiant Forest is a Rare Biome that can only be spawned by using the Condensed Memory item inside of the Lost Forest biome during Nighttime, lasting for 900 Seconds (15 Minutes). During The Radiant Forest, a mechanic called \"Moon Catch\" becomes active, in which stars fall from the sky marked by a circle. Catching them gives a stack of Cor Lunae's Blessing, which grants +0.015x final luck up to 10 stacks. The biome has a breakthrough multiplier of 2x and will lock the current time to Nighttime while active; it includes 4 special, 4 unique auras (with 1 being a mutation) and 4 exclusives. During The Radiant Forest, a new mechanic called \"The Seven Radiant Moons\" becomes active. Located at the top of the screen, each moon lights up upon rolling a specific aura",
-    "how_to_get": "\"I will remember you again, I promise.\" The Radiant Forest is a Rare Biome that can only be spawned by using the Condensed Memory item inside of the Lost Forest biome during Nighttime, lasting for 900 Seconds (15 Minutes",
-    "chat_message": "Yet again, THEIR Memories Begin to Let Go...",
-    "spawn_chance": "The Radiant Forest is a Rare Biome that can only be spawned by using the Condensed Memory item inside of the Lost Forest biome during Nighttime, lasting for 900 Seconds (15 Minutes).",
-    "duration": "900 Seconds (15 Minutes)",
-    "breakthrough_multiplier": 2,
-    "color": "#8A48A8",
-    "category": "rare",
-    "name": "THE RADIANT FOREST",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/RadiantForest.gif",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Spade_-_He_Who_Bore_The_Eternal_Moon.mp3",
-    "music_file": "Spade_-_He_Who_Bore_The_Eternal_Moon.mp3",
-    "native_auras": [
-      {
-        "name": "Watcher",
-        "native_rarity": 5000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Rekindle",
-        "native_rarity": 7500,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Jade",
-        "native_rarity": 62500,
-        "breakthrough_rarity": 125000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Kyawthuite",
-        "native_rarity": 425000,
-        "breakthrough_rarity": 850000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Jade : Purity",
-        "native_rarity": 4625000,
-        "breakthrough_rarity": 9250000,
-        "exclusive_only": false,
-        "limited": false
-      },
-      {
-        "name": "Moonchild",
-        "native_rarity": 5000000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Cor Lunae",
-        "native_rarity": 50000000,
-        "breakthrough_rarity": null,
-        "exclusive_only": true,
-        "limited": false
-      },
-      {
-        "name": "Kyawthuite : Remembrance",
-        "native_rarity": 225000000,
-        "breakthrough_rarity": 450000000,
-        "exclusive_only": false,
-        "limited": false
-      }
-    ],
-    "image_file": "RadiantForest.gif",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/THE_RADIANT_FOREST"
   }
 }

@@ -1,5 +1,8 @@
 from .base_support import *
 from .config import APPDATA_BASE
+from .merchant import merchant_point_configured
+from urllib.parse import quote
+from copy import deepcopy
 
 # Wiki media that are videos or audio, never a still picture. ".mov" and
 # ".ogv" are included on purpose: Arachnophobia's opening is a .mov file and
@@ -140,16 +143,7 @@ class DetectionMixin:
             for _bn, _bm in _raw_snapshot.items():
                 if not isinstance(_bm, dict):
                     continue
-                default_biome_data[_bn] = {
-                    "color": _bm.get("color", ""),
-                    "thumbnail_url": _bm.get("thumbnail_url", ""),
-                    "category": _bm.get("category", "weather"),
-                    "spawn_chance": _bm.get("spawn_chance", ""),
-                    "duration": _bm.get("duration", ""),
-                    "chat_message": _bm.get("chat_message", ""),
-                    "how_to_get": _bm.get("how_to_get", ""),
-                    "description": _bm.get("description", ""),
-                }
+                default_biome_data[_bn] = dict(_bm)
         except Exception as exc:
             print(f"Could not load bundled Fandom biome snapshot: {exc}")
 
@@ -159,6 +153,21 @@ class DetectionMixin:
 
         metadata_source = "fallback"
         biome_cache_path = APPDATA_BASE / "cache" / "biomes_fandom.json"
+        biome_cache_marker = biome_cache_path.with_suffix(".json.ver")
+
+        def read_biome_cache():
+            try:
+                if biome_cache_marker.read_text(encoding="utf-8").strip() != "2":
+                    return {}
+                cached = json.loads(biome_cache_path.read_text(encoding="utf-8"))
+                if (isinstance(cached, dict)
+                        and len(cached) >= max(3, int(len(default_biome_data) * 0.6))
+                        and all(isinstance(v, dict) for v in cached.values())):
+                    return cached
+            except Exception:
+                pass
+            return {}
+
         fandom_http_ok = False
         fandom_error = None
         fandom_wikitext = ""
@@ -208,11 +217,12 @@ class DetectionMixin:
                         data = {}
                     # A valid parse must yield records with real values, not
                     # just names.
-                    if data and len(data) >= 3 and any(
+                    if data and len(data) >= max(3, int(len(default_biome_data) * 0.6)) and any(
                         (rec.get("spawn_chance") or rec.get("color")) for rec in data.values()
                     ):
                         self._fandom_biome_wikitext = wikitext
                         break
+                    data = {}
             except Exception as e:
                 print(f"Fandom biome data fetch failed; trying compatibility feed: {e}")
             # Compatibility feed is only used when Fandom is unavailable or
@@ -223,7 +233,10 @@ class DetectionMixin:
                 self._fandom_biome_wikitext = wikitext
                 try:
                     biome_cache_path.parent.mkdir(parents=True, exist_ok=True)
-                    biome_cache_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    temp_path = biome_cache_path.with_suffix(".json.tmp")
+                    temp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                    os.replace(temp_path, biome_cache_path)
+                    biome_cache_marker.write_text("2", encoding="utf-8")
                 except Exception as exc:
                     print(f"Could not save Fandom biome cache: {exc}")
             else:
@@ -243,21 +256,16 @@ class DetectionMixin:
                         name_seen = _re.search(r"(?i)(?<![A-Z])" + escaped.replace(r"\ ", r"[ _-]+") + r"(?![A-Z])", source_text)
                         if heading or name_seen:
                             partial[biome_name] = {**defaults, "_metadata_source": "fandom_partial", "_metadata_quality": "name_verified_only"}
-                    if len(partial) >= 3:
-                        data = partial
+                    if len(partial) >= max(3, int(len(default_biome_data) * 0.6)):
+                        data = {**default_biome_data, **partial}
                         metadata_source = "fandom_partial"
                         self._biome_source_status = {"source": "fandom_partial", "reachable": True, "error": None, "record_count": len(data)}
-                        try:
-                            biome_cache_path.parent.mkdir(parents=True, exist_ok=True)
-                            biome_cache_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-                        except Exception as exc:
-                            print(f"Could not save partial Fandom biome cache: {exc}")
                     else:
                         self._biome_source_status = {"source": "fandom_parser_error", "reachable": True, "error": "Fandom responded but no biome records could be parsed"}
                         try:
                             biome_cache_path.parent.mkdir(parents=True, exist_ok=True)
-                            cached = json.loads(biome_cache_path.read_text(encoding="utf-8"))
-                            if isinstance(cached, dict) and len(cached) >= 3 and all(isinstance(v, dict) for v in cached.values()):
+                            cached = read_biome_cache()
+                            if cached:
                                 data = cached
                                 metadata_source = "fandom_cache"
                         except Exception:
@@ -266,8 +274,8 @@ class DetectionMixin:
                 # cache, then to the bundled Fandom snapshot.
                 if not data and not fandom_http_ok:
                     try:
-                        cached = json.loads(biome_cache_path.read_text(encoding="utf-8"))
-                        if isinstance(cached, dict) and len(cached) >= 3 and all(isinstance(v, dict) for v in cached.values()):
+                        cached = read_biome_cache()
+                        if cached:
                             data = cached
                             metadata_source = "fandom_cache"
                             self._biome_source_status = {
@@ -295,7 +303,14 @@ class DetectionMixin:
             data = default_biome_data
             events = {"april_fools": False}
             metadata_source = "fandom_snapshot"
-            self._biome_source_status = {"source": "fandom_snapshot", "reachable": False, "error": "Live Fandom data disabled in settings"}
+            try:
+                cached = read_biome_cache()
+                if cached:
+                    data = cached
+                    metadata_source = "fandom_cache"
+            except Exception:
+                pass
+            self._biome_source_status = {"source": metadata_source, "reachable": False, "error": "Live Fandom data not loaded"}
 
         if events.get("april_fools"):
             glitched = data.get("GLITCHED", {})
@@ -987,6 +1002,10 @@ class DetectionMixin:
         with getattr(self, "lock", threading.Lock()):
             if not getattr(self, "detection_running", False): return
             self.detection_running = False
+        self._mm_play_pending = False
+        scheduler = getattr(self, "_action_scheduler", None)
+        if scheduler is not None:
+            scheduler.clear_pending()
 
         # a stopped macro is not reconnecting, the flag would survive
         # Stop -> Start and block every feature
@@ -994,6 +1013,9 @@ class DetectionMixin:
             self.reconnecting_state = False
             self._reconnect_in_progress = False
             self._join_pending = False
+            self._fishing_rejoin_requested = False
+            self._pending_fishing_failsafe_rejoin = False
+            self._potion_return_to_station = False
             self.has_sent_disconnected_message = False
             self._ingame_lost_since = 0.0
         except Exception:
@@ -1657,10 +1679,12 @@ class DetectionMixin:
                     continue
                 touched = False
                 for field in ("video_url", "video_file", "video_kind",
+                              "aftermath_videos",
                               "music_url", "music_file",
                               "cutscene_note", "description",
                               "appearance", "ability", "lore",
-                              "image_collection_url", "image_ingame_url"):
+                              "image_collection_url", "image_ingame_url",
+                              "image_urls", "name", "rarity_name", "fandom_page", "obtainment_type"):
                     val = src.get(field)
                     if val and not entry.get(field):
                         entry[field] = val
@@ -1722,7 +1746,8 @@ class DetectionMixin:
             "https://sol-rng.fandom.com/api.php?action=parse&page=Auras&prop=wikitext&format=json",
             "https://sol-rng.fandom.com/wiki/Auras?action=raw",
         ]
-        local_cache_path = os.path.join(os.path.dirname(__file__), "auras_cache.json")
+        local_cache_path = APPDATA_BASE / "cache" / "auras_fandom.json"
+        snapshot = self._repair_known_aura_metadata(deepcopy(self._get_default_auras_data()))
 
         auto_update = self.config.get("auto_update_biome_aura_data", True) if hasattr(self, "config") and isinstance(self.config, dict) else True
         auto_update = bool(auto_update) and bool(allow_network)
@@ -1771,14 +1796,20 @@ class DetectionMixin:
                             self._enrich_auras_from_biomes(data, self._parse_fandom_biomes_page(biome_wiki))
                     except Exception as enrich_exc:
                         print(f"Aura/biome enrichment skipped: {enrich_exc}")
-                    if data:
+                    if data and len(data) >= max(3, int(len(snapshot) * 0.6)):
+                        data = self._repair_known_aura_metadata(data)
+                        data = self._merge_aura_media(data)
+                        for key, entry in snapshot.items():
+                            if key not in data and isinstance(entry, dict):
+                                data[key] = dict(entry)
                         try:
-                            data = self._merge_aura_media(data)
-                            with open(local_cache_path, "w", encoding="utf-8") as f:
+                            local_cache_path.parent.mkdir(parents=True, exist_ok=True)
+                            temp_path = local_cache_path.with_suffix(".json.tmp")
+                            with open(temp_path, "w", encoding="utf-8") as f:
                                 json.dump(data, f, ensure_ascii=False, indent=2)
+                            os.replace(temp_path, local_cache_path)
                         except Exception:
                             pass
-                        data = self._repair_known_aura_metadata(data)
                         self._aura_source_status = {"source": "fandom", "reachable": True, "error": None}
                         print(f"[Fandom] Loaded {len(data)} aura records at startup")
                         return data
@@ -1786,13 +1817,15 @@ class DetectionMixin:
                 print(f"Fandom aura fetch failed: {e}")
 
         # Fallback: load from local cache
-        if os.path.exists(local_cache_path):
+        for cache_path in (local_cache_path,):
+            if not os.path.exists(cache_path):
+                continue
             try:
-                with open(local_cache_path, "r", encoding="utf-8") as f:
+                with open(cache_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    if isinstance(data, dict) and data:
-                        data = self._merge_aura_media(data)
+                    if isinstance(data, dict) and len(data) >= max(3, int(len(snapshot) * 0.6)):
                         data = self._repair_known_aura_metadata(data)
+                        data = self._merge_aura_media(data)
                         self._aura_source_status = {"source": "fandom_cache", "reachable": fandom_http_ok, "error": "Fandom responded but its aura data could not be parsed" if fandom_http_ok else "Fandom unavailable"}
                         for item in data.values():
                             if isinstance(item, dict): item.setdefault("_metadata_source", "fandom_cache")
@@ -1831,6 +1864,9 @@ class DetectionMixin:
                     auras = self.load_auras_json()
                     if isinstance(auras, dict) and auras:
                         self.auras_data = auras
+                        for attr in ("_webhook_aura_map", "_auras_data_lower_map"):
+                            if hasattr(self, attr):
+                                delattr(self, attr)
                         self.append_log(f"[Fandom] Auras refreshed in the background ({len(auras)} records).")
                 except Exception as exc:
                     self.error_logging(exc, "_background_wiki_refresh: auras")
@@ -2382,6 +2418,22 @@ class DetectionMixin:
             info["video_file"] = video_file
             info["video_kind"] = "opening"
 
+        aftermath_section = re.search(
+            r"(?m)^=+[^\n=]*?\bAftermath\b[^\n=]*?=+\s*\n(.*?)(?=\n=+[^\n=]+=+|\Z)",
+            text, re.I | re.S,
+        )
+        if aftermath_section:
+            clips = []
+            seen = set()
+            for match in re.finditer(r"(?:\[\[)?(?:File|Image):([^|\]\n]+\.(?:mp4|webm|mov|ogv))(?:\|([^\]\n]*))?", aftermath_section.group(1), re.I):
+                name = match.group(1).strip()
+                if name.casefold() in seen:
+                    continue
+                seen.add(name.casefold())
+                clips.append({"url": "https://sol-rng.fandom.com/wiki/Special:FilePath/" + name.replace(" ", "_"), "file": name})
+            if clips:
+                info["aftermath_videos"] = clips
+
         # Theme music: the infobox carries it either as a gallery file or as
         # the |music_name= field (a YouTube link plus [[File:X.mp3]]).
         audio = None
@@ -2608,6 +2660,7 @@ class DetectionMixin:
                         or data.get("rarity_name")
                         or data.get("image_collection_url")
                         or data.get("image_ingame_url")
+                        or data.get("aftermath_videos")
                         or data.get("description")):
                     detail_cache[name] = data
                     self._fandom_aura_detail_cache = detail_cache
@@ -2665,6 +2718,7 @@ class DetectionMixin:
                         or data.get("rarity_name")
                         or data.get("image_collection_url")
                         or data.get("image_ingame_url")
+                        or data.get("aftermath_videos")
                         or data.get("description")):
                     detail_cache[name] = data
                     self._fandom_aura_detail_cache = detail_cache
@@ -3078,6 +3132,12 @@ class DetectionMixin:
                 entry["spawn_chance"] = "Default biome (always available)"
             if name_canon == "TIME" and not entry["spawn_chance"]:
                 entry["spawn_chance"] = "Passive — cycles between Daytime and Nighttime"
+            event_lines = re.findall(r"(?im)^In Halloween\s+(\d{4}),([^\n]+)", body)
+            if event_lines:
+                year, statement = max(event_lines, key=lambda item: int(item[0]))
+                current_chance = re.search(r"\bhas\s+a\s+1\s+in\s+([\d,]+).*?night", statement, re.I)
+                if current_chance:
+                    entry["spawn_chance"] = f"1 in {current_chance.group(1)} per night (Halloween {year})"
             if not entry["spawn_chance"]:
                 mech = mechanics_sentence()
                 if mech:
@@ -3285,6 +3345,8 @@ class DetectionMixin:
 
         enriched = 0
         for biome_name, biome in biome_data.items():
+            if str(biome_name).upper() in {"TIME", "DAYTIME", "NIGHTTIME"}:
+                continue
             for a in biome.get("native_auras", []):
                 e = auras.get(norm_key(a["name"]))
                 if e is None:
@@ -3526,7 +3588,7 @@ class DetectionMixin:
                                + str(raw_fields.get("obtainment", "")))
             link_prefix = r"(?:\[\[[^\]|]+\|)?"
             m_bonus = re.search(
-                r"1\s*/\s*([\d,]+)\s+in\s+" + link_prefix + r"\{\{Biome\s*\|\s*([^}|]+)",
+                r"1\s*/\s*([\d,]+)\s+(?:in|during)\s+" + link_prefix + r"\{\{Biome\s*\|\s*([^}|]+)",
                 raw_chance_text, re.I)
             biome_raw = clean(fields.get("biome"))
             if m_bonus:
@@ -3558,7 +3620,7 @@ class DetectionMixin:
             native = not (only_in or locked_only) and not any(word in lowered for word in ("exclusive", "cannot be"))
             multiplier = 1
             native_rarity_value = None
-            native_rarity = re.search(r"1\s*/\s*([\d,]+)\s+in", combined)
+            native_rarity = m_bonus or re.search(r"1\s*/\s*([\d,]+)\s+(?:in|during)", combined)
             if native_rarity:
                 try:
                     native_rarity_value = int(native_rarity.group(1).replace(",", ""))
@@ -3713,6 +3775,9 @@ class DetectionMixin:
                 ) if on],
                 "_metadata_source": "fandom",
             }
+            page_title = fields.get("link", "").strip()
+            if page_title:
+                entry["_fandom_title"] = page_title
             if forced_type:
                 entry["obtainment_type"] = forced_type
             if potion_obtained:
@@ -4010,9 +4075,7 @@ class DetectionMixin:
                             except Exception: pass
 
                         if biome != self.current_biome:
-                            last_biome = self.current_biome
-                            self.current_biome = biome
-                            threading.Thread(target=self.handle_biome_detection, args=(biome, last_biome)).start()
+                            self.handle_biome_detection(biome)
                         return
 
         except Exception as e:
@@ -4094,6 +4157,78 @@ class DetectionMixin:
         except Exception:
             self._autoroll_pending = False
 
+    def _queue_biome_actions(self, biome):
+        rare = biome in rare_biomes
+        idle = self.config.get("enable_idle_mode", False)
+        pop_entry = self._get_auto_pop_biome_entry(biome)
+        pop = biome != "NORMAL" and not idle and pop_entry.get("enabled", False) and bool(
+            self._build_auto_pop_buffs_to_use(pop_entry.get("buffs", {}), pop_entry.get("order", []))
+        )
+        reset_var = getattr(self, "reset_on_rare_var", None)
+        reset = rare and not idle and reset_var and reset_var.get()
+        confirm = rare and self.config.get("rare_biome_confirmation_popup", False)
+        record = rare and self.config.get("record_rare_biome", False)
+        glitched_buff = (
+            biome in ("GLITCHED", "DREAMSPACE") and not idle
+            and self.config.get("enable_buff_glitched", False)
+            and not self.is_fishing_mode_enabled() and not self.config.get("enable_potion_crafting", False)
+        )
+
+        if not (pop or reset or confirm or record or glitched_buff):
+            self._action_scheduler.set_biome_action(None)
+            return
+
+        detected_at = time.monotonic()
+        crafting = getattr(self, "_potion_thread_active", False) or (
+            self.config.get("enable_potion_crafting", False) and not self.is_fishing_mode_enabled()
+        )
+
+        def current():
+            return self.detection_running and not self.reconnecting_state and self.current_biome == biome
+
+        def run():
+            if not current():
+                return
+            self.append_log(f"[Biome Actions] Starting for {biome}.")
+            try:
+                if confirm:
+                    confirmed = self.confirm_biome_popup(biome)
+                    self.just_reconnected = False
+                    self.reconnect_confirm_deadline = None
+                    if confirmed is False:
+                        self.append_log(f"[BiomeConfirm] User chose to stop macro for {biome}.")
+                        self.stop_detection()
+                        return
+                if reset and current() and self._reset_on_rare_impl(target_biome=biome):
+                    if crafting:
+                        self._potion_return_to_station = True
+                    time.sleep(5.5)
+                if pop and current():
+                    self._auto_pop_buffs_for_current_biome_impl(target_biome=biome)
+                if glitched_buff and current():
+                    self.perform_glitched_enable_buff()
+                if record and current():
+                    self.trigger_biome_record(detected_at, current)
+            finally:
+                self.append_log(f"[Biome Actions] Finished for {biome}.")
+
+        self._action_scheduler.set_biome_action(run)
+        self.append_log(f"[Biome Actions] Queued for {biome}.")
+
+    def _biome_screenshot(self, biome):
+        if not self.is_roblox_focused():
+            return None
+        try:
+            directory = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+                                     "EndSolMacro", "images")
+            os.makedirs(directory, exist_ok=True)
+            path = os.path.join(directory, f"rare_biome_{biome.lower()}_{int(time.time())}.png")
+            pyautogui.screenshot().save(path)
+            return path
+        except Exception as e:
+            self.error_logging(e, "Error taking rare biome screenshot")
+            return None
+
     def handle_biome_detection(self, biome, last_biome=None):
         try:
             try:
@@ -4111,11 +4246,6 @@ class DetectionMixin:
             if last_biome is None:
                 last_biome = self.current_biome
 
-            if last_biome and last_biome != biome and last_biome != "NORMAL":
-                prev_message_type = self.config.get("biome_notifier", {}).get(last_biome, "None")
-                if prev_message_type != "None":
-                    self.send_webhook(last_biome, prev_message_type, "end")
-
             # Safety check: ensure biome exists in biome_data
             if biome not in self.biome_data:
                 self.append_log(f"[Detection] Biome '{biome}' not found in biome_data, using defaults")
@@ -4130,10 +4260,16 @@ class DetectionMixin:
             biome_info = self.biome_data[biome]
             now = datetime.now(timezone.utc)    
 
-            print(f"Detected Biome: {biome}, Color: {biome_info['color']}")
             self.append_log(f"Detected Biome: {biome_display_name(biome)}")
 
             self.current_biome = biome
+            self._queue_biome_actions(biome)
+            if last_biome and last_biome != biome and last_biome != "NORMAL":
+                prev_message_type = self.config.get("biome_notifier", {}).get(last_biome, "None")
+                if prev_message_type != "None":
+                    threading.Thread(target=self.send_webhook,
+                                     args=(last_biome, prev_message_type, "end"), daemon=True).start()
+
             self.last_sent[biome] = now
             # Disable Auto-Roll In Biome: keep the in-game Auto-Roll toggle
             # OFF in selected biomes, ON everywhere else.
@@ -4164,84 +4300,34 @@ class DetectionMixin:
                 self.append_log(
                     f"[FishingMode] Rare biome ended with deferred failsafe pending. Rejoining from {biome}."
                 )
-                self.send_webhook_status(
-                    "Rare biome ended. Running the delayed fishing failsafe rejoin now.",
-                    color=0xffcc00,
-                )
-                threading.Thread(target=self.terminate_roblox_processes, daemon=True).start()
-                return
+                if self.is_fishing_mode_enabled() and self.config.get("auto_reconnect", False):
+                    self._fishing_rejoin_requested = True
+                    threading.Thread(
+                        target=self.send_webhook_status,
+                        args=("Rare biome ended. Running the delayed fishing failsafe rejoin now.",),
+                        kwargs={"color": 0xffcc00}, daemon=True,
+                    ).start()
 
             message_type = self.config["biome_notifier"].get(biome, "None")
 
             if biome in rare_biomes:
                 message_type = "Ping"
-                if self.config.get("record_rare_biome", False):
-                    self.trigger_biome_record()
-                try:
-                    if getattr(self, "reset_on_rare_var", None) and self.reset_on_rare_var.get() and not (self.config.get("enable_idle_mode", False)) and not self.is_fishing_mode_enabled():
-                        self._action_scheduler.enqueue_action(self._reset_on_rare_impl, name="reset_rare", priority=0)
-                except Exception:
-                    pass
             elif biome in admin_biomes:
                 # Developer/admin biomes use their dedicated custom embed,
                 # but do not inherit the rare-biome @everyone behavior.
                 message_type = "Message"
 
             if biome != "NORMAL":
-                popup_window_active = False
-                if getattr(self, "just_reconnected", False):
-                    deadline = getattr(self, "reconnect_confirm_deadline", None)
-                    if isinstance(deadline, (int, float)):
-                        popup_window_active = time.monotonic() <= deadline
-                    else:
-                        popup_window_active = True
-                    if not popup_window_active:
-                        self.just_reconnected = False
-                        self.reconnect_confirm_deadline = None
-
-                if biome in rare_biomes and self.config.get("rare_biome_confirmation_popup", False):
-                    try:
-                        confirmed = self.confirm_biome_popup(biome)
-                    except Exception:
-                        confirmed = None
-                    if popup_window_active:
-                        self.just_reconnected = False
-                        self.reconnect_confirm_deadline = None
-                    if confirmed is False:
-                        self.append_log(f"[BiomeConfirm] User chose to stop macro for {biome}.")
-                        self.stop_detection()
-                        return
-
-                # rare biome sshot       
                 screenshot_path = None
                 if biome in rare_biomes and self.config.get("rare_biome_screenshot", False):
-                    try:
-                        for _ in range(5):
-                            self.activate_roblox_window()
-                            time.sleep(0.75)
-                        # The screenshot is useless if the client is small /
-                        # minimized / unfocused — repair the window first.
-                        self.ensure_roblox_window_state(reason="rare biome screenshot")
-                        time.sleep(0.5)
-                        screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
-                        os.makedirs(screenshot_dir, exist_ok=True)
-                        screenshot_path = os.path.join(screenshot_dir, f"rare_biome_{biome.lower()}_{int(time.time())}.png")
-                        if not self.is_roblox_focused():
-                            self.append_log(f"[Rare Biome Screenshot] Roblox not focused, skipping screenshot")
-                            screenshot_path = None
-                        else:
-                            img = pyautogui.screenshot()
-                            img.save(screenshot_path)
-                            self.append_log(f"[Rare Biome Screenshot] Saved screenshot: {screenshot_path}")
-                    except Exception as e:
-                        self.error_logging(e, "Error taking rare biome screenshot")
-                        screenshot_path = None
+                    screenshot_path = self._biome_screenshot(biome)
 
                 try:
                     self._daily_bump("biomes")
                 except Exception:
                     pass
-                self.send_webhook(biome, message_type, "start", screenshot_path=screenshot_path)
+                threading.Thread(target=self.send_webhook, args=(biome, message_type, "start"),
+                                 kwargs={"screenshot_path": screenshot_path}, daemon=True).start()
 
             if last_biome in rare_biomes and biome not in rare_biomes:
                 try:
@@ -4249,18 +4335,6 @@ class DetectionMixin:
                         self._action_scheduler.enqueue_action(self._teleport_crack_impl, name="teleport_back", priority=0)
                 except Exception:
                     pass
-
-            auto_pop_biomes = self.config.get("auto_pop_biomes", {})
-            auto_pop_entry = auto_pop_biomes.get(biome, {}) if isinstance(auto_pop_biomes, dict) else {}
-            if isinstance(auto_pop_entry, dict) and bool(auto_pop_entry.get("enabled", False)):
-                with self.lock:
-                    if not self.config.get("enable_idle_mode", False):
-                        self.auto_pop_buffs_for_current_biome(target_biome=biome)
-
-            if biome == "GLITCHED" or biome == "DREAMSPACE":
-                with self.lock:
-                    if self.config.get("enable_buff_glitched", False) and not self.is_fishing_mode_enabled():
-                        threading.Thread(target=self.perform_glitched_enable_buff, daemon=True).start()
 
         except Exception as e:
             self.error_logging(e,
@@ -4434,7 +4508,7 @@ class DetectionMixin:
                 finally:
                     self.last_crack_time = datetime.now()
 
-            if self.mt_var.get() and datetime.now() - self.last_mt_time >= mt_cooldown and not getattr(self,
+            if not self.is_fishing_mode_enabled() and self.mt_var.get() and datetime.now() - self.last_mt_time >= mt_cooldown and not getattr(self,
                                                                                                         '_br_sc_running',
                                                                                                         False) and not getattr(self, '_portable_crack_running', False) and not getattr(
                             self, '_mt_running', False) and not getattr(self, '_remote_running', False) and not getattr(
@@ -4575,198 +4649,130 @@ class DetectionMixin:
                 pass
 
     def _merchant_teleporter_impl(self):
-        if getattr(self, '_br_sc_running', False): return
-        if (getattr(self, '_eden_running', False) or getattr(self, '_potion_thread_active', False)): return
-        if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get(): return
-        # Opens the inventory with calibrated clicks: never start it while the
-        # client is still loading or sitting on the place menu.
-        if not self._game_ready_for_actions(): return
         self._last_merchant_sequence_ran = False
         self._last_merchant_sequence_requires_reset = False
+        fishing = bool(getattr(self, "_fishing_br_sc_override", False))
+        if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False):
+            return
+        if self.is_fishing_mode_enabled() and not fishing:
+            return
+        if getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False):
+            return
+        if self.config.get("enable_potion_crafting") or not self._game_ready_for_actions():
+            return
+        if time.time() - (getattr(self, "last_merchant_interaction", 0) or 0) < 300:
+            return
+
         self._mt_running = True
-        fishing_override = bool(getattr(self, "_fishing_br_sc_override", False))
+        inventory_open = False
+        inventory_close = self.config.get("inventory_close_button", [1418, 298])
+
+        def cancelled():
+            return (not self.detection_running or self.reconnecting_state
+                    or self.auto_pop_state or self.on_auto_merchant_state)
+
+        def wait(seconds):
+            return self._merchant_wait(seconds, cancelled)
+
         try:
-            def _cancelled():
-                # When called from fishing.py loop only check
-                # ^ truly critical conditions to avoid concurrent state aborts (dev note) ^
-                if fishing_override:
-                    return (
-                        not self.detection_running
-                        or self.reconnecting_state
-                        or self.current_biome in ("GLITCHED", "DREAMSPACE", "CYBERSPACE")
-                    )
-                return (
-                    not self.detection_running
-                    or self.reconnecting_state
-                    or self.auto_pop_state
-                    or self.on_auto_merchant_state
-                    or self.config.get("enable_potion_crafting")
-                    or self.current_biome in ("GLITCHED", "DREAMSPACE", "CYBERSPACE")
-                )
+            if cancelled() or self._biome_action_pending():
+                return
+            self.activate_roblox_window()
+            delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
+            menu = self.config.get("inventory_menu", [36, 535])
+            items = self.config.get("items_tab", [1272, 329])
+            search = self.config.get("search_bar", [855, 358])
+            slot = self.config.get("first_item_inventory_slot_pos", [845, 460])
+            amount = self.config.get("amount_box", [594, 570])
+            use = self.config.get("use_button", [710, 573])
+            if not all(merchant_point_configured(point) for point in (menu, items, search, slot, amount, use, inventory_close)):
+                self.append_log("[Merchant] Inventory calibration is incomplete; skipping the teleporter.")
+                return
 
-            if _cancelled(): return
-
-            if hasattr(self, 'last_merchant_interaction') and self.last_merchant_interaction:
-                merchant_cooldown_time = 300
-                if time.time() - self.last_merchant_interaction < merchant_cooldown_time: return
-
-            time.sleep(0.75)
-
-            inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-            inventory_menu = self.config.get("inventory_menu", [36, 535])
-            items_tab = self.config.get("items_tab", [1272, 329])
-            search_bar = self.config.get("search_bar", [855, 358])
-            first_item_slot = self.config.get("first_item_inventory_slot_pos", [845, 460])
-            amount_box = self.config.get("amount_box", [594, 570])
-            use_button = self.config.get("use_button", [710, 573])
-            inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
-
-            for _ in range(4):
-                if _cancelled(): return
-                self.activate_roblox_window()
-                time.sleep(0.3)
-
-            current_x, current_y = autoit.mouse_get_pos()
-            autoit.mouse_down("right")
-            time.sleep(0.1)
-            autoit.mouse_move(current_x, current_y + 75, 0)
-            time.sleep(0.1)
-            autoit.mouse_up("right")
-            time.sleep(0.92)
-
-            self.Global_MouseClick(inventory_menu[0], inventory_menu[1])
-            time.sleep(0.24 + inventory_click_delay)
-
-            self.Global_MouseClick(items_tab[0], items_tab[1])
-            time.sleep(0.23)
-            self.Global_MouseClick(items_tab[0], items_tab[1])
-            time.sleep(0.23)
-            self.Global_MouseClick(items_tab[0], items_tab[1])
-            time.sleep(0.24 + inventory_click_delay)
-            if _cancelled(): return
-
-            self.Global_MouseClick(search_bar[0], search_bar[1])
-            time.sleep(0.23)
-            self.Global_MouseClick(search_bar[0], search_bar[1])
-            time.sleep(0.23)
-            self.Global_MouseClick(search_bar[0], search_bar[1])
-            time.sleep(0.27 + inventory_click_delay)
-            if _cancelled(): return
-            autoit.send("teleport")
-            time.sleep(0.4 + inventory_click_delay)
-            self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
-            time.sleep(0.4 + inventory_click_delay)
-            try:
-                if not self._ocr_first_slot_matches("teleport"):
-                    inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
-                    self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-                    time.sleep(0.15 + inventory_click_delay)
-                    return
-            except Exception:
-                pass
-            self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
-            time.sleep(0.4 + inventory_click_delay)
-            self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
-            time.sleep(0.4 + inventory_click_delay)
-
-            if _cancelled(): return
-
-            time.sleep(0.17 + inventory_click_delay)
-            self.Global_MouseClick(amount_box[0], amount_box[1])
-            if _cancelled(): return
+            self.Global_MouseClick(*menu)
+            inventory_open = True
+            if not wait(0.6 + delay): return
+            self.Global_MouseClick(*items)
+            if not wait(0.45 + delay): return
+            self.Global_MouseClick(*search)
+            if not wait(0.25 + delay): return
             autoit.send("^{a}")
-            time.sleep(0.15 + inventory_click_delay)
-            autoit.send("{BACKSPACE}")
-            time.sleep(0.15 + inventory_click_delay)
-            autoit.send('1')
-            time.sleep(0.14 + inventory_click_delay)
-            if _cancelled(): return
-            autoit.mouse_click("left", use_button[0], use_button[1], 3)
-            time.sleep(0.23 + inventory_click_delay)
+            self._safe_type_text("merchant teleporter")
+            if not wait(0.65 + delay): return
 
-            self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-            time.sleep(0.23 + inventory_click_delay)
+            if not self._ocr_first_slot_matches("merchant teleporter", strict=True):
+                if not wait(0.4 + delay): return
+                if not self._ocr_first_slot_matches("merchant teleporter", strict=True):
+                    self.append_log("[Merchant] Merchant Teleporter was not confirmed in the first inventory slot.")
+                    return
+            if cancelled(): return
+            self.Global_MouseClick(*slot)
+            if not wait(0.4 + delay): return
+            self.Global_MouseClick(*amount)
+            if not wait(0.15 + delay): return
+            autoit.send("^{a}")
+            self._safe_type_text("1")
+            if not wait(0.2 + delay): return
+
+            # A missing shop does not prove the player stayed at the fishing spot.
+            self._last_merchant_sequence_requires_reset = fishing
             self._last_merchant_sequence_ran = True
-            merchant_completed = bool(self.Merchant_Handler())
-            self._last_merchant_sequence_requires_reset = merchant_completed
+            self.Global_MouseClick(*use)
+            if not wait(0.45 + delay): return
+            self.Global_MouseClick(*inventory_close)
+            inventory_open = False
+            if not wait(1.25 + delay): return
 
-            if _cancelled(): return
-
-            time.sleep(0.33 + inventory_click_delay)
-            self.Global_MouseClick(inventory_menu[0], inventory_menu[1])
-            time.sleep(0.33 + inventory_click_delay)
-            self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-            if getattr(self, "auto_merchant_in_limbo_var", None) and self.auto_merchant_in_limbo_var.get():
-                try:
-                    time.sleep(0.33 + inventory_click_delay)
-                    self.Global_MouseClick(inventory_menu[0], inventory_menu[1])
-                    time.sleep(0.24 + inventory_click_delay)
-                    self.Global_MouseClick(items_tab[0], items_tab[1])
-                    time.sleep(0.23 + inventory_click_delay)
-                    self.Global_MouseClick(search_bar[0], search_bar[1])
-                    time.sleep(0.23 + inventory_click_delay)
-                    self.Global_MouseClick(search_bar[0], search_bar[1])
-                    time.sleep(0.15 + inventory_click_delay)
-                    self.Global_MouseClick(search_bar[0], search_bar[1])
-                    time.sleep(0.15 + inventory_click_delay)
-                    autoit.send("crack")
-                    time.sleep(0.4 + inventory_click_delay)
-                    self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
-                    time.sleep(0.4 + inventory_click_delay)
-                    self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
-                    time.sleep(0.4 + inventory_click_delay)
-                    self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
-                    time.sleep(0.3 + inventory_click_delay)
-                    self.Global_MouseClick(amount_box[0], amount_box[1])
-                    time.sleep(0.16 + inventory_click_delay)
-                    autoit.send("^{a}")
-                    time.sleep(0.13 + inventory_click_delay)
-                    autoit.send("{BACKSPACE}")
-                    time.sleep(0.13 + inventory_click_delay)
-                    autoit.send('1')
-                    time.sleep(0.13 + inventory_click_delay)
-                    self.Global_MouseClick(use_button[0], use_button[1])
-                    time.sleep(0.22 + inventory_click_delay)
-                    self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-                    time.sleep(0.22 + inventory_click_delay)
-                except Exception as e:
-                    self.error_logging(e, "Error using portable Crack after merchant teleporter")
-
+            if self._biome_action_pending():
+                return
+            completed = self.Merchant_Handler()
+            if not completed:
+                self.append_log("[Merchant] Shop visit not completed after using the teleporter.")
+            if not fishing and not cancelled() and not self._biome_action_pending():
+                limbo = getattr(self, "auto_merchant_in_limbo_var", None)
+                if limbo is not None and limbo.get():
+                    self._teleport_crack_impl()
         except Exception as e:
             self.error_logging(e, "Error in use_merchant_teleporter function.")
         finally:
+            if inventory_open and not cancelled():
+                try:
+                    self.Global_MouseClick(*inventory_close)
+                except Exception:
+                    pass
             self._mt_running = False
             self._cancel_next_actions_until = datetime.min
 
     def trigger_aura_record(self):
         def aura_record():
             try:
-                # print("hi me running aura record")
                 keybind = self.aura_record_keybind_var.get()
                 keys = [key.strip() for key in keybind.split('+')]
-                time.sleep(30)
                 pyautogui.hotkey(*keys)
             except Exception as e:
                 self.error_logging(e, "Error in trigger_aura_record")
 
-        threading.Thread(target=aura_record).start()
+        def queue_record():
+            if self.detection_running:
+                self._action_scheduler.enqueue_action(aura_record, name="aura_record", priority=5, coalesce=True)
 
-    def trigger_biome_record(self):
-        def record():
+        timer = threading.Timer(30, queue_record)
+        timer.daemon = True
+        timer.start()
+
+    def trigger_biome_record(self, detected_at, current):
+        try:
+            keys = [key.strip() for key in self.rarest_biome_keybind_var.get().split("+") if key.strip()]
+            if not keys:
+                return
             try:
-                keybind = self.rarest_biome_keybind_var.get()
-                keys = [key.strip() for key in keybind.split('+') if key.strip()]
-                if not keys:
-                    return
-                # Xbox Game Bar / Medal keep a 15-30 s pre-record buffer, so the
-                # bind has to fire a few seconds after the event — not 45 s
-                # later, when the buffer no longer contains the biome.
-                try:
-                    delay = float(self.config.get("rare_biome_record_delay", 5) or 5)
-                except (TypeError, ValueError):
-                    delay = 5.0
-                time.sleep(max(0.0, min(delay, 30.0)))
+                delay = float(self.config.get("rare_biome_record_delay", 5) or 5)
+            except (TypeError, ValueError):
+                delay = 5.0
+            due = detected_at + max(0.0, min(delay, 30.0))
+            while current() and time.monotonic() < due:
+                time.sleep(min(0.1, max(0.0, due - time.monotonic())))
+            if current():
                 pyautogui.hotkey(*keys)
-            except Exception as e:
-                self.error_logging(e, "Error in trigger_biome_record")
-        threading.Thread(target=record, daemon=True).start()
+        except Exception as e:
+            self.error_logging(e, "Error in trigger_biome_record")

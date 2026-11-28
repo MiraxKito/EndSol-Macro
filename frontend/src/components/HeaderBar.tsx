@@ -1,6 +1,8 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
+import { searchSettings, type SettingsResult } from "../data/settingsSearch";
+import { useT } from "../i18n";
 
 interface HeaderBarProps {
     isRunning: boolean;
@@ -27,56 +29,22 @@ const themes = [
     { id: "lavender", label: "Lavender" },
 ];
 
-const SEARCH_INDEX = [
-    { title: "Notice", tab: "notice", keywords: ["news", "updates", "announcements", "changelog"] },
-    { title: "Webhook", tab: "webhook", keywords: ["discord", "webhook", "ping", "notification", "role", "server", "glitched", "dreamspace", "cyberspace", "url", "test", "high accuracy", "logs", "username"] },
-    { title: "Stats", tab: "stats", keywords: ["statistics", "counters", "biome count", "merchant count", "session time", "reset stats", "reset statistics", "aura count"] },
-    { title: "Status", tab: "status", keywords: ["modules", "active modules", "running", "diagnostics", "macro state", "enabled features", "session summary", "feature schedule", "logs"] },
-    { title: "Automated Actions", tab: "misc", keywords: ["inventory", "delay", "screenshot", "quest board", "quest", "breakthrough", "daily quests", "claim daily", "biome record", "clip", "medal", "rare biome", "ocr failsafe", "biome randomizer", "br", "strange controller", "sc", "reconnect", "private server", "daily", "eden", "eden detection", "limbo", "item usage", "memory match", "memory", "minigame", "biome hunt", "meditation", "12h cooldown"] },
-    { title: "Macro Calibrations", tab: "calibrations", keywords: ["calibrate", "positions", "window", "screen", "resolution", "align", "coordinates", "memory match grid", "grid region"] },
-    { title: "Remote Control", tab: "remoteaccess", keywords: ["remote", "access", "control", "api", "discord bot", "token"] },
-    { title: "Fishing", tab: "fishing", keywords: ["fish", "rod", "merchant teleporter", "fish failsafe", "sell all", "flarg", "minigame", "idle", "total fish caught"] },
-    { title: "Merchant", tab: "merchant", keywords: ["merchant", "shop", "potions", "items", "buy", "teleport", "jester", "mari", "rin", "exchange"] },
-    { title: "Auto Pop Buff", tab: "autopopbuff", keywords: ["auto pop", "buff", "potion", "fortune", "haste", "lucky", "speed", "universe", "heavenly", "oblivion", "custom items", "auto use"] },
-    { title: "Auras", tab: "auras", keywords: ["aura", "record", "ping", "min rarity", "force", "clip", "user id", "keybind", "test", "global", "aura count", "total auras"] },
-    { title: "Movements", tab: "movements", keywords: ["move", "walk", "jump", "obby", "macro", "path", "record", "replay"] },
-    { title: "Custom Paths", tab: "custompaths", keywords: ["custom path", "record walk", "replay path", "memory match path", "quest board path", "waypoints"] },
-    { title: "Potion Crafting", tab: "potioncraft", keywords: ["craft", "potion", "cauldron", "stella", "brew", "ingredients"] },
-    { title: "Other Features", tab: "otherfeatures", keywords: ["anti", "afk", "idle", "reset character", "glitch effect", "system settings", "rare biome actions"] },
-    { title: "Multiple-Instances", tab: "multiinstances", keywords: ["multiple instances", "multi instance", "multiaccount", "windows", "avaluate", "multiplerobloxinstances", "anti-afk", "accounts", "second roblox", "main window", "secondary windows", "instance alerts", "biome alerts", "aura alerts", "disconnect alerts", "main pid"] },
-    { title: "Discord Webhook Customization", tab: "customization", keywords: ["custom", "background", "image", "theme", "webhook", "discord", "embed", "biome preview", "aura preview", "title", "description", "color"] },
-    { title: "Panel Customization", tab: "panelcustomization", keywords: ["panel", "customization", "theme", "colors", "tabs", "font", "background", "gradient", "css", "title", "custom labels"] },
-    { title: "Sol's Book", tab: "solbook", keywords: ["sol's book", "sols book", "wiki", "aura list", "items", "index", "gif", "rarities", "chances"] },
-    { title: "Instructions", tab: "instructions", keywords: ["guide", "how to", "setup", "help", "start", "tutorial", "getting started"] },
-    { title: "Credits", tab: "credits", keywords: ["credits", "contributors", "about"] },
-    { title: "Donations <3", tab: "donations", keywords: ["donate", "donations", "boosty", "support the project"] },
-    { title: "Music player", tab: "music", keywords: ["music", "player", "playlist", "track", "song", "audio", "favourite", "favorite", "repeat", "background music", "volume"] },
-];
-
 export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
-    // Custom dropdown: a native <select> cannot hold the event-theme toggle,
-    // and the toggle belongs next to the presets it applies to.
     const [themeOpen, setThemeOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
     const themeBtnRef = useRef<HTMLButtonElement>(null);
     const themePanelRef = useRef<HTMLDivElement>(null);
-    // The header lives inside .main-content, which is overflow:hidden — an
-    // absolutely positioned menu was clipped and the presets were unclickable.
-    // Fixed coordinates keep the menu above the page.
+    // Keep the menu outside the clipped header.
     const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
-    // The Panel Customization palette is a first-class theme ("My Palette").
-    // Built-in presets must stay clickable: before this, the saved palette
-    // variables were injected over EVERY preset and none of them did anything.
-    // "My Palette" is always offered: it is the live Panel Customization
-    // palette, and hiding it when the saved data was missing made the option
-    // disappear from the picker entirely.
     const themeList = [...themes, { id: "custom", label: "My Palette" }];
     const [isImporting, setIsImporting] = useState(false);
+    const t = useT();
     const [searchQuery, setSearchQuery] = useState("");
-    const [searchResults, setSearchResults] = useState<any[]>([]);
+    const searchResults = useMemo(() => searchSettings(searchQuery, t), [searchQuery, t]);
+    const [searchIndex, setSearchIndex] = useState(0);
     const [isSearchFocused, setIsSearchFocused] = useState(false);
-    // The built-in music player is opened from the header.
+    const searchOpen = isSearchFocused && !!searchQuery.trim();
     const music = useMusicPlayer();
     const setOpenMusic = music.setOpen;
 
@@ -97,7 +65,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
             if (!window.pywebview || !window.pywebview.api) return;
             const result = await window.pywebview.api.import_config() as { success: boolean; error?: string };
             if (result && result.success) {
-                // Trigger config re-load without page reload (reload kills inline html windows)
+                // Reloading the page can blank inline WebView windows.
                 if (typeof (window as any).onConfigUpdated === "function") {
                     (window as any).onConfigUpdated();
                 }
@@ -111,39 +79,43 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
         }
     };
 
-    const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const q = e.target.value;
-        setSearchQuery(q);
-        if (!q.trim()) {
-            setSearchResults([]);
-            return;
-        }
-
-        const lowerQ = q.toLowerCase();
-        const results = SEARCH_INDEX.map(item => {
-            const indexStr = (item.title + " " + item.tab + " " + item.keywords.join(" ")).toLowerCase();
-            return { item, match: indexStr.includes(lowerQ) };
-        }).filter(x => x.match).map(x => x.item);
-
-        setSearchResults(results);
-    };
-
-    const handleSearchSelect = (result: typeof SEARCH_INDEX[0]) => {
+    const handleSearchSelect = (result: SettingsResult) => {
         if (result.tab === "music") {
-            // The music player is a window of its own, not a page tab.
             setOpenMusic(true);
-        } else if (setActiveTab) {
-            setActiveTab(result.tab);
-            setTimeout(() => {
-                if ((window as any).find && searchQuery.trim().length >= 3) {
-                    (window as any).find(searchQuery, false, false, true, false, false, false);
-                }
-            }, 300);
+        } else if (result.tab === "theme") {
+            requestAnimationFrame(() => openThemeMenu(true));
+        } else {
+            setActiveTab?.(result.tab);
+            if (result.target) requestAnimationFrame(() => {
+                const field = document.getElementById(result.target!);
+                field?.scrollIntoView({ block: "center" });
+                field?.focus({ preventScroll: true });
+            });
         }
         setSearchQuery("");
-        setSearchResults([]);
+        setSearchIndex(0);
         setIsSearchFocused(false);
     };
+
+    const handleSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === "Escape") {
+            setIsSearchFocused(false);
+            return;
+        }
+        if (!searchResults.length) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setIsSearchFocused(true);
+            setSearchIndex(index => (index + (e.key === "ArrowDown" ? 1 : searchResults.length - 1)) % searchResults.length);
+        } else if (e.key === "Enter" && searchOpen) {
+            e.preventDefault();
+            handleSearchSelect(searchResults[searchIndex] || searchResults[0]);
+        }
+    };
+
+    useEffect(() => {
+        if (searchOpen) document.getElementById(`settings-result-${searchIndex}`)?.scrollIntoView({ block: "nearest" });
+    }, [searchIndex, searchOpen]);
 
     const handleThemeWheel = useCallback((e: React.WheelEvent) => {
         e.preventDefault();
@@ -157,7 +129,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
 
     const activeTheme = themeList.find((t) => t.id === theme) || themeList[0];
 
-    const openThemeMenu = () => {
+    const openThemeMenu = (force?: boolean) => {
         const rect = themeBtnRef.current?.getBoundingClientRect();
         if (rect) {
             setMenuPos({
@@ -165,7 +137,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                 right: Math.max(8, window.innerWidth - rect.right),
             });
         }
-        setThemeOpen((open) => !open);
+        setThemeOpen((open) => force ?? !open);
     };
 
     useEffect(() => {
@@ -232,57 +204,35 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
             </div>
 
             <div className="header-right">
-                <div style={{ position: "relative", marginRight: "10px" }}>
-                    <div style={{ position: "absolute", left: "8px", top: "50%", transform: "translateY(-50%)", fontSize: "12px", color: "var(--text-muted)", pointerEvents: "none" }}>
-                        🔍
-                    </div>
+                <div className="header-search" onBlur={e => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) setIsSearchFocused(false);
+                }}>
+                    <span className="header-search-icon" aria-hidden="true">🔍</span>
                     <input
-                        type="text"
+                        type="search"
+                        role="combobox"
                         className="form-input"
-                        placeholder="Filter index"
+                        aria-label={t("Search settings")}
+                        placeholder={t("Search settings")}
+                        aria-expanded={searchOpen}
+                        aria-controls={searchOpen ? "settings-results" : undefined}
+                        aria-activedescendant={searchOpen && searchResults.length ? `settings-result-${searchIndex}` : undefined}
                         value={searchQuery}
-                        onChange={handleSearchChange}
+                        onChange={e => { setSearchQuery(e.target.value); setSearchIndex(0); setIsSearchFocused(true); }}
                         onFocus={() => setIsSearchFocused(true)}
-                        onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
-                        style={{
-                            width: "110px",
-                            fontSize: "12px",
-                            padding: "4px 8px 4px 26px"
-                        }}
+                        onKeyDown={handleSearchKey}
                     />
-                    {isSearchFocused && searchResults.length > 0 && (
-                        <div style={{
-                            position: "absolute",
-                            top: "100%",
-                            right: 0,
-                            marginTop: "8px",
-                            background: "var(--bg-card)",
-                            border: "1px solid var(--border)",
-                            borderRadius: "var(--radius-md)",
-                            boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
-                            zIndex: 1000,
-                            minWidth: "200px",
-                            maxHeight: "300px",
-                            overflowY: "auto"
-                        }}>
-                            {searchResults.map((res, i) => (
-                                <div
-                                    key={i}
-                                    onClick={() => handleSearchSelect(res)}
-                                    style={{
-                                        padding: "8px 12px",
-                                        cursor: "pointer",
-                                        borderBottom: i < searchResults.length - 1 ? "1px solid rgba(255,255,255,0.1)" : "none",
-                                        fontSize: "12px",
-                                        transition: "background 0.2s ease"
-                                    }}
-                                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.05)")}
-                                    onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-                                >
-                                    <div style={{ color: "var(--text-primary)", fontWeight: 500, marginBottom: "2px" }}>{res.title}</div>
-                                    <div style={{ color: "var(--text-muted)", fontSize: "11px" }}>Switch to {res.tab} tab ➜</div>
-                                </div>
-                            ))}
+                    {searchOpen && (
+                        <div id="settings-results" role="listbox" aria-label={t("Search settings")} className="header-search-results">
+                            {searchResults.length ? searchResults.map((res, i) => (
+                                <button type="button" id={`settings-result-${i}`} key={res.title}
+                                    role="option" aria-selected={i === searchIndex}
+                                    onMouseEnter={() => setSearchIndex(i)}
+                                    onMouseDown={e => e.preventDefault()}
+                                    onClick={() => handleSearchSelect(res)}>
+                                    {t(res.title)}
+                                </button>
+                            )) : <div className="header-search-empty">{t("No matching settings")}</div>}
                         </div>
                     )}
                 </div>
@@ -325,7 +275,6 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                     style={{
                         fontSize: "11px",
                         padding: "4px 8px",
-                        marginRight: "10px",
                         cursor: isImporting ? "wait" : "pointer",
                         whiteSpace: "nowrap",
                         flexShrink: 0
@@ -341,7 +290,6 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                     style={{
                         fontSize: "13px",
                         padding: "3px 9px",
-                        marginRight: "10px",
                         whiteSpace: "nowrap",
                         flexShrink: 0
                     }}
@@ -349,21 +297,18 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                     🎵
                 </button>
 
-                <span style={{ fontSize: "12px", color: "var(--text-secondary)", marginRight: "6px" }}>
-                    Macro Theme:
-                </span>
+                <span className="header-theme-label">{t("Macro Theme:")}</span>
                 <div ref={themeMenuRef} style={{ position: "relative" }}>
                     <button
                         ref={themeBtnRef}
                         type="button"
                         className="form-input theme-picker-btn"
-                        onClick={openThemeMenu}
+                        onClick={() => openThemeMenu()}
                         onWheel={handleThemeWheel}
-                        aria-haspopup="listbox"
+                        aria-haspopup="dialog"
                         aria-expanded={themeOpen}
                         title="Macro theme and event overlays"
                         style={{
-                            width: "150px",
                             fontSize: "12px",
                             padding: "4px 8px",
                             cursor: "pointer",
@@ -375,14 +320,15 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                         }}
                     >
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {eventTheme ? "🎃 " : ""}{activeTheme.label}
+                            {activeTheme.label}
                         </span>
                         <span style={{ fontSize: "10px", opacity: 0.7 }}>▾</span>
                     </button>
                     {themeOpen && menuPos && createPortal(
                         <div
                             ref={themePanelRef}
-                            role="listbox"
+                            role="dialog"
+                            aria-label={t("Macro Theme")}
                             style={{
                                 position: "fixed",
                                 top: menuPos?.top ?? 0,
@@ -406,9 +352,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                                     role="option"
                                     aria-selected={t.id === theme}
                                     onClick={() => {
-                                        // Apply the preset directly as well: the
-                                        // panel must change even if the config
-                                        // round-trip is slow or rejected.
+                                        // Preview the preset before the settings save.
                                         document.body.setAttribute("data-theme", t.id);
                                         onThemeChange(t.id);
                                         setThemeOpen(false);
@@ -454,12 +398,12 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                                         onChange={(e) => onEventThemeChange(e.target.checked)}
                                         style={{ accentColor: "var(--accent)" }}
                                     />
-                                    Event themes
+                                    {t("Event themes")}
                                 </span>
                                 <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{eventTheme ? "ON" : "OFF"}</span>
                             </label>
                             <div style={{ padding: "2px 8px 6px", fontSize: "10px", lineHeight: 1.45, color: "var(--text-muted)" }}>
-                                Seasonal overlay for the current event (Halloween now). Presets are unaffected.
+                                {t("No seasonal theme is active.")}
                             </div>
                         </div>,
                         document.body

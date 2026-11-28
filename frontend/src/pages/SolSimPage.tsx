@@ -1,19 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import RadiantForestOverlay from "../components/RadiantForestOverlay";
 import { useT } from "../i18n";
-
-/*
- * Sol's Sim — a sandbox for rolling Sol's RNG auras inside the panel.
- *
- * Rules of the sandbox (agreed with the owner):
- *  - Lives as a panel page; "Close simulator" stops every timer and shows a
- *    landing card, so closing the mini-game never closes the panel.
- *  - Two modes: HONEST (gauntlets only) and SANDBOX (speed x2/x3/x5, luck
- *    slider, forced biome spawn). No guaranteed-aura cheat.
- *  - Stats + settings live in %LOCALAPPDATA%/EndSolMacro/sim_save.json and
- *    can be reset from the page. Current biome does NOT survive the session.
- *  - Drop alerts are in-page banners; optional Discord embeds are sent with
- *    allowed_mentions: [] (never pings). No Windows notifications.
- */
+import { formatSimClock, readSimClock, RADIANT_NIGHT } from "../data/simClock";
+import {
+  RADIANT_FOREST, canRollRadiantAura, collectRadiantMoon, isTomorrow, isTomorrowReady,
+  type RadiantMoon,
+} from "../data/radiantForest";
 
 type Data = Record<string, any>;
 
@@ -58,7 +50,35 @@ type SimSave = {
 
 type PoolAura = { name: string; N: number; tier: string; exclusive: boolean; native: boolean; luckExempt: boolean; excl: string[] };
 
-type BiomeRuntime = { name: string; color: string; endsAt: number };
+type BiomeRuntime = {
+  name: string;
+  color: string;
+  startedAt: number;
+  endsAt: number;
+  moons?: readonly RadiantMoon[];
+  tomorrowClaimed?: boolean;
+};
+
+type SimWorld = {
+  biome: BiomeRuntime | null;
+  clockStart: number;
+  clockHeldAt: number | null;
+  clock: ReturnType<typeof readSimClock>;
+};
+
+const newSimWorld = (): SimWorld => ({
+  biome: null, clockStart: Date.now() / 1000, clockHeldAt: null, clock: readSimClock(0),
+});
+
+function changeSimBiome(world: SimWorld, biome: BiomeRuntime | null, now: number): SimWorld {
+  const clockHeldAt = biome?.moons ? world.clockHeldAt ?? now : null;
+  const clockStart = clockHeldAt === null && world.clockHeldAt !== null
+    ? world.clockStart + now - world.clockHeldAt
+    : world.clockStart;
+  return { biome, clockStart, clockHeldAt, clock: clockHeldAt === null ? readSimClock(now - clockStart) : RADIANT_NIGHT };
+}
+
+type RememberRoll = { biome: BiomeRuntime; endsAt: number };
 
 type ClauseEffect = {
   luckPct: number;
@@ -115,9 +135,6 @@ const condLabel = (c: NonNullable<ClauseEffect["cond"]>): string =>
     ? `only during ${c.phase === "day" ? "Daytime" : "Nighttime"}`
     : `only in ${c.biomes.join(" / ")}`;
 
-/** One wiki boost clause -> numbers we can honestly apply, or a note when the
- *  clause is a stacking / periodic / bonus-roll technique. Values come only
- *  from the wiki text — nothing is invented or "approximated". */
 const parseClause = (raw: string): { effect: ClauseEffect | null; notes: string[] } => {
   const text = raw.trim().replace(/^Or\s+/i, "").replace(/^\[[^\]]+\]\s*:\s*/i, "").replace(/\.$/, "");
   if (!text) return { effect: null, notes: [] };
@@ -314,10 +331,6 @@ const parseClause = (raw: string): { effect: ClauseEffect | null; notes: string[
   return { effect: any ? effect : null, notes };
 };
 
-/** Wiki boost text -> structured effects. Applied values are parsed straight
- *  from the wiki wording ("+2,200% Base Luck", "-25% Roll Speed", "x1.35
- *  Basic Luck", "2x chance to get Rainy biome"); stacking / periodic /
- *  bonus-roll techniques become notes instead of made-up numbers. */
 const parseGauntletFx = (g: Data | null | undefined): GauntletFx => {
   const fx: GauntletFx = { biomeMult: {}, flat: [], conds: [], notes: [] };
   if (!g) return fx;
@@ -342,8 +355,6 @@ const parseGauntletFx = (g: Data | null | undefined): GauntletFx => {
   }
   return fx;
 };
-
-const DAY_LENGTH_S = 600; // sandbox approximation of the in-game day cycle
 
 const DEFAULT_SETTINGS: SimSettings = {
   mode: "honest",
@@ -514,7 +525,6 @@ const GlitchSquares = () => {
             raf = requestAnimationFrame(tick);
             frame++;
             ctx.clearRect(0, 0, width, height);
-            // A handful of blocks, and a new one popping up every few frames.
             const wanted = 10 + Math.floor(Math.random() * 12);
             while (blocks.length < wanted) spawn();
             if (frame % 3 === 0) spawn();
@@ -522,8 +532,6 @@ const GlitchSquares = () => {
                 const b = blocks[i];
                 b.age++;
                 if (b.age >= b.life) { blocks.splice(i, 1); continue; }
-                // Fade in and out again - a block that just appears looks
-                // like a glitch, a block that grows in and dissolves does not.
                 const t = b.age / b.life;
                 const fade = t < 0.25 ? t / 0.25 : (1 - (t - 0.25) / 0.75);
                 ctx.globalAlpha = 0.55 * Math.max(0, fade);
@@ -541,139 +549,7 @@ const GlitchSquares = () => {
     return <canvas ref={ref} className="sim-fx sim-fx-glitch-squares" />;
 };
 
-/** The moon phases of the Radiant Forest, from the new moon to the old one.
- *  illum is the lit part of the disc, waxing tells which side is lit.
- *  The row is mirrored around the full moon: the last three are the
- *  reflections of the first three. */
-const RADIANT_MOONS: { illum: number; waxing: boolean }[] = [
-    { illum: 0.02, waxing: true },   // new moon
-    { illum: 0.25, waxing: true },   // waxing crescent
-    { illum: 0.5, waxing: true },    // first quarter
-    { illum: 0.98, waxing: true },   // full moon - the middle of the row
-    { illum: 0.5, waxing: false },   // last quarter - mirror of the first quarter
-    { illum: 0.25, waxing: false },  // waning crescent - mirror of the waxing crescent
-    { illum: 0.02, waxing: false },  // old moon - mirror of the new moon
-];
-
-/** The Radiant Forest: stars that fall and dissolve at the bottom, and a row
- *  of moon phases from the new moon to the old one. */
-const RadiantForest = () => {
-    const ref = useRef<HTMLCanvasElement | null>(null);
-    useEffect(() => {
-        const canvas = ref.current;
-        if (!canvas) return;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return;
-        type Star = { x: number; y: number; r: number; speed: number; bright: number };
-        let stars: Star[] = [];
-        let width = 0;
-        let height = 0;
-        const seedStars = () => {
-            stars = [];
-            const count = Math.max(18, Math.round((width * height) / 22000));
-            for (let i = 0; i < count; i++) {
-                stars.push({
-                    x: Math.random() * width,
-                    y: Math.random() * height,
-                    r: 0.5 + Math.random() * 1.6,
-                    speed: 14 + Math.random() * 40,
-                    bright: 0.35 + Math.random() * 0.5,
-                });
-            }
-        };
-        const resize = () => {
-            const dpr = Math.min(2, window.devicePixelRatio || 1);
-            width = canvas.clientWidth || window.innerWidth;
-            height = canvas.clientHeight || window.innerHeight;
-            canvas.width = Math.max(1, Math.floor(width * dpr));
-            canvas.height = Math.max(1, Math.floor(height * dpr));
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            seedStars();
-        };
-        resize();
-        window.addEventListener("resize", resize);
-
-        const NIGHT = "rgba(34, 20, 62, 0.92)";
-        const LIT = "rgba(240, 233, 255, 0.92)";
-        const drawMoon = (cx: number, cy: number, r: number, illum: number, waxing: boolean) => {
-            // The night side.
-            ctx.fillStyle = NIGHT;
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.fill();
-            // The lit half.
-            ctx.fillStyle = LIT;
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, waxing ? -Math.PI / 2 : Math.PI / 2, waxing ? Math.PI / 2 : Math.PI * 1.5);
-            ctx.fill();
-            // The terminator: the ellipse carves the crescent out of the lit
-            // half, or adds the bulge of a gibbous. It is only skipped when
-            // it collapses into a straight line (the quarter phases).
-            const a = r * Math.abs(1 - 2 * illum);
-            if (a > 0.01) {
-                ctx.beginPath();
-                ctx.ellipse(cx, cy, a, r, 0, 0, Math.PI * 2);
-                ctx.fillStyle = illum <= 0.5 ? NIGHT : LIT;
-                ctx.fill();
-            }
-        };
-
-        let raf = 0;
-        let last = performance.now();
-        const tick = (now: number) => {
-            raf = requestAnimationFrame(tick);
-            const dt = Math.min(0.05, (now - last) / 1000);
-            last = now;
-            ctx.clearRect(0, 0, width, height);
-
-            // The stars fall and dissolve before they reach the bottom, so
-            // the reset at the top is never visible.
-            for (const s of stars) {
-                s.y += s.speed * dt;
-                if (s.y > height + 4) {
-                    s.y = -4 - Math.random() * 30;
-                    s.x = Math.random() * width;
-                }
-                const fade = Math.min(1, Math.max(0, (height - s.y) / (height * 0.3)));
-                const alpha = s.bright * fade;
-                if (alpha <= 0.01) continue;
-                ctx.fillStyle = `rgba(255, 250, 255, ${alpha.toFixed(3)})`;
-                ctx.beginPath();
-                ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-                ctx.fill();
-            }
-
-            // The row of moons: new moon first, old moon last. A soft band of
-            // light travels along the row and wraps around.
-            const count = RADIANT_MOONS.length;
-            const r = 9;
-            const gap = 26;
-            const stripW = (count - 1) * gap;
-            const cx0 = width / 2 - stripW / 2;
-            const cy = 18 + r;
-            const bandX = ((now / 4200) % 1) * (width + 240) - 120;
-            for (let i = 0; i < count; i++) {
-                const phase = RADIANT_MOONS[i];
-                const cx = cx0 + i * gap;
-                const near = Math.max(0, 1 - Math.abs(cx - bandX) / 150);
-                const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 3.2);
-                glow.addColorStop(0, `rgba(214, 170, 255, ${(0.10 + near * 0.30).toFixed(3)})`);
-                glow.addColorStop(1, "rgba(214, 170, 255, 0)");
-                ctx.fillStyle = glow;
-                ctx.beginPath();
-                ctx.arc(cx, cy, r * 3.2, 0, Math.PI * 2);
-                ctx.fill();
-                drawMoon(cx, cy, r, phase.illum, phase.waxing);
-            }
-        };
-        raf = requestAnimationFrame(tick);
-        return () => {
-            cancelAnimationFrame(raf);
-            window.removeEventListener("resize", resize);
-        };
-    }, []);
-    return <canvas ref={ref} className="sim-fx sim-fx-canvas" />;
-};
+const REMEMBER_ROLL_MS = 2500;
 
 const rarityTier = (n: number): string => {
   if (!Number.isFinite(n)) return "Basic";
@@ -764,7 +640,6 @@ const BOSS_AURAS = new Set(["FRAGMENTS_OF_THE_CRIMSON_MOON", "NEFERKHAF"]); // R
 /** The wiki lists Breakthrough as the one aura that is unobtainable in a
  *  biome — it drops in every biome except Null. */
 const NULL_EXCLUDED_AURAS = new Set(["BREAKTHROUGH"]);
-// "Halloween Auras" (Vampire Hunter): auras exclusive to the Halloween biomes.
 const HALLOWEEN_BIOMES = new Set(["PUMPKIN MOON", "GRAVEYARD", "BLOOD RAIN"]);
 
 /** Rarity names of auras that are not rollable in the current game state.
@@ -777,17 +652,18 @@ const HALLOWEEN_BIOMES = new Set(["PUMPKIN MOON", "GRAVEYARD", "BLOOD RAIN"]);
  *  be rollable again. */
 const EXCLUDED_TIERS = new Set(["event", "dev exclusive", "removed"]);
 
-/** Halloween-exclusive auras are rollable while the event content is shipped. */
-const isHalloweenAura = (a: Data): boolean =>
-  exclusiveRefs(a).some(r => HALLOWEEN_BIOMES.has(r));
+const isHalloweenAura = (a: Data): boolean => {
+  const biomes = exclusiveRefs(a);
+  return biomes.length > 0 && biomes.every(name => HALLOWEEN_BIOMES.has(name));
+};
 
 const isSimRollable = (key: string, a: Data): boolean => {
   if (a?.rarity_is_potion) return false;
-  const halloween = isHalloweenAura(a);
+  if (isHalloweenAura(a)) return false;
   const flags: string[] = Array.isArray(a?.flags) ? a.flags : [];
-  if (!halloween && flags.some(f => EXCLUDED_FLAGS.has(String(f).toLowerCase()))) return false;
+  if (flags.some(f => EXCLUDED_FLAGS.has(String(f).toLowerCase()))) return false;
   if (EXCLUDED_TYPES.has(String(a?.obtainment_type || "").toLowerCase())) return false;
-  if (!halloween && EXCLUDED_TIERS.has(String(a?.rarity_name || "").trim().toLowerCase())) return false;
+  if (EXCLUDED_TIERS.has(String(a?.rarity_name || "").trim().toLowerCase())) return false;
   // Effect-gated rolls: the aura only rolls while an admin/effect buff is up
   // (Megaphone during "YG Blessing", Astral : Astrald during "Astrald Luck!").
   if (/only rolls while\b.*\bis active/i.test(String(a?.obtainment || ""))) return false;
@@ -810,42 +686,41 @@ const exclusiveRefs = (a: Data): string[] => {
   return [...out];
 };
 
-const nativeRef = (a: Data): string => {
+const nativeRefs = (a: Data): string[] => {
   const nb = a?.native_biome;
-  const refs = Array.isArray(nb) ? splitBiomeRefs(nb[0]) : [];
-  return refs[0] || "";
+  return Array.isArray(nb) ? splitBiomeRefs(nb[0]) : [];
 };
 
-/** Eligible aura pool, rarest first. Rebuilt only when the biome changes.
- *  `blocked` = biomes that do not exist in the sim (Limbo dimension, admin
- *  biomes, out-of-season events): an aura obtainable ONLY there is never
- *  rolled anywhere (e.g. "Nothing"/"Raven" are Limbo-only; Prowler is from
- *  the admin Hyperspace Realm). An aura that also drops elsewhere (Empty =
- *  "NULL OR THE LIMBO") stays available in that other biome. */
-const buildPool = (auras: Data, biomeName: string | null, blocked: Set<string>): PoolAura[] => {
+// Keep dual-biome auras like Empty when one of their biomes is available.
+const buildPool = (
+  auras: Data, biomeName: string | null, blocked: Set<string>, phase: "day" | "night",
+  moons?: readonly RadiantMoon[],
+): PoolAura[] => {
   const out: PoolAura[] = [];
   const biomeKey = biomeName ? biomeMatchName(biomeName) : null;
+  const activeRefs = new Set([biomeKey || "NORMAL", phase === "day" ? "DAYTIME" : "NIGHTTIME"]);
   for (const [key, a] of Object.entries(auras)) {
     if (!isSimRollable(key, a)) continue;
     const name = String(a?.name || key);
+    if (!canRollRadiantAura(name, biomeKey === RADIANT_FOREST ? moons : undefined)) continue;
     const globalN = Number(a?.rarity);
     const nativeN = Number(a?.native_rarity);
-    const nativeBiome = nativeRef(a);
+    const nativeBiomes = nativeRefs(a);
     const exclAll = exclusiveRefs(a);
-    const rawRefs = [...new Set([...exclAll, ...(nativeBiome ? [nativeBiome] : [])])];
+    const rawRefs = [...exclAll, ...nativeBiomes];
     if (rawRefs.length > 0 && rawRefs.every(r => blocked.has(r))) continue;
     const exclAllowed = exclAll.filter(r => !blocked.has(r));
     const isExcl = !!a?.is_exclusive || exclAll.length > 0;
     if (biomeKey === "NULL" && NULL_EXCLUDED_AURAS.has(name.trim().toUpperCase().replace(/\s+/g, "_"))) continue;
     let N = Number.isFinite(globalN) && globalN > 0 ? globalN : NaN;
     let native = false;
-    if (biomeKey && nativeBiome && nativeBiome === biomeKey
+    if (nativeBiomes.some(ref => activeRefs.has(ref))
       && Number.isFinite(nativeN) && nativeN > 0) {
       N = nativeN;
       native = true;
     }
     if (isExcl) {
-      if (!biomeKey || !exclAllowed.includes(biomeKey)) continue;
+      if (!exclAllowed.some(ref => activeRefs.has(ref))) continue;
       if (!Number.isFinite(N) && Number.isFinite(nativeN) && nativeN > 0) N = nativeN;
     }
     if (!Number.isFinite(N) || N <= 0) continue;
@@ -889,7 +764,7 @@ const rollByFormula = (
     if (listValue <= 1) { guaranteed.push(a); continue; }
     if (hit(listValue)) return a;
   }
-  return guaranteed[0] ?? pool[pool.length - 1] ?? fixed[0] ?? null;
+  return guaranteed[0] ?? null;
 };
 
 /* In-game style Roll button (Sol's RNG): black plate, grey cooldown fill
@@ -907,37 +782,26 @@ const SIM_ROLL_CSS = `
 .sim-roll-btn__corner--br{bottom:3px;right:3px;border-bottom-width:1.5px;border-right-width:1.5px}
 .sim-roll-btn__text{position:relative;z-index:2;color:#fff;font-weight:800;font-size:25px;line-height:1;user-select:none;font-family:"Segoe UI","Arial Black",system-ui,sans-serif}
 .sim-fx{position:fixed;inset:0;pointer-events:none;z-index:9000;contain:strict}
-/* Rare-biome ambience. Every biome gets the look its own wiki entry
-   describes (Glitched corrupts the screen, Hell burns from below, The
-   Radiant Forest falls with stars and moons). Only gradients and
-   transform/opacity are animated, so the panel stays light. */
-/* Glitched: the client tears itself apart — small coloured blocks pop up in
-   random places and are gone again a moment later. They are drawn on a
-   canvas, a repeating background cannot place them. */
 .sim-fx-glitch-squares{width:100%;height:100%}
-/* Dreamspace: a soft violet haze with slow drifting lights. */
 .sim-fx-dream{background:radial-gradient(55% 45% at 18% 12%,rgba(217,70,239,.24),transparent 60%),radial-gradient(50% 40% at 85% 85%,rgba(168,85,247,.20),transparent 60%);animation:simFxDream 9s ease-in-out infinite alternate}
-/* Both light layers share one tile size and the drift covers exactly one
-   tile, so the loop closes without a jump. */
+/* Match the drift to the tile size to avoid a jump. */
 .sim-fx-dream::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 40%,rgba(255,255,255,.16) 0 2px,transparent 3px),radial-gradient(circle at 70% 65%,rgba(255,255,255,.13) 0 2px,transparent 3px);background-size:200px 200px;animation:simFxDreamB 16s linear infinite}
 @keyframes simFxDream{from{opacity:.6}to{opacity:1}}
 @keyframes simFxDreamB{from{transform:translateY(0)}to{transform:translateY(-200px)}}
-/* Cyberspace: a cyan data grid that scrolls over the panel. */
 .sim-fx-cyber{background:repeating-linear-gradient(0deg,rgba(34,211,238,.09) 0 1px,transparent 1px 6px),repeating-linear-gradient(90deg,rgba(34,211,238,.07) 0 1px,transparent 1px 6px),radial-gradient(45% 35% at 50% 0%,rgba(34,211,238,.16),transparent 70%);animation:simFxCyber 4s linear infinite}
 @keyframes simFxCyber{from{background-position:0 0,0 0,0 0}to{background-position:0 48px,48px 0,0 0}}
-/* Singularity: a real gravitational well — a dark core, a rotating
-   accretion disk with a hole in the middle, a bright photon ring on the
-   event horizon and a shockwave that falls inward. */
 .sim-fx-sing{background:radial-gradient(34% 34% at 50% 44%,rgba(0,0,0,.9) 0 42%,rgba(88,8,8,.42) 68%,transparent 84%),radial-gradient(78% 62% at 50% 48%,rgba(239,68,68,.12),transparent 72%);animation:simFxSing 6.5s ease-in-out infinite}
 .sim-fx-sing::before{content:"";position:absolute;left:50%;top:44%;width:min(56vmin,62%);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:conic-gradient(from 0deg,rgba(255,196,110,0) 0deg,rgba(255,150,50,.78) 42deg,rgba(196,32,20,.86) 96deg,rgba(255,196,110,0) 160deg,rgba(126,72,255,.34) 226deg,rgba(255,150,50,.7) 300deg,rgba(255,196,110,0) 360deg);-webkit-mask:radial-gradient(circle,transparent 33%,#000 45%,#000 76%,transparent 87%);mask:radial-gradient(circle,transparent 33%,#000 45%,#000 76%,transparent 87%);animation:simFxSingA 7.5s linear infinite}
 .sim-fx-sing::after{content:"";position:absolute;left:50%;top:44%;width:min(56vmin,62%);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,transparent 0 20%,rgba(255,228,190,.28) 31%,rgba(255,158,72,.16) 44%,transparent 62%);box-shadow:0 0 0 1px rgba(255,214,160,.45),0 0 26px 6px rgba(255,120,40,.22);animation:simFxSingB 3.6s cubic-bezier(.4,0,.6,1) infinite}
 @keyframes simFxSing{0%,100%{opacity:.7}50%{opacity:1}}
 @keyframes simFxSingA{from{transform:translate(-50%,-50%) rotate(0deg) scale(1)}to{transform:translate(-50%,-50%) rotate(360deg) scale(1.05)}}
 @keyframes simFxSingB{0%{transform:translate(-50%,-50%) scale(1.22);opacity:0}25%{opacity:.95}100%{transform:translate(-50%,-50%) scale(.82);opacity:0}}
-/* The Radiant Forest: a violet night. The stars and the row of moon phases
-   are drawn on a canvas - they have to fade out and wrap around smoothly. */
-.sim-fx-radiant{background:radial-gradient(30% 24% at 50% 6%,rgba(216,110,255,.26),transparent 72%),linear-gradient(180deg,rgba(138,72,168,.26),rgba(26,14,44,.14) 48%,transparent 78%)}
-.sim-fx-canvas{width:100%;height:100%}
+.sim-clock{display:block;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.sim-roll-btn--remember{border-color:#ddc1fa;background:radial-gradient(ellipse at 50% 130%,#503571,#171024 78%);box-shadow:0 0 16px #ad80dd55}
+.sim-roll-btn--remember .sim-roll-btn__text{color:#f7e7ff;font-family:Georgia,serif;letter-spacing:.08em;text-shadow:0 0 10px #cbb2fd}
+.sim-roll-btn--remember .sim-roll-btn__corner{border-color:#e8c9fa}
+.sim-roll-btn--remember .sim-roll-btn__fill{background:linear-gradient(90deg,#5b397e,#9971c0)}
+.sim-remember-status{font-size:11px;letter-spacing:.035em;color:#e5c7ff}
 `;
 
 export default function SolSimPage({ active }: { active?: boolean }) {
@@ -965,27 +829,31 @@ export default function SolSimPage({ active }: { active?: boolean }) {
   const [statsView, setStatsView] = useState<SimStats>(DEFAULT_SAVE.stats);
   const [lastDrop, setLastDrop] = useState<PoolAura | null>(null);
   const [rollSeq, setRollSeq] = useState(0);
+  const [rememberRoll, setRememberRoll] = useState<RememberRoll | null>(null);
+  const rememberRef = useRef<RememberRoll | null>(null);
   const [toast, setToast] = useState<{ title: string; body: string; color: string } | null>(null);
-  const [world, setWorld] = useState<{ biome: BiomeRuntime | null; phase: "day" | "night"; phaseEndsAt: number }>({
-    biome: null, phase: "day", phaseEndsAt: Date.now() / 1000 + DAY_LENGTH_S,
-  });
+  const [world, setWorld] = useState(newSimWorld);
+  const pausedAt = useRef<number | null>(null);
   const [forceBiome, setForceBiome] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
 
   const statsRef = useRef<SimStats>(structuredClone(DEFAULT_SAVE.stats));
   const saveTimerRef = useRef(0);
+  const toastTimerRef = useRef(0);
   // Blocks persist() until the previous save file has been READ: the mount
   // effects used to flush DEFAULT settings over sim_save.json before the
   // async sim_load_save arrived, wiping the previous run's settings.
   const hydratedRef = useRef(false);
   const discordGateRef = useRef(0);
-  const rollAccRef = useRef(0);
   const cooldownUntilRef = useRef(0);
   const cooldownMsRef = useRef(500);
   const lastUiRef = useRef(0);
-  const doRollRef = useRef<(fromAuto?: boolean) => void>(() => {});
+  const doRollRef = useRef<(finish?: RememberRoll) => void>(() => {});
   const worldRef = useRef(world);
-  worldRef.current = world;
+  const updateWorld = useCallback((next: typeof world) => {
+    worldRef.current = next;
+    setWorld(next);
+  }, []);
   // Randomized gear value (0..randomPct) and the periodic luck-spike windows
   // ("Next 10 Rolls grant x2.5 Luck (Every 20th Roll)"). Both are mirrored in
   // refs so the math inside doRoll never sees a stale value mid re-render, and
@@ -1014,13 +882,15 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     const seq = ++loadSeqRef.current;
     setLoading(true);
     setDataError(null);
-    let saveApplied = false;
+    let hasBiomes = false;
+    let hasAuras = false;
+    let hasGauntlets = false;
     for (let attempt = 0; attempt < 30; attempt++) {
       const [bRes, aRes, gRes, saveRes] = await Promise.allSettled([
         (window.pywebview?.api as any)?.get_full_biome_data?.() ?? Promise.resolve(null),
         (window.pywebview?.api as any)?.get_full_aura_data?.() ?? Promise.resolve(null),
         (window.pywebview?.api as any)?.get_full_gauntlet_data?.() ?? Promise.resolve(null),
-        (window.pywebview?.api as any)?.sim_load_save?.() ?? Promise.resolve(null),
+        hydratedRef.current ? Promise.resolve(null) : (window.pywebview?.api as any)?.sim_load_save?.() ?? Promise.resolve(null),
       ]);
       if (seq !== loadSeqRef.current) return;
       const val = (r: PromiseSettledResult<any>) => (r.status === "fulfilled" ? r.value : null);
@@ -1028,11 +898,10 @@ export default function SolSimPage({ active }: { active?: boolean }) {
       const a = val(aRes);
       const g = val(gRes);
       const saveVal = val(saveRes);
-      if (b && typeof b === "object" && Object.keys(b).length) setBiomes(b);
-      if (a && typeof a === "object" && Object.keys(a).length) setAuras(a);
-      if (g && typeof g === "object" && Object.keys(g).length) setGauntlets(g);
-      if (!saveApplied && saveVal?.success && saveVal.data && typeof saveVal.data === "object") {
-        saveApplied = true;
+      if (b && typeof b === "object" && Object.keys(b).length) { setBiomes(b); hasBiomes = true; }
+      if (a && typeof a === "object" && Object.keys(a).length) { setAuras(a); hasAuras = true; }
+      if (g && typeof g === "object" && Object.keys(g).length) { setGauntlets(g); hasGauntlets = true; }
+      if (!hydratedRef.current && saveVal?.success && saveVal.data && typeof saveVal.data === "object") {
         hydratedRef.current = true;
         const saved = saveVal.data as SimSave;
         if (Object.keys(saved).length) {
@@ -1056,14 +925,14 @@ export default function SolSimPage({ active }: { active?: boolean }) {
         }
       }
       if (attempt === 0) setLoading(false);
-      const ready = a && typeof a === "object" && Object.keys(a).length > 0;
-      if (ready) {
+      if (hasAuras && hasBiomes && hasGauntlets && hydratedRef.current) {
         setDataError(null);
         return;
       }
       setDataError({ code: "retry", attempt: attempt + 1 });
       await new Promise(r => window.setTimeout(r, 1500));
     }
+    if (seq !== loadSeqRef.current) return;
     setDataError({ code: "failed", attempt: 30 });
     setLoading(false);
   }, []);
@@ -1110,7 +979,6 @@ export default function SolSimPage({ active }: { active?: boolean }) {
       removeBonus: false,
       periodic: [] as { everyN: number; everyMult: number; everyWindow: number }[],
       randomPct: 0,
-      stackCap: 0,
       rarityCuts: [] as { cut: number; cond: ClauseEffect["cond"] }[],
       bonusAuraBiomes: [] as string[],
       chips: [] as string[],
@@ -1128,7 +996,6 @@ export default function SolSimPage({ active }: { active?: boolean }) {
         merged.periodic.push({ everyN: e.everyN, everyMult: e.everyMult, everyWindow: e.everyWindow || 1 });
       }
       if (e.randomPct != null) merged.randomPct = Math.max(merged.randomPct, e.randomPct);
-      if (e.stackCap != null) merged.stackCap += e.stackCap;
       if (e.rarityCut != null) merged.rarityCuts.push({ cut: e.rarityCut, cond: e.cond });
       for (const b of e.bonusAuraBiomes) {
         if (!merged.bonusAuraBiomes.includes(b)) merged.bonusAuraBiomes.push(b);
@@ -1147,7 +1014,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
       for (const e of fx.conds) {
         const c = e.cond!;
         const activeNow = c.kind === "phase"
-          ? c.phase === world.phase
+          ? c.phase === world.clock.phase
           : !!world.biome && c.biomes.includes(biomeMatchName(world.biome.name));
         if (activeNow) {
           apply(name, e, ` — active (${c.kind === "phase" ? (c.phase === "day" ? "Daytime" : "Nighttime") : world.biome!.name})`);
@@ -1158,20 +1025,16 @@ export default function SolSimPage({ active }: { active?: boolean }) {
       merged.notes.push(...fx.notes.map(nt => `${name}: ${nt}`));
     }
     return merged;
-  }, [loadout, gauntlets, world.biome, world.phase]);
+  }, [loadout, gauntlets, world.biome, world.clock.phase]);
 
   const sandbox = settings.mode === "sandbox";
-  const gauntletLuck = (1 + (equippedFx.luckPct + equippedFx.stackCap) / 100) * equippedFx.luckMult;
+  const gauntletLuck = (1 + equippedFx.luckPct / 100) * equippedFx.luckMult;
   // randFx: "0-30% Luck/Roll Speed (randomized per 10 rolls)" — refreshed in
   // doRoll every 10 rolls and applied to both luck and roll speed.
   // Gear roll-speed is honest and unbounded (Singularity Gauntlet is x3);
   // only the Sandbox speed cheat itself is limited to x5 by design.
   const effSpeed = Math.max(0.1, (sandbox ? settings.speed : 1) * (1 + equippedFx.speedPct / 100) * (1 + randFx / 100));
-  // VIP / VIP+ (Fandom "Effects"): multiply the FINAL luck — x1.2 for VIP and
-  // x1.2 for VIP+ (x1.3 when VIP is also owned). These are the only buffs that
-  // also multiply the bonus roll / special buffs in the real game.
-  // VIP final multiplier per Fandom (Effects page): x1.2 alone, VIP+ is
-  // x1.2 too and x1.3 when both passes are owned — NOT 1.2 * 1.3.
+  // Fandom lists a single 1.3x final multiplier when both passes are owned.
   const vipMult = settings.vip && settings.vip_plus ? 1.3 : (settings.vip || settings.vip_plus ? 1.2 : 1);
   // The luck the NEXT roll would use before its own bonus roll / spike, per
   // the Fandom formula ((1 + Basic) * Bonus + Special) * VIP — every toggle
@@ -1182,17 +1045,19 @@ export default function SolSimPage({ active }: { active?: boolean }) {
   // Biomes the sim cannot roll: the Limbo dimension, admin biomes and the
   // event biomes that are not part of the shipped content.
   const blockedBiomes = useMemo(() => {
-    const set = new Set<string>(["THE LIMBO"]);
+    const set = new Set<string>(["THE LIMBO", ...HALLOWEEN_BIOMES]);
     for (const [key, b] of Object.entries(biomes)) {
       const name = biomeMatchName(b?.name || key);
-      if (HALLOWEEN_BIOMES.has(name)) continue;
       const cat = String(b?.category || "");
       if (cat === "event" || cat === "admin") set.add(name);
     }
     return set;
   }, [biomes]);
 
-  const pool = useMemo(() => buildPool(auras, world.biome ? world.biome.name : null, blockedBiomes), [auras, world.biome, blockedBiomes]);
+  const activeBiome = world.biome?.name ?? null;
+  const moons = world.biome?.moons;
+  const rememberReady = isTomorrowReady(moons, world.biome?.tomorrowClaimed);
+  const pool = useMemo(() => buildPool(auras, activeBiome, blockedBiomes, world.clock.phase, moons), [auras, activeBiome, blockedBiomes, world.clock.phase, moons]);
 
   // Auras by their display name — the potion effects hand out auras that are
   // not part of the pool (Neferkhaf, Oblivion, …) and those still need their
@@ -1215,20 +1080,23 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     for (const [key, a] of Object.entries(auras)) {
       if (!isSimRollable(key, a)) continue;
       const excl = exclusiveRefs(a);
-      if (!excl.some(x => names.has(x))) continue;
+      const nativeMatches = nativeRefs(a).some(ref => names.has(ref));
+      const exclusiveMatches = excl.some(ref => names.has(ref) && !blockedBiomes.has(ref));
+      if (excl.length ? !exclusiveMatches : !nativeMatches) continue;
       const nativeN = Number(a?.native_rarity);
       const globalN = Number(a?.rarity);
       const N = Number.isFinite(nativeN) && nativeN > 0 ? nativeN : (Number.isFinite(globalN) && globalN > 0 ? globalN : NaN);
       if (!Number.isFinite(N) || N <= 0) continue;
-      out.push({ name: String(a?.name || key), N, tier: auraTier(a, N), exclusive: true, native: true, luckExempt: !!a?.luck_exempt, excl });
+      out.push({ name: String(a?.name || key), N, tier: auraTier(a, N), exclusive: excl.length > 0, native: true, luckExempt: !!a?.luck_exempt, excl });
     }
     return out;
-  }, [auras, equippedFx.bonusAuraBiomes]);
+  }, [auras, equippedFx.bonusAuraBiomes, blockedBiomes]);
 
   // ── Notifications (in-page banner + optional Discord, never pings) ─
   const notify = useCallback((title: string, body: string, color: string, discord: boolean) => {
     setToast({ title, body, color });
-    window.setTimeout(() => setToast(null), 5000);
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
     if (!discord || !settings.discord_enabled || !settings.discord_webhook_url) return;
     const now = Date.now();
     if (now - discordGateRef.current < 5000) return;
@@ -1244,10 +1112,34 @@ export default function SolSimPage({ active }: { active?: boolean }) {
   const cooldownMs = Math.max(60, Math.round(1000 / effSpeed));
   useEffect(() => { cooldownMsRef.current = cooldownMs; });
 
-  const doRoll = useCallback((fromAuto = false) => {
-    const now = Date.now();
-    if (!fromAuto && now < cooldownUntilRef.current) return;
-    if (!pool.length) {
+  const doRoll = useCallback((finish?: RememberRoll) => {
+    const now = performance.now();
+    const rollWorld = worldRef.current;
+    const biome = rollWorld.biome;
+    const rollMoons = biome?.moons;
+    const tomorrowReady = isTomorrowReady(rollMoons, biome?.tomorrowClaimed);
+    if (finish) {
+      if (rememberRef.current !== finish) return;
+      rememberRef.current = null;
+      setRememberRoll(null);
+      if (biome !== finish.biome || !tomorrowReady || Date.now() / 1000 >= biome.endsAt) {
+        cooldownUntilRef.current = 0;
+        return;
+      }
+    } else {
+      if (rememberRef.current || now < cooldownUntilRef.current || (biome && Date.now() / 1000 >= biome.endsAt)) return;
+      if (biome && tomorrowReady) {
+        const roll = { biome, endsAt: now + REMEMBER_ROLL_MS };
+        rememberRef.current = roll;
+        cooldownUntilRef.current = roll.endsAt;
+        setRememberRoll(roll);
+        return;
+      }
+    }
+    const freshPool = (biome?.name ?? null) === activeBiome && rollWorld.clock.phase === world.clock.phase && rollMoons === moons
+      ? pool
+      : buildPool(auras, biome?.name ?? null, blockedBiomes, rollWorld.clock.phase, rollMoons);
+    if (!freshPool.length && !tomorrowReady) {
       setToast({ title: tRef.current("No aura data yet"), body: tRef.current("Game data is still loading — try ↻ Reload data."), color: "#f87171" });
       return;
     }
@@ -1290,7 +1182,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     // potion "Special Luck" is ADDED after the multiplication. VIP then
     // multiplies the total. Oblivion / Pump King's Blood suppress the other
     // potion effects for their roll (gear and VIP survive, per the wiki).
-    const pot = sandbox
+    const pot = sandbox && !tomorrowReady
       ? resolvePotions(potionsRef.current)
       : { special: 0, used: [] as string[], suppressed: [] as string[], gated: [] as { name: string; N: number }[] };
     const liveRand = fx.randomPct > 0 ? randFxRef.current : 0;
@@ -1320,12 +1212,19 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     const condActive = (cond: ClauseEffect["cond"]): boolean => {
       if (!cond) return true;
       return cond.kind === "phase"
-        ? cond.phase === worldRef.current.phase
+        ? cond.phase === worldRef.current.clock.phase
         : !!worldRef.current.biome && cond.biomes.includes(biomeMatchName(worldRef.current.biome.name));
     };
-    const rollPool = onBonus && tidePool.length
-      ? [...pool, ...tidePool.filter(t => !pool.some(p => p.name === t.name))]
-      : pool;
+    let rollPool = freshPool;
+    if (onBonus && tidePool.length) {
+      const byName = new Map(freshPool.map(aura => [aura.name, aura]));
+      for (const aura of tidePool) {
+        if (!canRollRadiantAura(aura.name, rollMoons)) continue;
+        const current = byName.get(aura.name);
+        if (!current || current.N > aura.N) byName.set(aura.name, aura);
+      }
+      rollPool = [...byName.values()].sort((a, b) => b.N - a.N);
+    }
     // Fixed-chance list first (Fandom formula): luck-exempt auras plus the
     // auras unlocked by the active one-roll potion effects, rarest-first.
     const fixedList: PoolAura[] = [];
@@ -1336,8 +1235,8 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     }
     fixedList.sort((x, y) => y.N - x.N);
     const scaledPool = rollPool.filter(a => !a.luckExempt);
-    const aura = rollByFormula(fixedList, scaledPool, rollLuck, fx.rarityCuts.length
-      ? (a) => {
+    const rarityFactor = fx.rarityCuts.length
+      ? (a: PoolAura) => {
           if (!a.excl.some(x => HALLOWEEN_BIOMES.has(x))) return 1;
           let f = 1;
           for (const rc of fx.rarityCuts) {
@@ -1345,8 +1244,17 @@ export default function SolSimPage({ active }: { active?: boolean }) {
           }
           return f;
         }
-      : undefined);
+      : undefined;
+    const aura = tomorrowReady
+      ? { name: "Tomorrow", N: 0, tier: "Challenged+", exclusive: true, native: false, luckExempt: true, excl: [RADIANT_FOREST] }
+      : rollByFormula(fixedList, scaledPool, rollLuck, rarityFactor);
     if (!aura) return;
+    if (biome && rollMoons) {
+      const collected = collectRadiantMoon(rollMoons, aura.name);
+      if (tomorrowReady || collected !== rollMoons) {
+        updateWorld({ ...rollWorld, biome: { ...biome, moons: collected, tomorrowClaimed: tomorrowReady || biome.tomorrowClaimed } });
+      }
+    }
     cooldownUntilRef.current = now + cooldownMsRef.current;
     setRollSeq(s => s + 1);
     st.rolls += 1;
@@ -1361,7 +1269,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     }
     if (!st.unique_auras.includes(aura.name)) st.unique_auras.push(aura.name);
     st.counts[aura.name] = (st.counts[aura.name] || 0) + 1;
-    if (!st.rarest || aura.N > st.rarest.rarity) st.rarest = { name: aura.name, rarity: aura.N };
+    if (aura.N > 0 && (!st.rarest || aura.N > st.rarest.rarity)) st.rarest = { name: aura.name, rarity: aura.N };
     const entry: DropLogEntry = {
       name: aura.name, rarity: aura.N, tier: aura.tier,
       biome: worldRef.current.biome ? worldRef.current.biome.name : "NORMAL",
@@ -1381,87 +1289,94 @@ export default function SolSimPage({ active }: { active?: boolean }) {
         spike: spikeMult > 1 ? spikeMult : 0,
       },
     ].slice(-LUCK_HISTORY_MAX));
-    if (now - lastUiRef.current > 150) {
+    if (tomorrowReady || !lastUiRef.current || now - lastUiRef.current > 150) {
       lastUiRef.current = now;
       setLastDrop(aura);
     }
-    if (aura.N >= Math.max(1, settings.notify_aura_min_rarity)) {
+    if (tomorrowReady || aura.N >= Math.max(1, settings.notify_aura_min_rarity)) {
       notify(
         `✦ ${aura.name}`,
-        `1 in ${fmtNum(aura.N)} · ${aura.tier} · ${tRef.current("in")} ${entry.biome} (${tRef.current("simulated drop")})${fxTags.length ? " · " + fxTags.join(" ") : ""}`,
+        `${tomorrowReady ? "Seven Radiant Moons" : `1 in ${fmtNum(aura.N)}`} · ${aura.tier} · ${tRef.current("in")} ${entry.biome} (${tRef.current("simulated drop")})${fxTags.length ? " · " + fxTags.join(" ") : ""}`,
         TIER_COLORS[aura.tier] || "#a78bfa",
         true,
       );
     }
     persist();
-  }, [pool, tidePool, equippedFx, vipMult, gauntletLuck, sandbox, settings.luck, settings.notify_aura_min_rarity, notify, persist, auraByName]);
+  }, [pool, activeBiome, world.clock.phase, moons, auras, blockedBiomes, tidePool, equippedFx, vipMult, gauntletLuck, sandbox, settings.luck, settings.notify_aura_min_rarity, notify, persist, auraByName, updateWorld]);
 
   useEffect(() => { doRollRef.current = doRoll; });
 
-  // Auto-roll loop: fixed 100ms tick, accumulator turns rate into rolls.
   useEffect(() => {
-    if (!launched || !visible || !pool.length) return;
-    const rate = settings.auto_roll ? effSpeed : 0;
-    if (rate <= 0) return;
-    const id = window.setInterval(() => {
-      rollAccRef.current += rate / 10;
-      while (rollAccRef.current >= 1) {
-        rollAccRef.current -= 1;
-        doRollRef.current(true);
+    if (!rememberRoll) return;
+    if (!launched || !visible || world.biome !== rememberRoll.biome) {
+      if (rememberRef.current === rememberRoll) {
+        rememberRef.current = null;
+        cooldownUntilRef.current = 0;
       }
-    }, 100);
-    return () => window.clearInterval(id);
-  }, [launched, visible, settings.auto_roll, effSpeed, pool.length]);
+      setRememberRoll(null);
+      return;
+    }
+    const timer = window.setTimeout(() => doRollRef.current(rememberRoll),
+      Math.max(0, Math.ceil(rememberRoll.endsAt - performance.now())));
+    return () => window.clearTimeout(timer);
+  }, [rememberRoll, launched, visible, world.biome]);
 
-  // ── World tick: day/night, biome spawns, playtime, stat flush ─────
+
+  useEffect(() => {
+    if (!launched || !visible || (!pool.length && !rememberReady) || !settings.auto_roll) return;
+    let timer: number;
+    const tick = () => {
+      doRollRef.current();
+      const remaining = cooldownUntilRef.current - performance.now();
+      timer = window.setTimeout(tick, remaining > 0 ? Math.ceil(remaining) : 60);
+    };
+    timer = window.setTimeout(tick, Math.max(0, cooldownUntilRef.current - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [launched, visible, settings.auto_roll, pool.length, rememberReady]);
+
+  useEffect(() => {
+    if (!launched) {
+      pausedAt.current = null;
+      return;
+    }
+    const now = Date.now() / 1000;
+    if (!visible) {
+      pausedAt.current ??= now;
+      return;
+    }
+    if (pausedAt.current !== null) {
+      const pausedFor = now - pausedAt.current;
+      pausedAt.current = null;
+      const w = worldRef.current;
+      updateWorld({
+        ...w,
+        clockStart: w.clockStart + pausedFor,
+        clockHeldAt: w.clockHeldAt === null ? null : w.clockHeldAt + pausedFor,
+        biome: w.biome ? { ...w.biome, endsAt: w.biome.endsAt + pausedFor } : null,
+      });
+    }
+  }, [launched, visible, updateWorld]);
+
   useEffect(() => {
     if (!launched || !visible) return;
     const id = window.setInterval(() => {
       const now = Date.now() / 1000;
-      const w = { ...worldRef.current };
-
-      if (now >= w.phaseEndsAt) {
-        const wasDay = w.phase === "day";
-        w.phase = wasDay ? "night" : "day";
-        w.phaseEndsAt = now + DAY_LENGTH_S;
-        // Nightly Halloween biomes: one of the two at 1 in 3, replacing the
-        // current biome unless a rare one is up. They last until the night ends.
-        if (w.phase === "night") {
-          const cur = w.biome ? biomeMatchName(w.biome.name) : "";
-          if (cur !== "GLITCHED" && cur !== "DREAMSPACE" && Math.random() < 1 / 3) {
-            const name = Math.random() < 0.5 ? "PUMPKIN MOON" : "GRAVEYARD";
-            const target = biomes[name];
-            if (target) {
-              w.biome = { name, color: String(target.color || "#ff8c1a"), endsAt: w.phaseEndsAt };
-              const st = statsRef.current;
-              st.biome_visits[name] = (st.biome_visits[name] || 0) + 1;
-              st.biome_log.push({ name, ts: Date.now(), forced: false });
-              if (st.biome_log.length > 200) st.biome_log.splice(0, st.biome_log.length - 200);
-            }
-          }
-        }
-      }
-
-      if (w.biome && now >= w.biome.endsAt) w.biome = null;
+      let w = { ...worldRef.current };
+      if (w.biome && now >= w.biome.endsAt) w = changeSimBiome(w, null, w.biome.endsAt);
+      w.clock = w.clockHeldAt === null ? readSimClock(now - w.clockStart) : RADIANT_NIGHT;
 
       if (!w.biome) {
         for (const [key, b] of Object.entries(biomes)) {
           const bName = biomeMatchName(b?.name || key);
-          if (String(b?.category || "") === "event" && !HALLOWEEN_BIOMES.has(bName)) continue;
-          if (bName === "BLOOD RAIN") continue; // summoned with a Cursed Rune Fragment
+          if (blockedBiomes.has(bName) || bName === "SINGULARITY" || bName === "THE RADIANT FOREST") continue;
           const base = parseSpawn(String(b.spawn_chance || ""));
           if (!base) continue;
           const mult = equippedFx.biomeMult[biomeMatchName(b.name || key)] || 1;
           if (Math.random() < base * mult) {
             let name = b.name || key;
-            // Two biomes are not rolled on their own — they replace another
-            // one: Singularity takes the place of Starfall, The Radiant
-            // Forest takes the place of Lost Forest (1 in 20, so it shows up
-            // now and then, never guaranteed).
             if (biomeMatchName(name) === "STARFALL" && Math.random() < 0.01) name = "SINGULARITY";
-            if (biomeMatchName(name) === "LOST FOREST" && Math.random() < 1 / 20) name = "THE RADIANT FOREST";
             const target = biomes[name] || b;
-            w.biome = { name, color: String(target.color || "#7c6cff"), endsAt: now + parseDuration(target.duration) };
+            w.biome = { name, color: String(target.color || "#7c6cff"), startedAt: now, endsAt: now + parseDuration(target.duration) };
             const st = statsRef.current;
             st.biome_visits[name] = (st.biome_visits[name] || 0) + 1;
             st.biome_log.push({ name, ts: Date.now(), forced: false });
@@ -1476,12 +1391,12 @@ export default function SolSimPage({ active }: { active?: boolean }) {
       }
 
       statsRef.current.playtime_s += 1;
-      setWorld(w);
+      updateWorld(w);
       setStatsView({ ...statsRef.current, unique_auras: [...statsRef.current.unique_auras], log: [...statsRef.current.log] });
       if (statsRef.current.playtime_s % 30 === 0) persist(true);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [launched, visible, biomes, equippedFx.biomeMult, settings.notify_rare_biomes, notify, persist]);
+  }, [launched, visible, biomes, blockedBiomes, equippedFx.biomeMult, settings.notify_rare_biomes, notify, persist, updateWorld]);
 
   // Persist + stop cleanly when the mini-game closes or the tab hides.
   useEffect(() => {
@@ -1489,6 +1404,10 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     else if (!visible) persist(true);
   }, [launched, visible, persist]);
   useEffect(() => () => { persist(true); }, [persist]);
+  useEffect(() => {
+    if (!visible || !launched) setToast(null);
+    return () => window.clearTimeout(toastTimerRef.current);
+  }, [visible, launched]);
 
   // Biomes named by aura data but absent from the wiki Biomes page — right
   // after a game update (Lost Forest, The Radiant Forest) the aura rows know
@@ -1513,22 +1432,29 @@ export default function SolSimPage({ active }: { active?: boolean }) {
 
   const spawnBiome = useCallback((name: string) => {
     const b = biomes[name] as any;
-    const rec = b || (extraBiomeNames.has(name) ? { name, color: "#7c6cff", duration: "5 minutes" } : null);
-    if (!rec) return;
-    const w = { ...worldRef.current };
-    w.biome = { name: rec.name || name, color: String(rec.color || "#7c6cff"), endsAt: Date.now() / 1000 + parseDuration(rec.duration) };
+    const rec = b || (extraBiomeNames.has(name) ? { name, color: "#7c6cff", duration: name === RADIANT_FOREST ? "15 minutes" : "5 minutes" } : null);
+    if (!rec || blockedBiomes.has(biomeMatchName(rec.name || name))) return;
+    const now = Date.now() / 1000;
+    const biome: BiomeRuntime = { name: rec.name || name, color: String(rec.color || "#7c6cff"), startedAt: now, endsAt: now + parseDuration(rec.duration) };
+    if (biomeMatchName(biome.name) === RADIANT_FOREST) biome.moons = [];
+    const w = changeSimBiome(worldRef.current, biome, now);
     const st = statsRef.current;
-    st.biome_visits[w.biome.name] = (st.biome_visits[w.biome.name] || 0) + 1;
-    st.biome_log.push({ name: w.biome.name, ts: Date.now(), forced: true });
+    st.biome_visits[biome.name] = (st.biome_visits[biome.name] || 0) + 1;
+    st.biome_log.push({ name: biome.name, ts: Date.now(), forced: true });
     if (st.biome_log.length > 200) st.biome_log.splice(0, st.biome_log.length - 200);
-    setWorld(w);
+    updateWorld(w);
     persist();
-  }, [biomes, extraBiomeNames, persist]);
+  }, [biomes, extraBiomeNames, blockedBiomes, persist, updateWorld]);
 
   const resetStats = useCallback(() => {
     statsRef.current = structuredClone(DEFAULT_SAVE.stats);
     setStatsView(structuredClone(DEFAULT_SAVE.stats));
     setLastDrop(null);
+    setLuckHistory([]);
+    spikeRef.current = [];
+    randFxRef.current = 0;
+    setRandFx(0);
+    setFxHud({ bonusIn: null, spikeMult: 1, spikeLeft: 0, spikeLabel: null });
     persist(true);
   }, [persist]);
 
@@ -1558,21 +1484,13 @@ export default function SolSimPage({ active }: { active?: boolean }) {
   const biomeList = useMemo(() => {
     const rows = Object.entries(biomes)
       .filter(([key, b]) => {
-        const name = key.toUpperCase();
-        // TIME is not a biome; NORMAL/DAYTIME/NIGHTTIME are states, not picks.
-        if (["NORMAL", "TIME", "DAYTIME", "NIGHTTIME"].includes(name)) return false;
-        const category = String(b?.category || "");
-        if (category === "admin") return false;
-        // Out-of-season events stay out of the picker. The live Halloween
-        // event biomes are selectable so the sim can reproduce what the game
-        // is actually spawning right now.
-        if (category === "event" && !HALLOWEEN_BIOMES.has(name)) return false;
-        return true;
+        const name = biomeMatchName(b?.name || key);
+        return !["NORMAL", "TIME", "DAYTIME", "NIGHTTIME"].includes(name) && !blockedBiomes.has(name);
       })
       .map(([key, b]) => ({ key, name: String(b.name || key), color: String(b.color || "#7c6cff"), category: String(b.category || "weather") }));
     for (const [key, name] of extraBiomeNames) rows.push({ key, name, color: "#7c6cff", category: "new" });
     return rows.sort((a, b) => a.name.localeCompare(b.name));
-  }, [biomes, extraBiomeNames]);
+  }, [biomes, blockedBiomes, extraBiomeNames]);
 
   const collected = useMemo(() => {
     // Look the aura up in the CURRENT pool first; auras locked to another
@@ -1590,7 +1508,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
         const rec = byName.get(name);
         const base = Number(rec?.rarity);
         const N = info?.N ?? (Number.isFinite(base) && base > 0 ? base : 0);
-        const tier = info?.tier ?? (N > 0 ? auraTier(rec, N) : "Basic");
+        const tier = info?.tier ?? (isTomorrow(name) ? "Challenged+" : auraTier(rec, N));
         return { name, count, N, tier, inPool: !!info };
       })
       .sort((a, b) => b.N - a.N || a.name.localeCompare(b.name));
@@ -1604,9 +1522,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     (world.biome ? ((biomes[world.biome.name] as any)?.preview_url || "") : "") ||
     (biomes["NORMAL"] as any)?.preview_url || ""
   );
-  // Banner art must go through the Python media cache: the Fandom CDN 403s
-  // direct CSS/img requests without a Referer, which is why e.g. the Snowy
-  // banner silently failed while other biomes looked fine.
+  // Fandom can reject direct image requests from the WebView.
   const [bannerSrc, setBannerSrc] = useState("");
   useEffect(() => {
     setBannerSrc("");
@@ -1618,21 +1534,14 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     }).catch(() => {});
     return () => { alive = false; };
   }, [biomeBg]);
-  const phaseColor = world.phase === "day" ? "#fbbf24" : "#818cf8";
-  // Rare-biome ambience: page-wide effects while the biome lasts. Only the
-  // five biomes the wiki groups as "Rare" get one (Glitched, Dreamspace,
-  // Cyberspace, Singularity, The Radiant Forest) — each looks the way its
-  // own wiki entry describes.
+  const phaseColor = world.clock.phase === "day" ? "#fbbf24" : "#818cf8";
   const biomeKey = world.biome ? biomeMatchName(world.biome.name) : "";
   const fxClass = ({
     DREAMSPACE: "sim-fx-dream",
     CYBERSPACE: "sim-fx-cyber",
     SINGULARITY: "sim-fx-sing",
   } as Record<string, string>)[biomeKey] || "";
-  // Glitched and The Radiant Forest are drawn on a canvas instead of using a
-  // CSS overlay - they need real positions and smooth fades.
   const isGlitched = biomeKey === "GLITCHED";
-  const isRadiant = biomeKey === "THE RADIANT FOREST";
   const biomeLeft = world.biome ? Math.max(0, Math.round(world.biome.endsAt - Date.now() / 1000)) : 0;
 
   if (loading) {
@@ -1659,13 +1568,17 @@ export default function SolSimPage({ active }: { active?: boolean }) {
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {launched ? (
               <>
-                <button className="btn" onClick={() => { persist(true); setLaunched(false); }}>⏹ Close simulator</button>
+                <button className="btn" onClick={() => {
+                  persist(true);
+                  updateWorld(newSimWorld());
+                  setLaunched(false);
+                }}>⏹ Close simulator</button>
                 <button className="btn" onClick={() => persist(true)}>💾 Save now</button>
                 <button className="btn" onClick={() => void loadData()}>↻ Reload data</button>
               </>
             ) : (
               <>
-                <button className="btn btn-accent" onClick={() => { if (!Object.keys(auras).length) void loadData(); setLaunched(true); }}>▶ Launch simulator</button>
+                <button className="btn btn-accent" disabled={!hydratedRef.current || !Object.keys(auras).length} onClick={() => { updateWorld(newSimWorld()); setLaunched(true); }}>▶ Launch simulator</button>
                 <button className="btn" onClick={() => void loadData()}>↻ Reload data</button>
               </>
             )}
@@ -1694,15 +1607,11 @@ export default function SolSimPage({ active }: { active?: boolean }) {
         </div>
       ) : (
         <>
-          {/* ── World / biome banner ─────────────────────────────── */}
           <div className="card" style={{
             padding: "14px 18px", marginBottom: 14, position: "relative", overflow: "hidden",
             borderLeft: `4px solid ${worldColor}`,
             background: `linear-gradient(90deg, ${worldColor}14, rgba(15,13,24,0.2))`,
           }}>
-            {/* Biome view background (Fandom in-game screenshot) + a dark
-                gradient that fades out to the right, so the text stays
-                readable while the biome art stays visible. */}
             {biomeBg && (
               <div style={{
                 position: "absolute", inset: 0,
@@ -1716,20 +1625,23 @@ export default function SolSimPage({ active }: { active?: boolean }) {
             }} />
             <div style={{ position: "relative", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
-                <div style={{ fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase", color: phaseColor, fontWeight: 600 }}>
-                  <span>{world.phase === "day" ? "☀ Daytime" : "🌙 Nighttime"}</span> · <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>sandbox clock</span>
-                </div>
                 <div style={{ fontSize: 20, fontWeight: 700, color: worldColor, textShadow: "0 1px 10px rgba(0,0,0,0.7)" }}>
                   {world.biome
-                    ? (<>☁ {world.biome.name === "GLITCHED" ? <GlitchLabel text="GLITCHED" /> : world.biome.name}</>)
+                    ? (<>☁ {visible && isGlitched ? <GlitchLabel text="GLITCHED" /> : world.biome.name}</>)
                     : "NORMAL"}
                 </div>
+                <time className="sim-clock" dateTime={formatSimClock(world.clock.minute)} style={{ color: phaseColor }}>
+                  {formatSimClock(world.clock.minute)}
+                </time>
                 {world.biome && (
                   <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
                     <span>simulated biome</span> · {fmtTime(biomeLeft)} <span>left</span> · {fmtNum(statsView.biome_visits[world.biome.name] || 0)} <span>visits</span>
                   </div>
                 )}
               </div>
+              {sandbox && biomeKey === "LOST FOREST" && world.clock.phase === "night" && biomes[RADIANT_FOREST] && (
+                <button className="btn" onClick={() => spawnBiome(RADIANT_FOREST)}>Use Condensed Memory</button>
+              )}
               {sandbox && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <select className="form-input" style={{ maxWidth: 210, borderRadius: 4 }} value={forceBiome}
@@ -1738,15 +1650,13 @@ export default function SolSimPage({ active }: { active?: boolean }) {
                     {biomeList.map(b => <option key={b.key} value={b.key}>{b.name} ({b.category})</option>)}
                   </select>
                   <button className="btn btn-accent" disabled={!forceBiome} onClick={() => spawnBiome(forceBiome)}>☁ Spawn</button>
-                  {world.biome && ["GRAVEYARD", "PUMPKIN MOON"].includes(biomeMatchName(world.biome.name)) && (
-                    <button className="btn" onClick={() => spawnBiome("BLOOD RAIN")}>🩸 Use Cursed Rune Fragment</button>
-                  )}
-                  {world.biome && <button className="btn" onClick={() => setWorld(w => ({ ...w, biome: null }))}>✕ Clear</button>}
+                  {world.biome && <button className="btn" onClick={() => {
+                    updateWorld(changeSimBiome(worldRef.current, null, Date.now() / 1000));
+                  }}>✕ Clear</button>}
                 </div>
               )}
             </div>
             {!sandbox && <div className="form-hint" style={{ marginTop: 8 }}>Honest mode: biome spawning happens naturally on wiki odds. Switch to Sandbox to force biomes.</div>}
-            <div className="form-hint" style={{ marginTop: 8 }}>Halloween biomes (Pumpkin Moon, Graveyard) roll 1 in 3 per night; Blood Rain is summoned with a Cursed Rune Fragment.</div>
           </div>
 
           {/* ── Roll + cheats ───────────────────────────────────── */}
@@ -1771,25 +1681,31 @@ export default function SolSimPage({ active }: { active?: boolean }) {
                 )}
               </div>
               <button
-                className="sim-roll-btn"
-                onClick={() => doRoll(false)}
-                disabled={settings.auto_roll}
-                title={settings.auto_roll ? "Disabled while auto-roll is running" : "Roll once"}
+                className={rememberReady ? "sim-roll-btn sim-roll-btn--remember" : "sim-roll-btn"}
+                onClick={() => doRoll()}
+                disabled={!!rememberRoll || (settings.auto_roll && !rememberReady)}
+                aria-busy={!!rememberRoll}
+                title={rememberReady ? "Remember the Seven Radiant Moons" : settings.auto_roll ? "Disabled while auto-roll is running" : "Roll once"}
               >
-                <span key={rollSeq} className={`sim-roll-btn__fill${rollSeq > 0 ? " sim-roll-btn__fill--anim" : ""}`} style={{ animationDuration: `${cooldownMs}ms` }} />
+                <span key={rememberRoll ? "remember" : rollSeq}
+                  className={`sim-roll-btn__fill${rollSeq > 0 || rememberRoll ? " sim-roll-btn__fill--anim" : ""}`}
+                  style={{ animationDuration: `${rememberRoll ? REMEMBER_ROLL_MS : cooldownMs}ms` }} />
                 <span className="sim-roll-btn__corner sim-roll-btn__corner--tl" />
                 <span className="sim-roll-btn__corner sim-roll-btn__corner--tr" />
                 <span className="sim-roll-btn__corner sim-roll-btn__corner--bl" />
                 <span className="sim-roll-btn__corner sim-roll-btn__corner--br" />
-                <span className="sim-roll-btn__text">Roll</span>
+                <span className="sim-roll-btn__text">{rememberReady ? "Remember" : "Roll"}</span>
               </button>
+              {rememberReady && <span className="sim-remember-status" role="status">{rememberRoll ? "Remembering…" : "Slow roll · The 8128th Cycle"}</span>}
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--text-secondary)" }}>
                 <input type="checkbox" checked={settings.auto_roll}
                   onChange={e => { setSettings(s => ({ ...s, auto_roll: e.target.checked })); persist(); }} />
                 Auto-roll
                 {sandbox && (
                   <select className="form-input" style={{ width: 76, borderRadius: 4, padding: "2px 6px" }}
-                    value={settings.speed} onChange={e => { setSettings(s => ({ ...s, speed: Number(e.target.value) })); persist(); }}>
+                    aria-label="Roll speed" value={rememberReady ? "remember" : settings.speed} disabled={rememberReady}
+                    onChange={e => { setSettings(s => ({ ...s, speed: Number(e.target.value) })); persist(); }}>
+                    {rememberReady && <option value="remember">Slow</option>}
                     {[1, 2, 3, 5].map(v => <option key={v} value={v}>×{v}</option>)}
                   </select>
                 )}
@@ -1835,7 +1751,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
                   <>
                     <div style={{ fontSize: 21, fontWeight: 700, color: TIER_COLORS[lastDrop.tier] || "#fff", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lastDrop.name}</div>
                     <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                      1 in {fmtNum(lastDrop.N)} · <span style={{ color: TIER_COLORS[lastDrop.tier] || "#a78bfa" }}>{lastDrop.tier}</span>
+                      {lastDrop.N > 0 ? `1 in ${fmtNum(lastDrop.N)}` : "Seven Radiant Moons"} · <span style={{ color: TIER_COLORS[lastDrop.tier] || "#a78bfa" }}>{lastDrop.tier}</span>
                       {lastDrop.native && " · native biome odds"}{lastDrop.exclusive && " · biome exclusive"}
                     </div>
                   </>
@@ -1852,7 +1768,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
                           {d.fx.map(t => t.split(" ")[0]).join(" ")}
                         </span>
                       )}
-                      <span style={{ marginLeft: "auto", opacity: .7, flex: "0 0 auto" }}>1 in {fmtNum(d.rarity)}</span>
+                      <span style={{ marginLeft: "auto", opacity: .7, flex: "0 0 auto" }}>{isTomorrow(d.name) ? "Seven Radiant Moons" : `1 in ${fmtNum(d.rarity)}`}</span>
                     </div>
                   ))}
                 </div>
@@ -2060,17 +1976,13 @@ export default function SolSimPage({ active }: { active?: boolean }) {
         </>
       )}
 
-      {/* Rare-biome ambience */}
-      {launched && isGlitched && <GlitchSquares />}
-      {launched && isRadiant && (
-        <>
-          <div className="sim-fx sim-fx-radiant" />
-          <RadiantForest />
-        </>
+      {launched && visible && isGlitched && <GlitchSquares />}
+      {launched && visible && world.biome && moons && (
+        <RadiantForestOverlay key={world.biome.startedAt} moons={moons} ready={rememberReady}
+          remembering={!!rememberRoll} claimed={!!world.biome.tomorrowClaimed} />
       )}
-      {launched && !isGlitched && !isRadiant && fxClass && <div className={`sim-fx ${fxClass}`} />}
+      {launched && visible && fxClass && <div className={`sim-fx ${fxClass}`} />}
 
-      {/* In-page drop banner (never a Windows notification) */}
       {toast && (
         <div style={{
           position: "fixed", right: 18, bottom: 18, zIndex: 9500, width: 300, padding: "12px 14px",

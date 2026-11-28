@@ -11,10 +11,8 @@ get_latest_log_file / activate_roblox_window / fullscreen / main Anti-AFK all
 resolve through get_main_pid()/get_main_hwnd() so they can never target a
 secondary window.
 
-SECONDARY WINDOWS: the idle loop here jumps ONLY windows whose PID differs
-from the main PID, and only in FREE windows of the main cycle (see
-_wait_main_free / _MAIN_BUSY_FLAGS; capped by multi_instance_busy_max_wait so
-a stuck flag can never silence the secondary Anti-AFK).
+SECONDARY WINDOWS: jumps are queued for windows whose PID differs from the
+main PID. The scheduler keeps them between the main cycle's actions.
 
 Instance monitor (multi_instance_alerts): each secondary window's Roblox
 client writes its own log file in %LOCALAPPDATA%\Roblox\logs. The monitor
@@ -140,13 +138,16 @@ def _main_busy(tracker: Any = None) -> bool:
     tracker = tracker or _TRACKER
     if not tracker:
         return False
+    fishing_mode = getattr(tracker, "is_fishing_mode_enabled", None)
+    if callable(fishing_mode) and fishing_mode():
+        return True
     for flag in _MAIN_BUSY_FLAGS:
         if getattr(tracker, flag, False):
             return True
     scheduler = getattr(tracker, "_action_scheduler", None)
     if scheduler is not None:
         try:
-            if scheduler._action_active.is_set():
+            if scheduler._action_active.is_set() or scheduler.biome_action_pending():
                 return True
         except Exception:
             pass
@@ -873,52 +874,27 @@ def _busy_max_wait_seconds() -> float:
     return max(30.0, value)
 
 
-def _wait_main_free(tracker: Any) -> tuple[bool, bool]:
-    """Wait until the main instance's cycle is in a free window (not fishing
-    bite/reel/sale, no scheduled action, no eden/potion/obby run...).
-
-    Returns (should_continue, forced):
-      - (False, _) -> the loop should exit (stop requested or mode disabled)
-      - (True, False) -> the main cycle is free, jump normally
-      - (True, True) -> the main cycle stayed busy longer than the cap
-        (`multi_instance_busy_max_wait`, default 300s) — jump anyway, because
-        a stuck busy flag must not disable the secondary Anti-AFK entirely.
-        One warning is logged per forced wait."""
+def _wait_main_free() -> bool:
     global _LAST_ACTION
     waited = 0.0
-    warned = False
     cap = _busy_max_wait_seconds()
     while not _STOP.is_set():
         with _LOCK:
-            enabled = _ENABLED
-            tracker_ref = _TRACKER
-        if not enabled:
-            return False, False
-        if not _main_busy(tracker_ref):
-            if waited:
-                with _LOCK:
-                    _LAST_ACTION = {"status": "main_free_after_wait", "at": time.time()}
-            return True, False
+            if not _ENABLED:
+                return False
+            tracker = _TRACKER
+        if not _main_busy(tracker):
+            return True
+        fishing_mode = getattr(tracker, "is_fishing_mode_enabled", None)
+        if callable(fishing_mode) and fishing_mode():
+            return True
         if waited >= cap:
-            if not warned:
-                warned = True
-                try:
-                    log = getattr(tracker_ref, "append_log", None)
-                    if callable(log):
-                        log(
-                            f"[MultiInstance] Main cycle busy for {int(waited)}s — "
-                            f"forcing secondary Anti-AFK anyway (stuck busy flag?)."
-                        )
-                except Exception:
-                    pass
             with _LOCK:
-                _LAST_ACTION = {"status": "main_busy_forced_jump", "at": time.time()}
-            return True, True
-        with _LOCK:
-            _LAST_ACTION = {"status": "waiting_main_free", "at": time.time()}
+                _LAST_ACTION = {"status": "waiting_main_free", "at": time.time()}
+            return True
         _STOP.wait(0.5)
         waited += 0.5
-    return False, False
+    return False
 
 
 def _loop() -> None:
@@ -1009,52 +985,57 @@ def _loop_impl() -> None:
             _STOP.wait(15.0)
             continue
 
+        fishing_mode = getattr(tracker, "is_fishing_mode_enabled", None)
+        if callable(fishing_mode) and fishing_mode():
+            if not _queue_secondary_jumps(tracker, secondaries):
+                return
+            continue
+
         print(
             f"[MultiInstance] Found {len(windows)} window(s), main PID {main_pid}, "
             f"{len(secondaries)} secondary. Processing...",
             file=sys.stderr,
         )
 
-        # Process each secondary window, always in a free window of the
-        # main cycle. If the main cycle turns busy mid-round (bite started,
-        # sale began, scheduled action fired), the remaining windows wait
-        # for the next free window instead of being skipped entirely.
-        # The wait is capped: a stuck busy flag can never silence the
-        # secondary Anti-AFK until the macro is stopped.
-        for idx, item in enumerate(secondaries):
-            if _STOP.is_set():
-                return
-            run, forced = _wait_main_free(tracker)
-            if not run:
-                return
+        if not _wait_main_free() or not _queue_secondary_jumps(tracker, secondaries):
+            return
 
-            # The window may have been closed while waiting.
-            current = _windows()
-            if item["pid"] not in {w["pid"] for w in current}:
-                continue
-            with _LOCK:
-                _LAST_WINDOWS = current
+def _queue_secondary_jumps(tracker, secondaries) -> bool:
+    scheduler = getattr(tracker, "_action_scheduler", None)
+    if scheduler is None:
+        return True
+    finished = threading.Event()
 
-            # Forced mode (busy cap exceeded) skips the post-focus re-check:
-            # the jump MUST happen, the window would idle-kick otherwise.
-            ok, reason = _focus_and_jump(item["hwnd"], busy_cb=None if forced else _main_busy)
+    def cancelled():
+        return (_STOP.is_set() or not getattr(tracker, "detection_running", False)
+                or getattr(tracker, "reconnecting_state", False))
+
+    total = len(secondaries)
+
+    def jump(idx, window):
+        global _LAST_ACTION
+        try:
+            if cancelled() or window["pid"] == get_main_pid():
+                return
+            ok, reason = _focus_and_jump(window["hwnd"], busy_cb=cancelled)
             if not ok:
-                _log(f"[MultiInstance] Anti-AFK skipped window {idx + 1}/{len(secondaries)} (PID {item['pid']}): {reason}.")
+                _log(f"[MultiInstance] Anti-AFK skipped PID {window['pid']}: {reason}.")
             with _LOCK:
                 _LAST_ACTION = {
-                    "status": "ok" if ok else "skipped",
-                    "reason": reason,
-                    "hwnd": item["hwnd"],
-                    "pid": item["pid"],
-                    "window_index": idx + 1,
-                    "total_windows": len(secondaries),
-                    "at": time.time(),
+                    "status": "ok" if ok else "skipped", "reason": reason,
+                    "hwnd": window["hwnd"], "pid": window["pid"], "window_index": idx,
+                    "total_windows": total, "at": time.time(),
                 }
+        finally:
+            if idx == total:
+                finished.set()
 
-            # Brief pause between windows (0.5s for low-end)
-            if idx < len(secondaries) - 1:
-                _STOP.wait(0.5)
-
+    for idx, window in enumerate(secondaries, 1):
+        scheduler.enqueue_action(lambda i=idx, w=window: jump(i, w), name="secondary_antiafk", priority=7)
+    while not finished.wait(0.25):
+        if _STOP.is_set() or not getattr(tracker, "detection_running", False):
+            return False
+    return not _STOP.is_set()
 
 
 # ---------------------------------------------------------------------------

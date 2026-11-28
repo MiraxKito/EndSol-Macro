@@ -126,7 +126,7 @@ ITEMS_PAGE = "Items"
 # successful refresh. The marker lives next to the cache file
 # (cache/<kind>_fandom.json.ver) because the datasets themselves are flat
 # name->record dicts that must not carry meta keys.
-SOL_BOOK_DATA_VERSION = 4
+SOL_BOOK_DATA_VERSION = 5
 
 # Discovery: the wiki's own item category lists every item page. Members are
 # resolved through the normal pipeline (no invented data); placeholder and
@@ -1372,6 +1372,10 @@ def _tabber_is_auxiliary(text):
     return all(_canon(label) in _AUX_TAB_LABELS for label, _body in tabs)
 
 
+def _is_item_tab(label):
+    return bool(_canon(label)) and _canon(label) not in _AUX_TAB_LABELS and label not in _NON_ITEM_PAGES
+
+
 def _potion_record_from_text(name, wikitext):
     """Build an item record from a page/tab that uses {{Potion}},
     {{Gears Infobox}} or {{Item}}. Returns (record, thumbnail_files) or None."""
@@ -1659,7 +1663,7 @@ def build_items(seed_names, progress=None, timeout=20):
     existing_canon = {_canon(n) for n in names}
     for _page, tabs in aggregate_tabs.items():
         for label, _body in tabs:
-            if _canon(label) and _canon(label) not in existing_canon:
+            if _is_item_tab(label) and _canon(label) not in existing_canon:
                 names.append(label)
                 existing_canon.add(_canon(label))
                 log(f"[SolBookData] new item from aggregate tabs: {label}")
@@ -2429,11 +2433,26 @@ def _npc_image_files(wikitext):
         if not parsed:
             continue
         named, _pos = parsed
-        files = _gallery_files(str(named.get("image", "")))
+        files = [file for file in _gallery_files(str(named.get("image", ""))) if is_npc_portrait(file)]
         if files:
             return files
     found = re.findall(r"(?i)\[\[\s*(?:File|Image)\s*:\s*([^|\]]+)", wikitext or "")
-    return [f.strip() for f in found if f.strip()]
+    return [f.strip() for f in found if is_npc_portrait(f.strip())]
+
+
+def is_npc_portrait(value):
+    file = str(value or "").split("?", 1)[0]
+    return bool(re.search(r"\.(?:png|webp|gif|jpe?g|svg|avif)(?:/revision/.*)?$", file, re.I)
+                and not re.search(r"(?:^|/)CollectionIcon\.png(?:/|$)", file, re.I))
+
+
+def _npc_page_portraits(titles, timeout):
+    raw = _api_json({
+        "action": "query", "titles": "|".join(titles), "prop": "pageimages",
+        "piprop": "name", "pilicense": "any", "format": "json", "formatversion": "2",
+    }, timeout=timeout) or {}
+    return {p["title"]: p["pageimage"] for p in (raw.get("query") or {}).get("pages", [])
+            if p.get("title") and is_npc_portrait(p.get("pageimage"))}
 
 
 def _npc_group(categories):
@@ -2633,7 +2652,8 @@ def clean_npc_dataset(data, progress=None):
             "group": rec.get("group") or "Regular",
             "summary": _npc_clean_links(summary),
             "sections": blocks,
-            "image_url": rec.get("image_url") or "",
+            "image_url": rec.get("image_url") if is_npc_portrait(rec.get("image_url")) else "",
+            "_portrait_verified": rec.get("_portrait_verified", False),
             "page": rec.get("page") or f"https://sol-rng.fandom.com/wiki/{str(name).replace(' ', '_')}",
         }
     cleaned = _dedupe_npc_records(cleaned)
@@ -2687,6 +2707,7 @@ def build_npcs(progress=None, timeout=20):
         log("[SolBookData] NPC pages unavailable")
         return None
     categories = page_categories(list(pages.keys()), timeout=timeout) or {}
+    portraits = _npc_page_portraits(list(pages), timeout)
     data = {}
     icon_files = []
     for title, wikitext in pages.items():
@@ -2695,19 +2716,19 @@ def build_npcs(progress=None, timeout=20):
             log(f"[SolBookData] NPC page without usable text: {title}")
             continue
         data[rec["name"]] = rec
-        if rec.get("image_file"):
-            icon_files.append(rec["image_file"])
+        candidates = list(dict.fromkeys(filter(None, (portraits.get(title), rec.get("image_file")))))
+        rec["portrait_files"] = candidates
+        rec["_portrait_verified"] = bool(portraits.get(title))
+        icon_files.extend(candidates)
     if not data:
         log("[SolBookData] NPC pages parsed to nothing")
         return None
-    urls = imageinfo_urls(icon_files, timeout=timeout)
+    urls = imageinfo_urls(icon_files, timeout=timeout) or {}
     for rec in data.values():
-        file_name = rec.pop("image_file", "")
-        if file_name:
-            # imageinfo can miss a file; Special:FilePath still resolves it.
-            rec["image_url"] = urls.get(file_name) or (
-                "https://sol-rng.fandom.com/wiki/Special:FilePath/" + file_name.replace(" ", "_")
-            )
+        candidates = rec.pop("portrait_files")
+        rec["image_url"] = next((urls[file] for file in candidates if file in urls), "")
+        rec["_portrait_verified"] = bool(rec["_portrait_verified"] and candidates and urls.get(candidates[0]))
+        rec.pop("image_file", None)
         rec.pop("categories", None)
     data = _dedupe_npc_records(data)
     log(f"[SolBookData] npcs built: {len(data)}")
@@ -2726,6 +2747,9 @@ def refresh_npcs(current=None, progress=None, timeout=20):
     if isinstance(current, dict) and current:
         merged = dict(current)
         for name, rec in data.items():
+            old = current.get(name)
+            if isinstance(old, dict) and not rec.get("image_url") and old.get("image_url"):
+                rec["image_url"] = old["image_url"]
             merged[name] = rec
         data = _dedupe_npc_records(merged)
     ok, reason = validate_records(data, "npcs", seed_count=len(current or {}) or None)

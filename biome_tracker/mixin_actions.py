@@ -1,4 +1,5 @@
 from .base_support import *
+from .merchant import merchant_arrivals, merchant_dialogue_name, merchant_point_configured, new_merchant_arrival
 import numpy as np
 from PIL import Image
 import io
@@ -145,8 +146,11 @@ class ActionsMixin:
 
     def _is_fishing_blocked(self) -> bool:
         try:
+            scheduler = getattr(self, "_action_scheduler", None)
+            fishing_window = getattr(scheduler, "in_fishing_window", None)
             return (
                 bool(self.is_fishing_mode_enabled())
+                and not (callable(fishing_window) and fishing_window())
                 and not bool(getattr(self, "_remote_running", False))
                 and not bool(getattr(self, "_fishing_br_sc_override", False))
                 and not bool(self.config.get("enable_idle_mode", False))
@@ -202,6 +206,7 @@ class ActionsMixin:
                             self._claim_daily_event_checkin,
                             name="daily_event_checkin",
                             priority=3,
+                            coalesce=True,
                         )
                         target = now_utc + timedelta(minutes=10)
                     else:
@@ -236,6 +241,7 @@ class ActionsMixin:
                     self._claim_daily_event_checkin,
                     name="daily_event_checkin",
                     priority=3,
+                    coalesce=True,
                 )
                 # Give the claim time to finish, then let the loop schedule
                 # the next 10-minute retry (retries are capped to the first
@@ -889,12 +895,6 @@ class ActionsMixin:
                     return
                 self.activate_roblox_window()
                 time.sleep(0.15)
-            while True:
-                if not self.detection_running or self.reconnecting_state:
-                    return
-                if not self._macro_busy_reason() and not self.config.get("enable_potion_crafting", False):
-                    break
-                time.sleep(0.67)
             if menu and menu[0]:
                 self.Global_MouseClick(menu[0], menu[1])
                 time.sleep(0.67)
@@ -907,9 +907,11 @@ class ActionsMixin:
         except Exception as e:
             self.error_logging(e, "Error in perform_glitched_enable_buff")
 
-    def _reset_on_rare_impl(self):
+    def _reset_on_rare_impl(self, target_biome=None):
         try:
             if self.config.get("enable_idle_mode", False):
+                return
+            if target_biome is not None and self.current_biome != target_biome:
                 return
             if not self.detection_running or self.reconnecting_state:
                 return
@@ -917,9 +919,9 @@ class ActionsMixin:
             # on the menu the same keys do nothing useful.
             if not self._game_ready_for_actions():
                 return
-            if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get(): return
+            if getattr(self, "_potion_thread_active", False): return
             for _ in range(4):
-                if not self.detection_running:
+                if not self.detection_running or (target_biome is not None and self.current_biome != target_biome):
                     return
                 self.activate_roblox_window()
                 time.sleep(0.15)
@@ -928,8 +930,11 @@ class ActionsMixin:
             # window mode, fix it before sending Esc / R / Enter.
             self.ensure_roblox_window_state(reason="rare biome reset")
             if not self.is_roblox_focused():
-                self.append_log("[Rare Biome] Roblox lost focus during reset preparation, retrying focus.")
                 self.activate_roblox_window()
+                if not self.is_roblox_focused():
+                    return False
+            if target_biome is not None and self.current_biome != target_biome:
+                return
             # Extra settle between the reset keys: on low-FPS clients the
             # Esc menu / reset prompt renders late and a fast R / Enter
             # lands on nothing.
@@ -938,8 +943,10 @@ class ActionsMixin:
             keyboard.press_and_release('r')
             time.sleep(0.6)
             keyboard.press_and_release('enter')
-        except Exception:
-            pass
+            return True
+        except Exception as e:
+            self.error_logging(e, "Error resetting for a rare biome")
+        return False
 
     def _send_embeds_to_all(self, embeds):
         urls = self.get_webhook_list()
@@ -963,6 +970,7 @@ class ActionsMixin:
                 pass
 
     def _perform_quest_claim_sequence_impl(self):
+        opened = False
         try:
             if self.config.get("enable_idle_mode", False):
                 return
@@ -981,9 +989,7 @@ class ActionsMixin:
                 return
             self.activate_roblox_window()
             quest_menu = self.config.get("quest_menu", [0, 0])
-            quest1 = self.config.get("quest1_button", [0, 0])
-            quest2 = self.config.get("quest2_button", [0, 0])
-            quest3 = self.config.get("quest3_button", [0, 0])
+            quests = [self.config.get(f"quest{i}_button", [0, 0]) for i in range(1, 4)]
             claim_btn = self.config.get("claim_quest_button", [0, 0])
 
             for _ in range(4):
@@ -993,16 +999,12 @@ class ActionsMixin:
                 if not self._sleep_with_cancel(0.15):
                     return
 
-            if quest_menu and quest_menu[0]:
-                try:
-                    autoit.mouse_click("left", quest_menu[0], quest_menu[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(quest_menu[0], quest_menu[1])
-                    except Exception:
-                        pass
-                if not self._sleep_with_cancel(0.5):
-                    return
+            if not quest_menu or not quest_menu[0]:
+                return
+            self.Global_MouseClick(*quest_menu)
+            opened = True
+            if not self._sleep_with_cancel(0.5):
+                return
 
             try:
                 screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
@@ -1010,91 +1012,35 @@ class ActionsMixin:
                 filename = os.path.join(screenshot_dir, f"quest_screenshot_{int(time.time())}.png")
                 img = pyautogui.screenshot()
                 img.save(filename)
-                self.send_quest_screenshot_webhook(filename)
+                threading.Thread(target=self.send_quest_screenshot_webhook,
+                                 args=(filename,), daemon=True).start()
             except Exception as e:
                 self.error_logging(e, "Error taking/sending quest screenshot")
 
             if not self._sleep_with_cancel(0.5):
                 return
 
-            if quest1 and quest1[0]:
-                try:
-                    autoit.mouse_click("left", quest1[0], quest1[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(quest1[0], quest1[1])
-                    except Exception:
-                        pass
-                if not self._sleep_with_cancel(0.5):
-                    return
-            if claim_btn and claim_btn[0]:
-                try:
-                    autoit.mouse_click("left", claim_btn[0], claim_btn[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(claim_btn[0], claim_btn[1])
-                    except Exception:
-                        pass
-                if not self._sleep_with_cancel(0.5):
-                    return
-
-            if quest2 and quest2[0]:
-                try:
-                    autoit.mouse_click("left", quest2[0], quest2[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(quest2[0], quest2[1])
-                    except Exception:
-                        pass
-                if not self._sleep_with_cancel(0.5):
-                    return
-            if claim_btn and claim_btn[0]:
-                try:
-                    autoit.mouse_click("left", claim_btn[0], claim_btn[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(claim_btn[0], claim_btn[1])
-                    except Exception:
-                        pass
-                if not self._sleep_with_cancel(0.5):
-                    return
-
-            if quest3 and quest3[0]:
-                try:
-                    autoit.mouse_click("left", quest3[0], quest3[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(quest3[0], quest3[1])
-                    except Exception:
-                        pass
-                if not self._sleep_with_cancel(0.5):
-                    return
-            if claim_btn and claim_btn[0]:
-                try:
-                    autoit.mouse_click("left", claim_btn[0], claim_btn[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(claim_btn[0], claim_btn[1])
-                    except Exception:
-                        pass
-                if not self._sleep_with_cancel(0.5):
-                    return
-            inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
-            try:
-                if inventory_close_button and inventory_close_button[0]:
-                    try:
-                        autoit.mouse_click("left", inventory_close_button[0], inventory_close_button[1], 1, speed=3)
-                    except Exception:
-                        try:
-                            self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-                        except Exception:
-                            pass
-                    self._sleep_with_cancel(0.3)
-            except Exception:
-                pass
+            for quest in quests:
+                if self._biome_action_pending():
+                    self.perform_quest_claim_sequence_sync()
+                    break
+                if quest and quest[0]:
+                    self.Global_MouseClick(*quest)
+                    if not self._sleep_with_cancel(0.5):
+                        return
+                if claim_btn and claim_btn[0]:
+                    self.Global_MouseClick(*claim_btn)
+                    if not self._sleep_with_cancel(0.5):
+                        return
 
         except Exception as e:
             self.error_logging(e, "Error in perform_quest_claim_sequence_sync")
+        finally:
+            if opened and self.detection_running and not self.reconnecting_state:
+                close = self.config.get("inventory_close_button", [1418, 298])
+                if close and close[0]:
+                    self.Global_MouseClick(*close)
+                    self._sleep_with_cancel(0.3)
 
     def obby_path_loop(self):
         ensure_english_layout_silent()
@@ -1413,9 +1359,21 @@ class ActionsMixin:
                 try:
                     if scheduler._action_active.is_set():
                         return "scheduled action"
+                    if scheduler.biome_action_pending():
+                        return "biome action pending"
                 except Exception:
                     pass
         return ""
+
+    def _biome_action_pending(self):
+        scheduler = getattr(self, "_action_scheduler", None)
+        return bool(scheduler and scheduler.biome_action_pending())
+
+    def _potion_yield_pending(self):
+        scheduler = getattr(self, "_action_scheduler", None)
+        return bool(scheduler and (scheduler.biome_action_pending()
+                                  or (self.config.get("potion_occupancy") != "partial"
+                                      and scheduler.action_queued("secondary_antiafk"))))
 
     def _custom_paths_busy(self) -> bool:
         """Same 'full feature' guard set obby_path_loop uses."""
@@ -2155,11 +2113,23 @@ class ActionsMixin:
                 self.error_logging(e, "Error in merchant_ocr_check_loop")
             time.sleep(1)
 
-    def _scheduled_merchant_ocr_check(self):
+    def _scheduled_merchant_ocr_check(self, *, fishing=False):
+        opened_chat = False
+        chat_is_open = False
+        can_use_chat = lambda: self.detection_running and not self.reconnecting_state
+
+        def wait(seconds):
+            deadline = time.monotonic() + seconds
+            while can_use_chat() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            return can_use_chat()
+
         try:
+            if self.is_fishing_mode_enabled() and not fishing:
+                return False
             # Chat/maneuver clicks: never start the check on the loading
             # screen or the place menu.
-            if not self._game_ready_for_actions():
+            if not can_use_chat() or not self._game_ready_for_actions():
                 return
             self._merchant_checking = True
             print("[Merchant OCR] Starting merchant ocr check")
@@ -2175,96 +2145,56 @@ class ActionsMixin:
 
             for _ in range(3):
                 self.activate_roblox_window()
-                time.sleep(0.15)
+                if not wait(0.15): return False
 
             sw = pyautogui.size()
             autoit.mouse_move(sw.width // 2, sw.height // 2, speed=3)
-            time.sleep(0.6)
+            if not wait(0.6): return False
             autoit.mouse_move(chat_hover[0], chat_hover[1], speed=3)
-            time.sleep(0.6)
+            if not wait(0.6): return False
 
             # Check if chat is already open
-            chat_is_open = False
             for attempt in range(1, 3):
                 tab_text = self.extract_text_winocr(tuple(chat_ocr_region)).lower()
                 if fuzzy_match_any(tab_text, ["general", "server message"], threshold=0.8):
                     chat_is_open = True
                     break
-                if attempt < 2:
-                    time.sleep(0.35)
+                if attempt < 2 and not wait(0.35): return False
 
             if not chat_is_open:
+                if not can_use_chat(): return False
                 autoit.mouse_click("left", chat_close[0], chat_close[1], 1, speed=3)
-                time.sleep(0.8)
+                opened_chat = True
+                if not wait(0.8): return False
 
                 autoit.mouse_move(chat_hover[0], chat_hover[1], speed=3)
-                time.sleep(0.5)
+                if not wait(0.5): return False
 
                 for attempt in range(1, 3):
                     tab_text = self.extract_text_winocr(tuple(chat_ocr_region)).lower()
                     if fuzzy_match_any(tab_text, ["general", "server message"], threshold=0.8):
                         chat_is_open = True
                         break
-                    if attempt < 2:
-                        time.sleep(0.35)
+                    if attempt < 2 and not wait(0.35): return False
 
             if not chat_is_open:
                 self.append_log("[Merchant OCR] Could not confirm chat is open. Skipping OCR check.")
                 return
 
             text = self.extract_text_winocr(tuple(chat_box_region)).lower()
-            if not text: return
+            if not text: return True
             
-            _PLAYER_TAGS = [
-                "[fan]", "[vip]", "[vip+]", "[donator]", "[contributor]",
-                "[cm]", "[dev]", "[moderator]", "[admin]", "[owner]",
-                "[og]", "[tester]", "[youtuber]", "[rolls]"
-            ]
-            _TAG_LOOKBACK = 100
-
-            def _is_player_message(match_pos: int) -> bool:
-                start = max(0, match_pos - _TAG_LOOKBACK)
-                prefix = text[start:match_pos]
-                return any(tag in prefix for tag in _PLAYER_TAGS)
-
-            _MARI_FUZZY = "[merchant]: mari has arrived on the island..."
-            _JESTER_FUZZY = "[merchant]: jester has arrived on the island!!"
-            _RIN_FUZZY = "[merchant]: rin has arrived on the island!!"
-            _NON_MERCHANT_NAMES = {"lime"}
-            found_merchant = ""
-
-            for target in [_MARI_FUZZY, _JESTER_FUZZY, _RIN_FUZZY]:
-                expected_name = target.split(":")[1].strip().split(" ")[0].lower()
-                exact_pos = text.find(target)
-                if exact_pos != -1:
-                    if not _is_player_message(exact_pos):
-                        found_merchant = expected_name
-                        break
-                else:
-                    win_len = len(target)
-                    if win_len <= len(text):
-                        for i in range(len(text) - win_len + 1):
-                            window = text[i:i + win_len]
-                            ratio = difflib.SequenceMatcher(None, target, window).ratio()
-                            if ratio >= 0.8:
-                                if not _is_player_message(i):
-                                    try:
-                                        actual_name = window.split(":")[1].strip().split(" ")[0].lower()
-                                    except (IndexError, AttributeError):
-                                        actual_name = ""
-                                    if actual_name in _NON_MERCHANT_NAMES: break  # just gottta skip non-merchant NPC name like lime
-                                    name_ratio = difflib.SequenceMatcher(None, expected_name, actual_name).ratio()
-                                    if name_ratio >= 0.6: found_merchant = expected_name
-                                break
-
-            if not found_merchant: return
-
-            # Skip if merchant recently found
-            _MERCHANT_OCR_COOLDOWN_SEC = 1500 # 25 mins
-            last_merchant_time = getattr(self, "_last_merchant_ocr_found_time", 0)
-            now = time.monotonic()
-            if (now - last_merchant_time) < _MERCHANT_OCR_COOLDOWN_SEC: return
-            self._last_merchant_ocr_found_time = now
+            current = merchant_arrivals(text)
+            previous = getattr(self, "_merchant_ocr_arrivals", ())
+            found_merchant = new_merchant_arrival(previous, current)
+            if not found_merchant:
+                return True
+            self._merchant_ocr_arrivals = current
+            last_sent = getattr(self, "last_merchant_sent", {})
+            self.last_merchant_sent = last_sent
+            if time.time() - last_sent.get((found_merchant, "ocr"), 0) < 180:
+                return True
+            last_sent[(found_merchant, "ocr")] = time.time()
 
             print(f"[Merchant OCR] {found_merchant.title()} spawn detected!")
             self.append_log(f"[Merchant OCR] {found_merchant.title()} spawn detected!")
@@ -2284,17 +2214,17 @@ class ActionsMixin:
             try:
                 if hasattr(self, "send_merchant_webhook"):
                     threading.Thread(target=self.send_merchant_webhook, args=(found_merchant.title(),), kwargs={"screenshot_path": screenshot_path, "source": "ocr"}, daemon=True).start()
-                    if hasattr(self, "last_merchant_sent"): self.last_merchant_sent[(found_merchant.title(), 'ocr')] = time.time()
 
             except Exception as e:
                 print(f"[Merchant OCR] Failed to send webhook: {e}")
+            return True
 
         except Exception as e:
             self.error_logging(e, "Error in _scheduled_merchant_ocr_check")
         finally:
             try:
                 chat_close = self.config.get("chat_close_button", [174, 40])
-                if chat_close and chat_close[0]:
+                if opened_chat and chat_is_open and can_use_chat() and chat_close and chat_close[0]:
                     autoit.mouse_click("left", chat_close[0], chat_close[1], 1, speed=3)
             except Exception:
                 pass
@@ -2679,7 +2609,8 @@ class ActionsMixin:
                         
                     if (datetime.now() - last_path_time) >= timedelta(minutes=path_interval):
                         print("[Eden] Starting periodic eden path sequence...")
-                        self.perform_eden_path_sync()
+                        self._action_scheduler.enqueue_action(
+                            self.perform_eden_path_sync, name="eden_path", priority=3, coalesce=True)
                         last_path_time = datetime.now()
                         continue
 
@@ -2711,6 +2642,12 @@ class ActionsMixin:
         Shared by the RECORDING mode (replay loop) and the SIMPLE mode
         (Add Everything + Craft). `cancelled` is a callable -> bool; the
         sequence aborts (returns False) the moment it turns True."""
+        if getattr(self, "_potion_return_to_station", False):
+            station, meta = self._potion_station_path_events("potion_station.json")
+            if not station or not self._walk_to_potion_station(station, meta, cancelled, reset=False):
+                return False
+            if self._biome_action_pending():
+                return False
         try:
             inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
             # Extra settle after every mouse action in the prep sequence.
@@ -2726,64 +2663,72 @@ class ActionsMixin:
             cancel_btn = self.config.get("potion_add_cancel_button", [0, 0])
 
             self.activate_roblox_window()
-            time.sleep(0.5)
+            if not self._potion_wait(0.5, cancelled): return False
 
             # Press F 4 times (open crafting menu)
             for _ in range(4):
                 if cancelled(): return False
                 autoit.send("f")
-                time.sleep(0.45)
+                if not self._potion_wait(0.45, cancelled): return False
 
             # Click items tab 5 times
             if tab_pos and tab_pos[0] > 0:
                 for _ in range(5):
                     if cancelled(): return False
                     self.Global_MouseClick(tab_pos[0], tab_pos[1])
-                    time.sleep(0.3 + mouse_extra)
+                    if not self._potion_wait(0.3 + mouse_extra, cancelled): return False
 
             # Search bar: clear and type the potion name
             if search_pos and search_pos[0] > 0:
                 if cancelled(): return False
                 self.Global_MouseClick(search_pos[0], search_pos[1])
-                time.sleep(0.6 + inventory_click_delay + mouse_extra)
+                if not self._potion_wait(0.6 + inventory_click_delay + mouse_extra, cancelled): return False
                 autoit.send("^{a}")
-                time.sleep(0.6 + inventory_click_delay)
+                if not self._potion_wait(0.6 + inventory_click_delay, cancelled): return False
                 autoit.send("{BACKSPACE}")
-                time.sleep(0.6 + inventory_click_delay)
+                if not self._potion_wait(0.6 + inventory_click_delay, cancelled): return False
                 if potion_name:
                     self._safe_type_text(potion_name)
-                    time.sleep(0.6 + inventory_click_delay)
+                    if not self._potion_wait(0.6 + inventory_click_delay, cancelled): return False
                 autoit.send("{ENTER}")
-                time.sleep(1.5 + inventory_click_delay)
+                if not self._potion_wait(1.5 + inventory_click_delay, cancelled): return False
 
             # Click first potion slot 3 times
             if first_slot_pos and first_slot_pos[0] > 0:
                 for _ in range(3):
                     if cancelled(): return False
                     self.Global_MouseClick(first_slot_pos[0], first_slot_pos[1])
-                    time.sleep(0.3 + mouse_extra)
+                    if not self._potion_wait(0.3 + mouse_extra, cancelled): return False
 
             # Click Auto Add button (must happen before opening recipe)
             if auto_btn and auto_btn[0] > 0:
                 if cancelled(): return False
                 self.Global_MouseClick(auto_btn[0], auto_btn[1])
-                time.sleep(0.5 + mouse_extra)
+                if not self._potion_wait(0.5 + mouse_extra, cancelled): return False
                 # Auto Add opens the same confirmation panel as
                 # "Add Everything" - it has to be closed again, otherwise it
                 # sits on top of the recipe button.
                 if cancel_btn and int(cancel_btn[0] or 0) > 0:
                     self.Global_MouseClick(int(cancel_btn[0]), int(cancel_btn[1]))
-                    time.sleep(0.5 + mouse_extra)
+                    if not self._potion_wait(0.5 + mouse_extra, cancelled): return False
 
             # Click recipe button
             if recipe_btn and recipe_btn[0] > 0:
                 if cancelled(): return False
                 self.Global_MouseClick(recipe_btn[0], recipe_btn[1])
-                time.sleep(2.0 + mouse_extra)
+                if not self._potion_wait(2.0 + mouse_extra, cancelled): return False
         except Exception as e:
             self.error_logging(e, "Potion prep sequence failed")
             return False
         return True
+
+    def _potion_wait(self, seconds, cancelled):
+        deadline = time.monotonic() + max(0.0, float(seconds))
+        while time.monotonic() < deadline:
+            if cancelled():
+                return False
+            time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
+        return not cancelled()
 
     def _potion_thread_launcher_impl(self, file_name, potions_directory="crafting_files_do_not_open", stop_after=None, cancel_if=None):
         try:
@@ -2816,6 +2761,7 @@ class ActionsMixin:
                 not self.detection_running
                 or not self.enable_potion_crafting_var.get()
                 or self.is_fishing_mode_enabled()
+                or bool(getattr(self, "reconnecting_state", False))
             )
 
         if not self._potion_prep_sequence(potion_name, _cancelled):
@@ -2824,19 +2770,18 @@ class ActionsMixin:
         # ── Replay loop  ──
         overall_start = time.perf_counter()
 
-        while not _cancelled():
+        while not _cancelled() and not self._potion_yield_pending():
             if stop_after is not None and time.perf_counter() - overall_start >= float(stop_after):
                 print("[Potion] Switching interval reached. Stopping for next potion.")
                 break
 
             loop_start = time.perf_counter()
             pressed_keys = set()
+            pressed_buttons = set()
             print("[Potion] Starting loop iteration...")
 
             for ev in events:
                 if _cancelled(): break
-                if stop_after is not None and time.perf_counter() - overall_start >= float(stop_after):
-                    break
 
                 t = max(float(ev.get("t", 0.0)), 0.0)
                 target_time = loop_start + t
@@ -2849,23 +2794,26 @@ class ActionsMixin:
                         chunks = sleep_ms // 50
                         for _ in range(chunks):
                             if _cancelled(): break
-                            if stop_after is not None and time.perf_counter() - overall_start >= float(stop_after):
-                                break
                             time.sleep(0.05)
                         rem = (sleep_ms % 50) / 1000.0
                         if rem > 0:
                             time.sleep(rem)
                     while time.perf_counter() < target_time:
-                        pass
+                        if _cancelled(): break
+                    if _cancelled(): break
 
                 typ = ev.get("type", "")
                 try:
                     if typ == "mouse_move":
                         autoit.mouse_move(int(ev.get("x", 0)), int(ev.get("y", 0)), speed=0)
                     elif typ == "mouse_down":
-                        autoit.mouse_down(ev.get("button", "left"))
+                        button = ev.get("button", "left")
+                        autoit.mouse_down(button)
+                        pressed_buttons.add(button)
                     elif typ == "mouse_up":
-                        autoit.mouse_up(ev.get("button", "left"))
+                        button = ev.get("button", "left")
+                        autoit.mouse_up(button)
+                        pressed_buttons.discard(button)
                     elif typ == "mouse_wheel":
                         delta = int(ev.get("delta", 0))
                         if delta != 0:
@@ -2891,6 +2839,11 @@ class ActionsMixin:
                         keyboard.release(k)
                     except Exception:
                         pass
+            for button in pressed_buttons:
+                try:
+                    autoit.mouse_up(button)
+                except Exception:
+                    pass
 
             print("[Potion] Loop iteration finished.")
             time.sleep(0.1)
@@ -3033,6 +2986,7 @@ class ActionsMixin:
                 or not getattr(self, "enable_potion_crafting_var", None)
                 or not self.enable_potion_crafting_var.get()
                 or self.is_fishing_mode_enabled()
+                or bool(getattr(self, "reconnecting_state", False))
             )
 
         try:
@@ -3064,25 +3018,25 @@ class ActionsMixin:
 
             session_start = time.perf_counter()
             cycle = 0
-            while not _cancelled():
+            while not _cancelled() and not self._potion_yield_pending():
                 if duration is not None and time.perf_counter() - session_start >= float(duration):
                     print("[Potion] Session duration reached.")
                     break
                 cycle += 1
                 self.Global_MouseClick(int(add_btn[0]), int(add_btn[1]))
-                time.sleep(add_wait)
+                if not self._potion_wait(add_wait, _cancelled): break
                 # The game asks to confirm the addition - the panel stays open
                 # over the Craft button, so it has to be closed again first.
                 if cancel_btn and int(cancel_btn[0] or 0) > 0:
                     self.Global_MouseClick(int(cancel_btn[0]), int(cancel_btn[1]))
-                    time.sleep(add_wait)
+                    if not self._potion_wait(add_wait, _cancelled): break
                 self.Global_MouseClick(int(craft_btn[0]), int(craft_btn[1]))
-                time.sleep(craft_wait)
+                if not self._potion_wait(craft_wait, _cancelled): break
                 if cycle % 10 == 1:
                     print(f"[Potion] SIMPLE: {cycle} craft cycle(s) done for {potion_name}")
                 # Periodic Auto-state re-check: the state must never silently
                 # drift (one stray click disables auto-add entirely).
-                if cycle % 10 == 0:
+                if cycle % 10 == 0 and not self._potion_yield_pending():
                     if self._potion_auto_state() not in (
                             None, str(self.config.get("potion_auto_target_state", "on") or "on")):
                         self._ensure_potion_auto_state(
@@ -3108,6 +3062,37 @@ class ActionsMixin:
         except Exception:
             return [], None
 
+    def _walk_to_potion_station(self, events, meta, cancelled, *, reset=True):
+        from .fishing import NON_VIP_WALK_SPEED_MULTIPLIER
+        from .mixin_memory_match import _replay_walk_path
+
+        non_vip = bool(self.config.get("non_vip_movement_path", False))
+        multiplier = NON_VIP_WALK_SPEED_MULTIPLIER if non_vip else 1.0
+        if meta is not None:
+            try:
+                from .custom_path_manager import resolve_walk_multiplier
+                resolved = resolve_walk_multiplier(meta, non_vip)
+                if resolved is not None:
+                    multiplier = resolved
+                multiplier *= max(0.01, float(meta.get("speed_multiplier", 1.0) or 1.0))
+            except (TypeError, ValueError):
+                pass
+        if reset:
+            if not self._feature_walk_prelude("PotionStation"):
+                return False
+        else:
+            self.activate_roblox_window()
+            self._mm_prepare_camera_and_ui()
+        self.activate_roblox_window()
+        if not self._potion_wait(0.3, cancelled):
+            return False
+        self.append_log("[Potion] Walking to the crafting station.")
+        if not _replay_walk_path(events, lambda seconds: self._potion_wait(seconds, cancelled),
+                                 lambda: not cancelled(), lambda: True, multiplier):
+            return False
+        self._potion_return_to_station = False
+        return True
+
     def _potion_partial_session(self) -> None:
         """Scheduled visit: walk to the station (paths/potion_station.json),
         craft for potion_partial_duration_min, then reset the character to
@@ -3120,6 +3105,8 @@ class ActionsMixin:
                 or self.is_fishing_mode_enabled()
                 or bool(getattr(self, "reconnecting_state", False))
             )
+        if _cancelled() or str(self.config.get("potion_occupancy", "full") or "full") != "partial":
+            return
         try:
             # The session starts with movement input from the island.
             if not self._game_ready_for_actions():
@@ -3143,53 +3130,9 @@ class ActionsMixin:
                 return
             self._potion_thread_active = True
             try:
-                non_vip_now = bool(self.config.get("non_vip_movement_path", False))
-                try:
-                    from .fishing import NON_VIP_WALK_SPEED_MULTIPLIER as _nv
-                    _nv = float(_nv)
-                except Exception:
-                    _nv = 1.22
-
-                def _walk_mult(meta):
-                    # Custom paths carry a walk-speed stamp (recorded_nonvip):
-                    # play back exactly as recorded in the same mode, stretch /
-                    # compress only on a mismatch (same as Memory Match).
-                    base = _nv if non_vip_now else 1.0
-                    if meta is not None:
-                        try:
-                            from .custom_path_manager import resolve_walk_multiplier
-                            eff = resolve_walk_multiplier(meta, non_vip_now)
-                            if eff is not None:
-                                base = eff
-                        except Exception:
-                            pass
-                        try:
-                            # Per-path timing tweak (meta.speed_multiplier, also
-                            # editable in the JSON): >1 stretches (slower walk),
-                            # <1 compresses (faster walk). Same direction the
-                            # other path players use.
-                            sm = float(meta.get("speed_multiplier", 1.0) or 1.0)
-                            if sm > 0.0:
-                                base *= sm
-                        except Exception:
-                            pass
-                    return base
-
-                from .mixin_memory_match import _replay_walk_path
-                # Same deterministic prelude as every other path feature
-                # (Memory Match / Quest Board): reset the character so the
-                # recorded walk starts from spawn, close leftover UI and
-                # align the camera. Without it the path replayed from
-                # wherever the character happened to stand (fishing, obby,
-                # merchant...) and missed the crafting station.
-                if not self._feature_walk_prelude("PotionStation"):
+                if not self._walk_to_potion_station(station, station_meta, _cancelled):
                     return
-                self.activate_roblox_window()
-                time.sleep(0.3)
-                self.append_log("[Potion] Walking to the crafting station (scheduled session).")
-                _replay_walk_path(station, self._sleep_with_cancel, lambda: not _cancelled(),
-                                  lambda: True, _walk_mult(station_meta))
-                if _cancelled():
+                if _cancelled() or self._biome_action_pending():
                     return
                 craft_mode = str(self.config.get("potion_craft_mode", "recording") or "recording")
                 recipe_file = str(self.config.get("selected_potion_file", "") or "").strip()
@@ -3207,7 +3150,7 @@ class ActionsMixin:
                 else:
                     self._potion_simple_session(potion_name, duration=duration,
                                                 cancelled=_cancelled, manage_flag=False)
-                if not _cancelled():
+                if not _cancelled() and not self._biome_action_pending():
                     # No walk back needed — a character reset returns to spawn.
                     self.append_log("[Potion] Resetting character (back to spawn).")
                     try:
@@ -3225,6 +3168,9 @@ class ActionsMixin:
                             pass
             finally:
                 self._potion_thread_active = False
+                if self._biome_action_pending() and not _cancelled():
+                    self._action_scheduler.enqueue_action(
+                        self._potion_partial_session, name="potion:partial_session", priority=4, coalesce=True)
         except Exception as e:
             self._potion_thread_active = False
             try:
@@ -3297,7 +3243,7 @@ class ActionsMixin:
                             time.sleep(1)
                             continue
 
-                        if (self._macro_busy_reason() or
+                        if (self._macro_busy_reason() or self._potion_yield_pending() or
                             self.current_biome in ("GLITCHED", "DREAMSPACE", "CYBERSPACE")):
                             time.sleep(2)
                             continue
@@ -3331,7 +3277,7 @@ class ActionsMixin:
                                 time.sleep(2)
                                 continue
                             print(f"[Potion] Starting SIMPLE craft session: {potion_name}")
-                            self._potion_simple_session(potion_name)
+                            self._action_scheduler.run_unqueued(self._potion_simple_session, potion_name)
                             time.sleep(1.0)
                             continue
 
@@ -3346,6 +3292,7 @@ class ActionsMixin:
                                           "potion_file_2",
                                           "potion_file_3"])
                             while self.detection_running and self.enable_potion_crafting_var.get() and self._potion_gen == my_gen:
+                                if self._potion_yield_pending(): break
                                 if not bool(self.config.get("enable_potion_switching", False)): break
                                 interval = float(self.config.get("potion_switch_interval", "60"))
                                 target_file = self.config.get(slot_keys[current_index], "").strip()
@@ -3361,7 +3308,8 @@ class ActionsMixin:
                                                    if target_file.lower().endswith(".json")
                                                    else target_file)
                                     print(f"[Potion] Starting SIMPLE switching session: {potion_name} (Index: {current_index})")
-                                    self._potion_simple_session(
+                                    self._action_scheduler.run_unqueued(
+                                        self._potion_simple_session,
                                         potion_name,
                                         duration=interval,
                                         cancelled=lambda: (
@@ -3374,7 +3322,8 @@ class ActionsMixin:
                                     )
                                 else:
                                     print(f"[Potion] Starting Auto Craft: {target_file} (Index: {current_index})")
-                                    self._potion_thread_launcher(
+                                    self._action_scheduler.run_unqueued(
+                                        self._potion_thread_launcher,
                                         target_file,
                                         "crafting_files_do_not_open",
                                         stop_after=interval,
@@ -3388,7 +3337,8 @@ class ActionsMixin:
                                 continue
 
                             print(f"[Potion] Starting Auto Craft: {file_name}")
-                            self._potion_thread_launcher(
+                            self._action_scheduler.run_unqueued(
+                                self._potion_thread_launcher,
                                 file_name,
                                 cancel_if=lambda: bool(self.config.get("enable_potion_switching", False)),
                             )
@@ -3625,6 +3575,7 @@ class ActionsMixin:
     DISCONNECT_TAIL_GRACE = 45.0     # ignore the second log line of the SAME disconnect
     RECONNECT_CLOSE_DELAY = 30.0     # close Roblox -> wait 30s -> relaunch
     OFFLINE_POLL_SECONDS = 30.0      # internet poll while in offline mode
+    OFFLINE_REJOIN_LIMIT = 4
     OFFLINE_STABLE_DELAY = 10.0      # gap between the quality probe rounds
     IN_GAME_PROBE_INTERVAL = 20.0    # client-state scan cadence while the client runs
     IN_GAME_START_GRACE = 180.0      # load + Start window after start / rejoin
@@ -3725,20 +3676,20 @@ class ActionsMixin:
         killed into a dead line (the 26.10.2026 02:38 incident).
         """
         try:
-            from .base_support import is_network_available
+            from .base_support import ROBLOX_NETWORK_PROBE_HOSTS, is_network_available
             return bool(is_network_available(
-                rounds=2, delay=4.0, require_roblox=True, min_hosts=2, timeout=6))
+                ROBLOX_NETWORK_PROBE_HOSTS, rounds=2, delay=4.0, require_roblox=True, timeout=6))
         except Exception:
-            return True
+            return False
 
     def _internet_stable(self) -> bool:
         """Connection-quality check used before trusting a restored line:
         three successful probe rounds with a gap between them."""
         try:
-            from .base_support import is_network_available
+            from .base_support import ROBLOX_NETWORK_PROBE_HOSTS, is_network_available
             return bool(is_network_available(
-                rounds=3, delay=self.OFFLINE_STABLE_DELAY,
-                require_roblox=True, min_hosts=2, timeout=6))
+                ROBLOX_NETWORK_PROBE_HOSTS, rounds=3, delay=self.OFFLINE_STABLE_DELAY,
+                require_roblox=True, timeout=6))
         except Exception:
             return False
 
@@ -3752,6 +3703,7 @@ class ActionsMixin:
         timeout. The outage is reported when the connection returns."""
         try:
             if getattr(self, "_offline_watch_active", False):
+                self.append_log(f"[Offline] {reason or 'Roblox is still unreachable.'}")
                 return
             self._offline_watch_active = True
             self._offline_since_ts = time.time()
@@ -3764,11 +3716,10 @@ class ActionsMixin:
             # on 2026-10-29) and Anti-AFK jumped into the disconnected menu.
             self.reconnecting_state = True
             self._reconnect_in_progress = False
-            msg = reason or "Internet connection is down - macro paused."
+            msg = reason or "Cannot verify the Roblox connection; macro paused."
             self.append_log(f"[Offline] {msg}")
             self.append_log(
-                "[Offline] Discord notification skipped - no connection. "
-                "The outage will be reported when the internet comes back.")
+                "[Offline] Reporting is deferred until Roblox rejoins successfully.")
             self.set_title_threadsafe(f"EndSol Macro {current_ver} (Offline - waiting for internet)")
             threading.Thread(
                 target=self._offline_network_watch_loop, name="OfflineNetWatch", daemon=True
@@ -3817,7 +3768,7 @@ class ActionsMixin:
         started = getattr(self, "_offline_since_ts", None)
         now_ts = time.time()
         downtime = self._offline_downtime_text(started, now_ts) if started else ""
-        self.append_log("[Offline] Internet is back and verified stable - starting the macro and rejoining the game.")
+        self.append_log("[Offline] Connection restored and the game was rejoined.")
         if started:
             self.append_log(
                 f"[Offline] Connection was lost at {datetime.fromtimestamp(started):%Y-%m-%d %H:%M:%S} "
@@ -3833,114 +3784,99 @@ class ActionsMixin:
             pass
         try:
             self.send_webhook_status(
-                f"Internet is back.{detail} Starting the macro and rejoining the game.",
+                f"Internet is back.{detail} The game was rejoined.",
                 color=0x4aff65)
         except Exception:
             pass
         self._offline_since_ts = None
 
     def _offline_network_watch_loop(self):
+        cancel = self._offline_cancel
+        failures = 0
         try:
-            # Stop the macro cleanly first; this watcher deliberately lives
-            # outside the detection thread list and keeps polling.
-            try:
-                self.stop_detection()
-            except Exception:
-                pass
-            # Detection is off, so the reconnect gate can drop: the watcher
-            # owns the client from here and _restart_after_offline raises the
-            # gate again before the relaunch.
-            self.reconnecting_state = False
-            while not getattr(self, "detection_running", False):
-                if self._offline_cancel.is_set():
-                    # cancel_offline_wait() already logged the user action;
-                    # only an externally raised cancel needs its own line.
-                    if getattr(self, "_offline_watch_active", False):
-                        self.append_log("[Offline] Stopped by the user while waiting for the internet.")
-                    return
+            self.stop_detection()
+            self.reconnecting_state = True
+            while self._offline_watch_active and not cancel.is_set():
                 if self._internet_stable():
-                    self._report_offline_restored()
-                    if self._restart_after_offline():
+                    if cancel.is_set() or not self._offline_watch_active:
                         return
-                    if getattr(self, "_offline_watch_retry", False):
-                        # the line died again during the rejoin - park and
-                        # keep watching instead of leaving the macro stopped
-                        self._offline_watch_retry = False
+                    if failures >= self.OFFLINE_REJOIN_LIMIT:
+                        if self._resume_recovered_client():
+                            self._report_offline_restored()
+                            return
+                        cancel.wait(self.OFFLINE_POLL_SECONDS)
                         continue
-                    return
-                for _ in range(int(self.OFFLINE_POLL_SECONDS)):
-                    if self._offline_cancel.is_set():
-                        break
-                    if getattr(self, "detection_running", False):
-                        break  # the user started the macro manually
-                    time.sleep(1)
+                    if self._restart_after_offline():
+                        self._report_offline_restored()
+                        return
+                    if not getattr(self, "_offline_watch_retry", False):
+                        return
+                    self._offline_watch_retry = False
+                    failures += 1
+                    delay = min(300, self.OFFLINE_POLL_SECONDS * 2 ** min(failures, 4))
+                    if failures == self.OFFLINE_REJOIN_LIMIT:
+                        self.append_log("[Offline] Automatic rejoin paused. Waiting for a successful join or a new connection change.")
+                    else:
+                        self.append_log(f"[Offline] Rejoin not confirmed; retrying in {int(delay)}s.")
+                else:
+                    failures = 0
+                    delay = self.OFFLINE_POLL_SECONDS
+                cancel.wait(delay)
         except Exception as e:
             self.error_logging(e, "_offline_network_watch_loop")
         finally:
-            self._offline_watch_active = False
-            self._offline_since_ts = None
+            if self._offline_cancel is cancel:
+                self._offline_watch_active = False
+                self._offline_since_ts = None
+
+    def _resume_recovered_client(self):
+        if not self.check_roblox_procs() or not self.is_in_game_now(force=True):
+            return False
+        if not self._ensure_roblox_window_ready() or not self.detection_running:
+            return False
+        self._resume_timer_after_reconnect()
+        return True
 
     def _restart_after_offline(self):
-        """The line is back: start the macro first, then walk into the game
-        again through the reconnect cycle."""
-        # Detection runs during the relaunch so the tracker/UI stay alive,
-        # but features must stay blocked until the cycle confirms the game -
-        # otherwise anti-AFK, items and fishing click into the menu.
+        self._offline_watch_retry = False
+        if self._offline_cancel.is_set() or not self._offline_watch_active:
+            return False
+        if not self._build_reconnect_deep_links(self.config.get("private_server_link")):
+            self.append_log("[Offline] No private server link configured - cannot rejoin automatically.")
+            if self.detection_running:
+                self.stop_detection()
+            return False
         self._join_pending = True
         self.reconnecting_state = True
         try:
-            # The offline watcher is the only caller allowed to start while
-            # the wait is active (see start_detection).
-            self._offline_restart_allowed = True
-            self.start_detection()
+            if not self.detection_running:
+                self._offline_restart_allowed = True
+                try:
+                    self.start_detection()
+                finally:
+                    self._offline_restart_allowed = False
+            if not self.detection_running or self._offline_cancel.is_set():
+                return False
+            if self._resume_recovered_client() or self._run_reconnect_cycle():
+                return True
+            if not self._offline_cancel.is_set() and self._offline_watch_active:
+                self._offline_watch_retry = True
+                self.reconnecting_state = True
+                self.set_title_threadsafe(f"EndSol Macro {current_ver} (Waiting to rejoin)")
         except Exception as e:
-            self.error_logging(e, "_restart_after_offline: start_detection")
-            self._join_pending = False
-            return
+            self.error_logging(e, "_restart_after_offline")
+            self._offline_watch_retry = self.detection_running and not self._offline_cancel.is_set()
         finally:
-            self._offline_restart_allowed = False
-        if not getattr(self, "detection_running", False):
             self._join_pending = False
-            return
-        time.sleep(3.0)
-        try:
-            ok = self._run_reconnect_cycle()
-        except Exception as e:
-            self.error_logging(e, "_restart_after_offline: reconnect cycle")
-            ok = False
-        self._join_pending = False
-        if ok:
-            return True
-        if getattr(self, "_offline_watch_active", False) and not self._network_ready_for_reconnect():
-            # The line died again while the client was being closed/relaunched.
-            # Hand control back to the watcher instead of stopping the macro
-            # until the user notices it.
-            self.append_log(
-                "[Offline] The connection dropped again during the rejoin - "
-                "waiting for a stable line before trying again.")
-            self._offline_watch_retry = True
-            try:
-                self.stop_detection()
-            except Exception:
-                pass
-            return False
-        if not ok:
-            # The cycle gave up. Do not pretend the macro is running: every
-            # feature would click into the main menu (fishing included).
-            self.append_log(
-                "[Offline] The macro could not rejoin the game automatically - "
-                "stopping instead of running blind.")
-            try:
-                self.send_webhook_status(
-                    "Internet is back, but the game could not be rejoined. "
-                    "The macro was stopped - use Auto Reconnect or start it again.",
-                    color=0xff0000)
-            except Exception:
-                pass
-            try:
-                self.stop_detection()
-            except Exception:
-                pass
+        return False
+
+    def _sleep_reconnect_delay(self, seconds):
+        deadline = time.monotonic() + seconds
+        while self.detection_running:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(0.5, remaining))
         return False
 
     def _run_reconnect_cycle(self, current_attempt=1) -> bool:
@@ -3963,20 +3899,24 @@ class ActionsMixin:
                 self.append_log(
                     "[Reconnect] No private server link configured - cannot relaunch Roblox automatically.")
                 return False
-            max_retries = 4
+            max_retries = current_attempt if getattr(self, "_offline_watch_active", False) else 4
             attempt = current_attempt
             for attempt in range(current_attempt, max_retries + 1):
                 if not self.detection_running:
                     break
                 if not self._network_ready_for_reconnect():
-                    self._enter_offline_mode("Internet connection lost during the reconnect cycle.")
+                    self._enter_offline_mode("Roblox did not pass the connection check before relaunch.")
+                    return False
+                if not self.detection_running:
                     return False
                 # A relaunch while the old client lives makes the deep link
                 # reuse it: no new log, Start-click into the old session.
                 # MI mode kills the main only, so secondaries don't count.
                 mi_mode = bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False))
                 old_main_pid = self._farmed_main_pid() if mi_mode else None
-                self.terminate_roblox_processes()
+                old_client_running = not (mi_mode and old_main_pid is None) and self._main_client_alive(old_main_pid)
+                if old_client_running:
+                    self.terminate_roblox_processes()
                 # MI with no farmed client running: nothing of ours to close,
                 # and other accounts' windows must not hold the close wait.
                 if not (mi_mode and old_main_pid is None):
@@ -3989,14 +3929,18 @@ class ActionsMixin:
                         self.append_log(
                             "[Reconnect] The old Roblox client is still running after the close request - retrying.")
                         continue
-                self.append_log("[Reconnect] Roblox client closed. Relaunching in 30 seconds.")
-                # Closing the client and instantly relaunching races the old
-                # instance's shutdown — the game asked for a 30s breather.
-                time.sleep(self.RECONNECT_CLOSE_DELAY)
-                if not self._network_ready_for_reconnect():
-                    self._enter_offline_mode("Internet connection was lost while waiting to relaunch Roblox.")
+                if old_client_running:
+                    self.append_log(f"[Reconnect] Roblox client closed; relaunching in {int(self.RECONNECT_CLOSE_DELAY)}s.")
+                    if not self._sleep_reconnect_delay(self.RECONNECT_CLOSE_DELAY):
+                        return False
+                if not self.detection_running:
                     return False
-                self.send_webhook_status(f"Reconnecting to your server. hold on bro", color=0xffff00)
+                if old_client_running and not self._network_ready_for_reconnect():
+                    self._enter_offline_mode("Roblox did not pass the connection check after the close delay.")
+                    return False
+                if not self.detection_running:
+                    return False
+                self.send_webhook_status_async("Reconnecting to your server.", color=0xffff00)
                 self.set_title_threadsafe(
                     f"""EndSol Macro {current_ver} (Reconnecting)""")
                 launched = False
@@ -4029,10 +3973,10 @@ class ActionsMixin:
                     time.sleep(2)
 
                 if roblox_opened:
-                    self.send_webhook_status("Roblox opened. Loading into the games...", color=0x4aff65)
+                    self.send_webhook_status_async("Roblox opened. Waiting for the game to load.", color=0x4aff65)
                     if not self._network_ready_for_reconnect():
                         self._enter_offline_mode(
-                            "Internet connection is not stable - leaving Roblox in the menu.")
+                            "Roblox connectivity is unstable; leaving the client open.")
                         return False
                     # Proof of a fresh client: every launch writes a NEW log.
                     # Without one the deep link joined the old process, and
@@ -4082,9 +4026,8 @@ class ActionsMixin:
                     return True
                 time.sleep(1)
 
-            if attempt >= max_retries:
+            if attempt >= max_retries and not getattr(self, "_offline_watch_active", False):
                 if not self.check_roblox_procs() or getattr(self, "_disconnect_handled", True):
-                    self.terminate_roblox_processes()
                     self.send_webhook_status("Max retries reached but failed to rejoin the game. Macro stopped", color=0xff0000)
                     time.sleep(2)
                     self.stop_detection()
@@ -4250,10 +4193,15 @@ class ActionsMixin:
             try:
                 # A reconnect cycle (possibly started by the offline watcher)
                 # owns Roblox right now — keep the detector quiet.
-                if getattr(self, "_reconnect_in_progress", False):
+                if getattr(self, "_reconnect_in_progress", False) or getattr(self, "_offline_watch_active", False):
                     time.sleep(1)
                     continue
 
+                fishing_rejoin = bool(getattr(self, "_fishing_rejoin_requested", False))
+                if fishing_rejoin and (getattr(self, "_fishing_busy", False) or getattr(self, "_mm_session_active", False)
+                                       or self._macro_busy_reason()):
+                    time.sleep(0.1)
+                    continue
                 is_process_dead = not self.check_roblox_procs()
                 main_closed = False
                 log_disconnect = False
@@ -4265,8 +4213,10 @@ class ActionsMixin:
                     if not main_closed and not log_disconnect:
                         menu_stuck = self._menu_stuck_detected()
 
-                if is_process_dead or main_closed or log_disconnect or menu_stuck:
-                    if is_process_dead:
+                if fishing_rejoin or is_process_dead or main_closed or log_disconnect or menu_stuck:
+                    if fishing_rejoin:
+                        reason = "Fishing did not recover after restarting its route."
+                    elif is_process_dead:
                         reason = "Roblox instance closed!"
                     elif main_closed:
                         reason = "Roblox main window closed!"
@@ -4294,7 +4244,7 @@ class ActionsMixin:
                         # but parked (offline watcher), and resumes + rejoins
                         # by itself once the line is stable again.
                         if not self._network_ready_for_reconnect():
-                            self._enter_offline_mode("Reconnect needed but the internet connection is down.")
+                            self._enter_offline_mode("Reconnect needed; Roblox did not pass the connection check.")
                             return
                         try:
                             if not self._build_reconnect_deep_links(self.config.get("private_server_link")):
@@ -4377,10 +4327,12 @@ class ActionsMixin:
                     print("Game has started, exiting click loop.")
                     self.detection_running = True
                     self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
-                    return True  # weii joins!!!!!!!!!!
+                    return True
 
                 self.activate_roblox_window()
                 time.sleep(0.3)
+                if not self.detection_running:
+                    return False
                 self.Global_MouseClick(reconnect_start_button[0], reconnect_start_button[1])
                 time.sleep(click_interval)
 
@@ -4391,7 +4343,7 @@ class ActionsMixin:
             # not a dead client: verify the connection before relaunching it.
             if not self._network_ready_for_reconnect():
                 self._enter_offline_mode(
-                    "Could not join the game and the internet connection is down.")
+                    "Could not join the game or verify the Roblox connection.")
             return False
 
         except Exception as e:
@@ -4414,19 +4366,13 @@ class ActionsMixin:
             # no sense here — the whole current file is read.
             with open(log_file_path, "rb") as f:
                 data = f.read()
-            lines = data.decode("utf-8", errors="ignore").splitlines()
-
-            for line in reversed(lines):
-                low = (line or "").lower()
-                # "state":"Equipped" (setrichpresence) appears ONLY after the
-                # Start button was pressed. It is the reliable marker of a
-                # real transition into the game.
-                if re.search(r'"state":"Equipped', line):
-                    return True
-                # "Entered play session." is the entry into the place BEFORE
-                # Start is pressed and is NOT proof of a successful Start
-                # click, so it is not used here. The same goes for
-                # "[FLog::SessionTransitionFSM] Entered play session.".
+            from .mixin_detection import IN_GAME_STATE_RE, IN_GAME_DROP_MARKERS
+            states = list(IN_GAME_STATE_RE.finditer(data))
+            if states:
+                latest = states[-1]
+                last_drop = max(data.rfind(marker) for marker in IN_GAME_DROP_MARKERS)
+                return (latest.group(1).strip().lower().startswith(b"equipped")
+                        and latest.start() > last_drop)
 
         except Exception as e:
             self.error_logging(e, "Error in reconnect_logs_state function.")
@@ -4444,6 +4390,7 @@ class ActionsMixin:
                 self.timer_paused_by_disconnect = True
                 self.pause_reason = reason
             self.reconnecting_state = True
+            self._fishing_rejoin_requested = False
             self.set_title_threadsafe(
                 f"""EndSol Macro {current_ver} (Roblox Disconnected :c )""")
             if reason and not getattr(self, 'has_sent_disconnected_message', False):
@@ -4999,7 +4946,7 @@ class ActionsMixin:
         finally:
             self._portable_crack_running = False
 
-    def br_sc_blocked_reason(self, fishing_override=False):
+    def br_sc_blocked_reason(self, fishing_override=False, *, check_biome=True):
         """Return a human-readable reason why BR/SC usage is blocked right now,
         or None when it may proceed. Single source of truth shared by the item
         scheduler (auto_biome_change) and _use_br_sc_impl, so the cooldown is
@@ -5013,10 +4960,11 @@ class ActionsMixin:
                 return "reconnecting"
             if not self._game_ready_for_actions():
                 return "not in the game"
-            if self.current_biome in ("GLITCHED", "DREAMSPACE", "CYBERSPACE"):
-                return f"biome {self.current_biome}"
-            if self.current_biome in self.config.get("disabled_biomes_br_sc", []):
-                return f"biome {self.current_biome} disabled"
+            if check_biome:
+                if self.current_biome in ("GLITCHED", "DREAMSPACE", "CYBERSPACE"):
+                    return f"biome {self.current_biome}"
+                if self.current_biome in self.config.get("disabled_biomes_br_sc", []):
+                    return f"biome {self.current_biome} disabled"
             if not fishing_override:
                 if self.auto_pop_state:
                     return "auto pop running"
@@ -5085,10 +5033,12 @@ class ActionsMixin:
         fishing_override = bool(getattr(self, "_fishing_br_sc_override", False))
         _inventory_opened = False
         try:
+            if self._biome_action_pending() or self.br_sc_blocked_reason(fishing_override):
+                return
             # Single source of truth: same conditions as the item scheduler's
             # pre-check (br_sc_blocked_reason), so state cannot drift apart.
             def _cancelled():
-                return self.br_sc_blocked_reason(fishing_override) is not None
+                return self.br_sc_blocked_reason(fishing_override, check_biome=False) is not None
 
             # When called from fishing loop
             def _do_sleep(seconds):
@@ -5193,6 +5143,7 @@ class ActionsMixin:
             self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
             _do_sleep(0.22 + inventory_click_delay)
             _inventory_opened = False
+            return True
 
         except Exception as e:
             self.error_logging(e, "Error in use_br_sc function.")
@@ -5206,7 +5157,17 @@ class ActionsMixin:
                     pass
             self._br_sc_running = False
 
+    def _merchant_wait(self, seconds, cancelled):
+        deadline = time.monotonic() + max(0.0, seconds)
+        while not cancelled():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(0.05, remaining))
+        return False
+
     def Merchant_Handler(self):
+        shop_open = False
         try:
             fishing_override = bool(getattr(self, "_fishing_br_sc_override", False))
             def _cancelled():
@@ -5222,10 +5183,12 @@ class ActionsMixin:
                     or self._is_fishing_blocked()
                     or self.config.get("enable_potion_crafting")
                     or (getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False))
-                    or self.current_biome in ("GLITCHED", "DREAMSPACE", "CYBERSPACE")
                 )
 
-            if _cancelled():
+            def wait(seconds):
+                return self._merchant_wait(seconds, _cancelled)
+
+            if _cancelled() or self._biome_action_pending():
                 return False
 
             self.on_auto_merchant_state = True
@@ -5234,39 +5197,10 @@ class ActionsMixin:
             first_item_slot_pos = self.config.get("first_item_merchant_slot_pos", [954, 696])
             item_name_ocr_pos = self.config["item_name_ocr_pos"]
             merchant_dialogue_box = self.config["merchant_dialogue_box"]
+            if not all(merchant_point_configured(point) for point in (merchant_open_button, first_item_slot_pos, merchant_dialogue_box)):
+                self.append_log("[Merchant] Shop calibration is incomplete; skipping shop clicks.")
+                return False
             merchant_extra_slot = int(self.config.get("merchant_extra_slot", "0"))
-
-            merchant_name = ""
-            ocrMisdetect_Key = {
-                "heavenly potion": "heavenly potion",
-                "rune of galaxy": "rune of galaxy",
-                "rune of rainstorm": "rune of rainstorm",
-                "strange potion": "strange potion",
-                "stella's candle": "stella's candle",
-                "merchant tracker": "merchant tracker",
-                "random potion sack": "random potion sack",
-                "gear a": "gear a",
-                "Genr A": "gear a",
-                "gear b": "gear b",
-                "lucky potion": "lucky potion",
-                "void coin": "void coin",
-                "lucky penny": "lucky penny",
-                "mixed potion": "mixed potion",
-                "lucky potion l": "lucky potion l",
-                "lucky potion xl": "lucky potion xl",
-                "speed potion": "speed potion",
-                "speed potion l": "speed potion l",
-                "speed potion xl": "speed potion xl",
-                "oblivion potion": "oblivion potion",
-                "potion of bound": "potion of bound",
-                "rune of everything": "rune of everything",
-                "rune of dust": "rune of dust",
-                "rune of nothing": "rune of nothing",
-                "rune of corruption": "rune of corruption",
-                "rune of hell": "rune of hell",
-                "rune of frost": "rune of frost",
-                "rune of wind": "rune of wind"
-            }
 
             if not hasattr(self, 'last_merchant_interaction'):
                 self.last_merchant_interaction = 0
@@ -5280,74 +5214,21 @@ class ActionsMixin:
             if current_time - self.last_merchant_interaction < merchant_cooldown_time:
                 return False
 
-            for _ in range(6):
-                if _cancelled():
-                    return
-                autoit.send("e")
-                if not self._sleep_with_cancel(0.55):
-                    return
+            def open_dialogue(expected=None):
+                for _ in range(2):
+                    if _cancelled():
+                        return None
+                    autoit.send("e")
+                    for _ in range(4):
+                        if not wait(0.45):
+                            return None
+                        detected = merchant_dialogue_name(self.extract_text_winocr(tuple(merchant_name_ocr_pos)))
+                        if detected and (expected is None or detected == expected):
+                            return detected
+                return None
 
-            if not self._sleep_with_cancel(0.65):
-                return
-
-            # Click through merchant dialogue (no hold)
-            for _ in range(8):
-                if _cancelled():
-                    return
-                autoit.mouse_click("left", merchant_dialogue_box[0], merchant_dialogue_box[1], 2, speed=2)
-                if not self._sleep_with_cancel(0.55):
-                    return
-
-            for _ in range(6):
-                if _cancelled():
-                    return
-
-                x, y, w, h = merchant_name_ocr_pos
-                screenshot = pyautogui.screenshot(region=(x, y, w, h))
-                merchant_name_text = self.extract_text_winocr((x, y, w, h)).strip()
-
-                mari_candidates = ["Mari", "Mori", "Marl", "Mar1", "MarI", "Mar!", "Maori"]
-                jester_candidates = ["Jester", "Dester", "Jostor", "Jestor", "Joster", "Destor", "Doster", "Dostor", "jester", "dester"]
-                rin_candidates = ["Rin", "R1n", "R1N", "RIN", "RiN"]
-                try:
-                    if fuzzy_match_any(merchant_name_text, mari_candidates, threshold=0.75):
-                        merchant_name = "Mari"
-                        print("[Merchant Detection]: Mari name found!")
-                        break
-                    elif fuzzy_match_any(merchant_name_text, jester_candidates, threshold=0.75):
-                        merchant_name = "Jester"
-                        print("[Merchant Detection]: Jester name found!")
-                        break
-                    elif fuzzy_match_any(merchant_name_text, rin_candidates, threshold=0.75):
-                        merchant_name = "Rin"
-                        print("[Merchant Detection]: Rin name found!")
-                        break
-                except Exception as e:
-                    try:
-                        if any(name in merchant_name_text for name in mari_candidates):
-                            merchant_name = "Mari"
-                            print("[Merchant Detection - fallback]: Mari name found!")
-                            break
-                        if any(name in merchant_name_text for name in jester_candidates):
-                            merchant_name = "Jester"
-                            print("[Merchant Detection - fallback]: Jester name found!")
-                            break
-                        if any(name in merchant_name_text for name in rin_candidates):
-                            merchant_name = "Rin"
-                            print("[Merchant Detection - fallback]: Rin name found!")
-                            break
-                    except Exception:
-                        pass
-
-                if not self._sleep_with_cancel(0.12):
-                    return
-
+            merchant_name = open_dialogue()
             if merchant_name:
-                last_sent_time = self.last_merchant_sent.get((merchant_name, 'ocr'), 0)
-                if current_time - last_sent_time < merchant_cooldown_time:
-                    print(f"Merchant {merchant_name} already sent recently, skipping.")
-                    return False
-
                 is_jester_exchange = False
                 if merchant_name == "Jester":
                     j_count = int(self.config.get("jester_exchange_count", 0)) + 1
@@ -5361,10 +5242,14 @@ class ActionsMixin:
                 # first action skips the shop entirely and makes the slot OCR
                 # run against the game world.
                 print(f"Opening merchant shop for {merchant_name}")
-                autoit.mouse_click("left", merchant_open_button[0], merchant_open_button[1], 3)
+                self.Global_MouseClick(*merchant_dialogue_box)
+                if not wait(0.5):
+                    return False
+                self.Global_MouseClick(*merchant_open_button)
+                shop_open = True
                 inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-                if not self._sleep_with_cancel(7 + inventory_click_delay):
-                    return
+                if not wait(2.5 + inventory_click_delay):
+                    return False
 
                 screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
                 os.makedirs(screenshot_dir, exist_ok=True)
@@ -5374,8 +5259,9 @@ class ActionsMixin:
                                                f"merchant_{merchant_name.lower()}_{int(current_time)}.png")
                 item_screenshot.save(screenshot_path)
 
-                threading.Thread(target=self.send_merchant_webhook, args=(merchant_name, screenshot_path), kwargs={"source": "ocr"}, daemon=True).start()
-                self.last_merchant_sent[(merchant_name, 'ocr')] = current_time
+                if current_time - self.last_merchant_sent.get((merchant_name, "ocr"), 0) >= 180:
+                    self.last_merchant_sent[(merchant_name, "ocr")] = current_time
+                    threading.Thread(target=self.send_merchant_webhook, args=(merchant_name, screenshot_path), kwargs={"source": "ocr"}, daemon=True).start()
 
                 if "merchant_counts" not in self.config:
                     self.config["merchant_counts"] = {"Jester": 0, "Mari": 0, "Rin": 0}
@@ -5386,6 +5272,15 @@ class ActionsMixin:
                 def _process_merchant_slots(item_map, exchange_phase=False):
                     if not isinstance(item_map, dict):
                         item_map = {}
+                    def exchange_name(text):
+                        return re.sub(r"[\s'’]+", "", text.casefold())
+
+                    exchange_aliases = {}
+                    if exchange_phase:
+                        for ex_name in item_map.keys():
+                            alias = exchange_name(ex_name)
+                            exchange_aliases[alias] = "" if alias in exchange_aliases else ex_name.lower()
+
                     # Counts are per UI phase. A shop purchase must not make
                     # an identically named exchange material look already sold.
                     purchased_items = {}
@@ -5394,45 +5289,26 @@ class ActionsMixin:
                     for slot_index in range(total_slots):
                         if _cancelled():
                             return
+                        if self._biome_action_pending():
+                            return True
 
                         x, y = first_item_slot_pos
                         slot_x = x + (slot_index * 193)
                         autoit.mouse_click("left", slot_x, y, 2)
-                        if not self._sleep_with_cancel(0.15):
+                        if not wait(0.15):
                             return
 
                         x, y, w, h = item_name_ocr_pos
-                        screenshot = pyautogui.screenshot(region=(x, y, w, h))
                         item_text = self.extract_text_winocr((x, y, w, h)).strip().lower()
 
-                        self.append_log(f"[Merchant Detection - {merchant_name}] Detected item text: {item_text}")
+                        item_name_seen = " ".join(item_text.split("|", 1)[0].replace("’", "'").split())
+                        if item_name_seen == "genr a":
+                            item_name_seen = "gear a"
 
-                        corrected_item_name = item_text.split('|')[0].strip()
-
-                        combined_key = dict(ocrMisdetect_Key)
                         if exchange_phase:
-                            for ex_name in item_map.keys():
-                                combined_key[str(ex_name).lower()] = str(ex_name).lower()
-
-                        corrected_candidate = fuzzy_correct_item_name(corrected_item_name, combined_key, threshold=0.7)
-                        if isinstance(corrected_candidate, str) and corrected_candidate != corrected_item_name:
-                            print(f"Corrected OCR misdetection: '{item_text}' -> '{corrected_candidate}'")
-                            corrected_item_name = corrected_candidate
-                        else:
-                            for misdetect, correct in combined_key.items():
-                                try:
-                                    if misdetect in corrected_item_name.lower():
-                                        corrected_item_name = correct
-                                        print(f"Corrected OCR misdetection (fallback): '{item_text}' -> '{correct}'")
-                                        break
-                                except Exception:
-                                    pass
-
-                        print(f"Detected item text: {item_text} | Corrected: {corrected_item_name}")
-
-                        if exchange_phase and ("void" in item_text or "vold" in item_text or "coin" in item_text):
-                            print(f"[Jester Exchange] Void Coin detected! Skipping slot {slot_index}...")
-                            continue
+                            if any(word in item_name_seen for word in ("void", "vold", "coin")):
+                                continue
+                            item_name_seen = exchange_aliases.get(exchange_name(item_name_seen), "")
 
                         for item_name, item_vals in item_map.items():
                             if not isinstance(item_vals, (list, tuple)):
@@ -5441,7 +5317,7 @@ class ActionsMixin:
                             quantity = int(item_vals[1]) if len(item_vals) > 1 else 1
                             buy_all = bool(item_vals[3]) if len(item_vals) > 3 else False
                         
-                            if enabled and corrected_item_name == item_name.lower():
+                            if enabled and item_name_seen == item_name.lower():
                                 purchased_count = purchased_items.get(item_name, 0)
 
                                 if purchased_count == 0:
@@ -5459,22 +5335,26 @@ class ActionsMixin:
                                             max_btn = self.config.get("autobuy_set_to_max_button", [0, 0])
                                         if max_btn and max_btn[0] > 0 and max_btn[1] > 0:
                                             autoit.mouse_click("left", *max_btn)
-                                            if not self._sleep_with_cancel(0.3):
+                                            if not wait(0.3):
                                                 return
                                         else:
                                             self.append_log(f"[Merchant] Set to Max button not calibrated! Falling back to typing {quantity}")
                                             autoit.mouse_click("left", *purchase_amount_button)
+                                            autoit.send("^{a}")
                                             self._safe_type_text(str(quantity))
-                                            if not self._sleep_with_cancel(0.23):
+                                            if not wait(0.23):
                                                 return
                                     else:
                                         autoit.mouse_click("left", *purchase_amount_button)
+                                        autoit.send("^{a}")
                                         self._safe_type_text(str(quantity))
-                                        if not self._sleep_with_cancel(0.23):
+                                        if not wait(0.23):
                                             return
 
-                                    autoit.mouse_click("left", *purchase_button, 3)
-                                    if not self._sleep_with_cancel(3.67):
+                                    if _cancelled():
+                                        return False
+                                    self.Global_MouseClick(*purchase_button)
+                                    if not wait(3.67):
                                         return
 
                                     purchased_items[item_name] = purchased_count + 1
@@ -5488,7 +5368,8 @@ class ActionsMixin:
                 if not _process_merchant_slots(shop_items, False):
                     return False
 
-                if is_jester_exchange:
+                exchange_completed = False
+                if is_jester_exchange and not self._biome_action_pending():
                     # Close the shop, activate Jester's dialogue again, then
                     # enter Exchange. Material cards can extend past the
                     # visible row, so scroll over the material list before
@@ -5496,29 +5377,20 @@ class ActionsMixin:
                     # from normal item purchases.
                     self.append_log("[Jester Exchange] Shop purchase cycle complete; opening Exchange phase.")
                     merchant_close_button = self.config.get("merchant_close_button", [1086, 342])
-                    self.Global_MouseClick(merchant_close_button[0], merchant_close_button[1], click=3)
-                    if not self._sleep_with_cancel(0.67):
-                        return
-                    for _ in range(6):
-                        if _cancelled():
-                            return
-                        autoit.send("e")
-                        if not self._sleep_with_cancel(0.55):
-                            return
-                    if not self._sleep_with_cancel(0.65):
-                        return
-                    for _ in range(8):
-                        if _cancelled():
-                            return
-                        autoit.mouse_click("left", merchant_dialogue_box[0], merchant_dialogue_box[1], 2, speed=2)
-                        if not self._sleep_with_cancel(0.55):
-                            return
+                    self.Global_MouseClick(*merchant_close_button)
+                    shop_open = False
+                    if not wait(0.67) or not open_dialogue(expected="Jester"):
+                        return False
+                    self.Global_MouseClick(*merchant_dialogue_box)
+                    if not wait(0.5):
+                        return False
                     exchange_button = self.config.get("jester_exchange_button", [851, 880])
                     if not exchange_button or exchange_button[0] <= 0 or exchange_button[1] <= 0:
                         self.append_log("[Jester Exchange] Exchange button is not calibrated; skipping exchange safely.")
                         return False
-                    autoit.mouse_click("left", exchange_button[0], exchange_button[1], 3)
-                    if not self._sleep_with_cancel(4.0 + inventory_click_delay):
+                    self.Global_MouseClick(*exchange_button)
+                    shop_open = True
+                    if not wait(4.0 + inventory_click_delay):
                         return
                     material_anchor = self.config.get("first_item_merchant_slot_pos", [954, 696])
                     autoit.mouse_move(material_anchor[0], material_anchor[1], speed=0)
@@ -5528,53 +5400,57 @@ class ActionsMixin:
                         # with the mouse wheel while the cursor is over it.
                         scroll_amount = max(1, int(self.config.get("jester_exchange_scroll_amount", 6)))
                         autoit.mouse_wheel("up", scroll_amount)
-                        if not self._sleep_with_cancel(0.15):
+                        if not wait(0.15):
                             return
                         autoit.mouse_wheel("down", scroll_amount)
                     except Exception:
                         pass
-                    if not self._sleep_with_cancel(inventory_click_delay):
+                    if not wait(inventory_click_delay):
                         return
                     exchange_items = self.config.get("Jester_Exchange_Items", {})
                     if not _process_merchant_slots(exchange_items, True):
                         return False
+                    exchange_completed = not self._biome_action_pending()
 
                 merchant_close_button = self.config.get("merchant_close_button", [1086, 342])
-                self.Global_MouseClick(merchant_close_button[0], merchant_close_button[1], click=3)
+                self.Global_MouseClick(*merchant_close_button)
+                shop_open = False
                 self.last_merchant_interaction = current_time
 
                 if merchant_name == "Jester":
-                    if is_jester_exchange:
+                    if exchange_completed:
                         self.config["jester_exchange_count"] = 0
                     else:
                         self.config["jester_exchange_count"] = j_count
                     self.save_config()
 
                 return True
-            else:    
-                merchant_close_button = self.config.get("merchant_close_button", [1086, 342])
-                self.Global_MouseClick(merchant_close_button[0], merchant_close_button[1], click=3)
-                if not self._sleep_with_cancel(0.67): return False
-                self.Global_MouseClick(merchant_open_button[0], merchant_open_button[1], click=3)
-                return False
+            self.append_log("[Merchant] No merchant dialogue confirmed; skipping shop clicks.")
+            return False
 
         except Exception as e:
             self.error_logging(e,
                                "Error in Merchant_Handler function \n (If it say valueError: not enough values to unpack (expect 3 got 2) then open both mari and jester setting and click save selection again!)")
             return False
         finally:
+            if shop_open and self.detection_running and not self.reconnecting_state:
+                try:
+                    self.Global_MouseClick(*self.config.get("merchant_close_button", [1086, 342]))
+                except Exception:
+                    pass
             self.on_auto_merchant_state = False
 
-    def _ocr_first_slot_matches(self, expected):
-        if not self.config.get("enable_ocr_failsafe", False):
+    def _ocr_first_slot_matches(self, expected, *, strict=False):
+        if not strict and not self.config.get("enable_ocr_failsafe", False):
             return True
         ocr_pos = self.config.get("first_item_slot_ocr_pos", [0, 0, 80, 80])
         try:
             x, y, w, h = int(ocr_pos[0]), int(ocr_pos[1]), int(ocr_pos[2]), int(ocr_pos[3])
-            img = pyautogui.screenshot(region=(x, y, w, h))
             text = self.extract_text_winocr((x, y, w, h)).strip().lower()
         except Exception as e:
             text = ""
+        if strict:
+            return bool(re.search(r"\b" + re.escape(expected.lower()) + r"\b", " ".join(text.split())))
         expected_lower = (expected or "").lower()
         if expected_lower and expected_lower in text:
             return True
@@ -6117,6 +5993,10 @@ class ActionsMixin:
         return win32gui.GetForegroundWindow() == hwnd
 
     def perform_anti_afk_action(self):
+        if not self.is_fishing_mode_enabled():
+            self._action_scheduler.run_unqueued(self._run_main_anti_afk)
+
+    def _run_main_anti_afk(self):
         """Gate + serialize the MAIN-window Anti-AFK.
 
         - In multi-instance mode the main window is skipped while its own
@@ -6165,7 +6045,13 @@ class ActionsMixin:
             if not getattr(self, "anti_afk_var", None) or not self.anti_afk_var.get():
                 return
 
-            while self.detection_running:
+            deadline = time.monotonic() + 15.0
+
+            def ready():
+                return (self.detection_running and not getattr(self, "reconnecting_state", False)
+                        and time.monotonic() < deadline)
+
+            while ready():
                 if not getattr(self, "anti_afk_var", None) or not self.anti_afk_var.get():
                     return
 
@@ -6174,7 +6060,7 @@ class ActionsMixin:
                     continue
 
                 target = None
-                while self.detection_running and not target:
+                while ready() and not target:
                     roblox_hwnds = self._find_roblox_hwnds()
                     if not roblox_hwnds:
                         for t in gw.getAllTitles():
@@ -6198,7 +6084,7 @@ class ActionsMixin:
                         break
                     time.sleep(1.0)
 
-                if not self.detection_running:
+                if not ready() or not target:
                     return
 
                 try:
@@ -6220,7 +6106,7 @@ class ActionsMixin:
                         pass
 
                 focused = False
-                while self.detection_running and not focused:
+                while ready() and not focused:
                     focused = self._focus_window_hwnd(target, max_attempts=4, sleep_between=0.35)
                     if focused:
                         break
@@ -6233,18 +6119,18 @@ class ActionsMixin:
                         break
                     time.sleep(0.35)
 
-                if not self.detection_running:
+                if not ready():
                     return
                 if not focused:
                     continue
 
                 jumps_done = 0
-                while self.detection_running and jumps_done < 1:
+                while ready() and jumps_done < 1:
                     if not target:
                         break
                     if win32gui.GetForegroundWindow() != target:
                         focused = False
-                        while self.detection_running and not focused:
+                        while ready() and not focused:
                             focused = self._focus_window_hwnd(target, max_attempts=4, sleep_between=0.35)
                             if focused:
                                 break
@@ -6254,7 +6140,7 @@ class ActionsMixin:
                             if not target:
                                 break
                             time.sleep(0.35)
-                        if not self.detection_running:
+                        if not ready():
                             return
                         if not focused:
                             continue
@@ -6293,10 +6179,6 @@ class ActionsMixin:
 
                     if jump_success:
                         jumps_done += 1
-                        try:
-                            self.append_log(f"[Anti-AFK] Jump {jumps_done}/1")
-                        except Exception:
-                            pass
                         time.sleep(0.28)
                     else:
                         time.sleep(0.2)
@@ -6431,47 +6313,23 @@ class ActionsMixin:
         return buffs_to_use
 
     def auto_pop_buffs_for_current_biome(self, target_biome=None):
-        if target_biome is None:
-            target_biome = self.current_biome
-        self.auto_pop_state = True
-        try:
-            self._action_scheduler.enqueue_action(
-                lambda: self._auto_pop_buffs_for_current_biome_impl(target_biome=target_biome),
-                name="auto_pop_current_biome",
-                priority=0,
-            )
-        except Exception:
-            try:
-                self._auto_pop_buffs_for_current_biome_impl(target_biome=target_biome)
-            except Exception:
-                pass
+        target_biome = target_biome or self.current_biome
+        self._action_scheduler.set_biome_action(
+            lambda: self._auto_pop_buffs_for_current_biome_impl(target_biome=target_biome)
+        )
 
     def _auto_pop_buffs_for_current_biome_impl(self, target_biome=None):
         self.auto_pop_state = True
+        inventory_open = False
         if target_biome is None:
             target_biome = self.current_biome
         try:
-            if not target_biome or target_biome == "NORMAL": return
+            if not target_biome or target_biome == "NORMAL" or target_biome != self.current_biome:
+                return
             if self.config.get("enable_idle_mode", False): return
-            if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get(): return
             # Buffs are applied through the inventory UI - only inside a live
             # game session.
             if not self._game_ready_for_actions(): return
-
-            # Wait (bounded) for any direct-run sequence - potion crafting,
-            # Eden, obby, remote action... - to release the mouse. Auto-pop is
-            # biome-scoped, so give it a short window instead of clicking over
-            # an ongoing sequence or skipping the buffs instantly.
-            _reason = ""
-            _deadline = time.time() + 45
-            while time.time() < _deadline:
-                _reason = self._macro_busy_reason(include_scheduler=False, exclude="auto-pop")
-                if not _reason:
-                    break
-                time.sleep(1)
-            else:
-                self.append_log(f"[AutoPop] Skipped for {target_biome}: {_reason} is still running.")
-                return
 
             biome_entry = self._get_auto_pop_biome_entry(target_biome)
             if not biome_entry.get("enabled", False): return
@@ -6485,31 +6343,6 @@ class ActionsMixin:
             inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
             warp_enabled = any(buff in ("Warp Potion", "Transcendent Potion") for buff, _ in buffs_to_use)
 
-            if (
-                self.is_fishing_mode_enabled()
-                or bool(getattr(self, "on_auto_merchant_state", False))
-                or bool(getattr(self, "_mt_running", False))
-                or bool(getattr(self, "_br_sc_running", False))
-                or bool((getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False)))
-            ):
-                self.append_log(f"[Auto Pop] Waiting for other actions to finish before popping buffs")
-                wait_deadline = time.monotonic() + 50
-                while time.monotonic() < wait_deadline:
-                    if not self.detection_running or self.reconnecting_state: return
-                    if self.current_biome != target_biome: return
-                    still_busy = (
-                        bool(getattr(self, "_fishing_busy", False))
-                        or bool(getattr(self, "on_auto_merchant_state", False))
-                        or bool(getattr(self, "_mt_running", False))
-                        or bool(getattr(self, "_br_sc_running", False))
-                        or bool((getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False)))
-                    )
-                    if not still_busy: break
-                    time.sleep(0.55)
-                time.sleep(0.5)
-
-            # Focus Roblox once for the whole loadout. Repeating five focus
-            # attempts before every item created a large artificial pause.
             self.activate_roblox_window()
             time.sleep(0.12)
 
@@ -6517,10 +6350,9 @@ class ActionsMixin:
                 if not self.detection_running or self.reconnecting_state: return
                 if self.current_biome != target_biome:
                     self.append_log(f"[Auto Pop] Biome changed to {self.current_biome}, stopping auto pop...")
-                    self.send_webhook_status(
-                        f"Biome changed to {self.current_biome}, stopping auto pop...",
-                        color=0x34ebab,
-                    )
+                    threading.Thread(target=self.send_webhook_status,
+                                     args=(f"Biome changed to {self.current_biome}, stopping auto pop...",),
+                                     kwargs={"color": 0x34ebab}, daemon=True).start()
                     return
 
                 self.append_log(f"[Auto Pop] Preparing {buff} x{amount} in {target_biome}")
@@ -6539,7 +6371,8 @@ class ActionsMixin:
                 amount_box = self.config.get("amount_box", [594, 570])
                 use_button = self.config.get("use_button", [710, 573])
 
-                self.Global_MouseClick(inventory_menu[0], inventory_menu[1])
+                self.Global_MouseClick(*inventory_menu)
+                inventory_open = True
                 time.sleep(0.22 + inventory_click_delay)
                 self.Global_MouseClick(items_tab[0], items_tab[1])
                 time.sleep(0.22 + inventory_click_delay)
@@ -6548,12 +6381,6 @@ class ActionsMixin:
 
                 if not self.detection_running or self.reconnecting_state:
                     return
-                if self.current_biome != target_biome:
-                    self.append_log(f"[Auto Pop] Biome changed mid-inventory, closing and stopping")
-                    self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-                    time.sleep(0.15 + inventory_click_delay)
-                    return
-
                 self._safe_type_text(buff.lower())
                 time.sleep(0.22 + inventory_click_delay)
                 self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
@@ -6561,11 +6388,13 @@ class ActionsMixin:
 
                 try:
                     if not self._ocr_first_slot_matches(buff):
-                        self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
+                        self.Global_MouseClick(*inventory_close_button)
+                        inventory_open = False
                         time.sleep(0.15 + inventory_click_delay)
                         continue
-                except Exception:
-                    pass
+                except Exception as e:
+                    self.error_logging(e, "Auto Pop item verification failed")
+                    return
 
                 self.Global_MouseClick(amount_box[0], amount_box[1])
                 time.sleep(0.22 + inventory_click_delay)
@@ -6580,14 +6409,18 @@ class ActionsMixin:
                 self._safe_type_text(str(amount))
                 time.sleep(0.285 + inventory_click_delay)
 
+                if not self.detection_running or self.reconnecting_state or self.current_biome != target_biome:
+                    return
                 self.Global_MouseClick(use_button[0], use_button[1])
                 time.sleep(0.3 + inventory_click_delay)
 
-                self.append_log(f"[Auto Pop] Used {buff} x{amount} in {target_biome}")
-                self.send_webhook_status(f"Used x{amount} {buff} in {target_biome}", color=0x34ebab)
-
-                self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
+                self.Global_MouseClick(*inventory_close_button)
+                inventory_open = False
                 time.sleep(0.32 + inventory_click_delay)
+                self.append_log(f"[Auto Pop] Used {buff} x{amount} in {target_biome}")
+                threading.Thread(target=self.send_webhook_status,
+                                 args=(f"Used x{amount} {buff} in {target_biome}",),
+                                 kwargs={"color": 0x34ebab}, daemon=True).start()
 
                 if additional_wait_time > 0:
                     time.sleep(additional_wait_time)
@@ -6595,7 +6428,11 @@ class ActionsMixin:
         except Exception as e:
             self.error_logging(e, "Error in auto_pop_buffs_for_current_biome function")
         finally:
-            self.auto_pop_state = False
+            try:
+                if inventory_open and self.detection_running and not self.reconnecting_state:
+                    self.Global_MouseClick(*inventory_close_button)
+            finally:
+                self.auto_pop_state = False
 
     def auto_pop_buffs(self):
         self.auto_pop_buffs_for_current_biome()

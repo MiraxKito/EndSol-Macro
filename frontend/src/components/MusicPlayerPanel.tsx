@@ -1,6 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { DragEvent } from "react";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
 import type { MusicTrack } from "../contexts/MusicPlayerContext";
+import { useT } from "../i18n";
 
 const REPEAT_LABELS: Record<string, string> = { off: "No repeat", one: "Repeat one", all: "Repeat all" };
 
@@ -11,13 +13,18 @@ const fmtTime = (t: number) => {
     return `${m}:${String(s).padStart(2, "0")}`;
 };
 
-/** The built-in player: the tracks collected from Sol's Book. The starred
- *  ones are the collection, the playlist is the part that loops in the
- *  background. It hangs from the top-right corner, next to its button. */
+function dropAfter(event: DragEvent<HTMLDivElement>) {
+    const row = event.currentTarget.getBoundingClientRect();
+    return event.clientY > row.top + row.height / 2;
+}
+
 export default function MusicPlayerPanel() {
     const player = useMusicPlayer();
+    const t = useT();
     const [filter, setFilter] = useState<"favorites" | "playlist">("favorites");
     const [query, setQuery] = useState("");
+    const [draggedId, setDraggedId] = useState<string | null>(null);
+    const [dropTarget, setDropTarget] = useState<{ id: string; after: boolean } | null>(null);
 
     const visible = useMemo<MusicTrack[]>(() => {
         let list = player.tracks;
@@ -32,6 +39,14 @@ export default function MusicPlayerPanel() {
         return list;
     }, [player.tracks, player.settings.playlist, filter, query]);
 
+    const { open, setOpen } = player;
+    useEffect(() => {
+        if (!open) return;
+        const close = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+        window.addEventListener("keydown", close);
+        return () => window.removeEventListener("keydown", close);
+    }, [open, setOpen]);
+
     if (!player.open) return null;
 
     const seek = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -40,6 +55,10 @@ export default function MusicPlayerPanel() {
     };
 
     const progress = player.duration > 0 ? Math.min(100, (player.time / player.duration) * 100) : 0;
+    const clearDrag = () => {
+        setDraggedId(null);
+        setDropTarget(null);
+    };
 
     return (
         <div
@@ -157,7 +176,9 @@ export default function MusicPlayerPanel() {
                 </div>
 
                 {/* Tracks */}
-                <div style={{ overflowY: "auto", padding: "0 8px 10px", minHeight: 110, flex: 1 }}>
+                <div onDragLeave={e => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget(null);
+                }} style={{ overflowY: "auto", padding: "0 8px 10px", minHeight: 110, flex: 1 }}>
                     {visible.length === 0 && (
                         <div className="form-hint" style={{ padding: 12 }}>
                             {player.tracks.length === 0
@@ -165,21 +186,52 @@ export default function MusicPlayerPanel() {
                                 : "Nothing here."}
                         </div>
                     )}
-                    {visible.map((track) => (
+                    {visible.map(track => (
                         <div
                             key={track.id}
-                            onClick={() => player.playTrack(track.id)}
+                            className="music-track-row"
+                            data-drop={dropTarget?.id === track.id ? (dropTarget.after ? "after" : "before") : undefined}
+                            onDragOver={e => {
+                                if (!draggedId) return;
+                                if (draggedId === track.id) {
+                                    setDropTarget(null);
+                                    return;
+                                }
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = "move";
+                                const after = dropAfter(e);
+                                setDropTarget(target => target?.id === track.id && target.after === after ? target : { id: track.id, after });
+                            }}
+                            onDrop={e => {
+                                if (!draggedId) return;
+                                e.preventDefault();
+                                player.moveTrack(filter, draggedId, track.id, dropAfter(e));
+                                clearDrag();
+                            }}
                             style={{
-                                display: "flex", alignItems: "center", gap: 8, padding: "6px 8px",
-                                borderRadius: 4, cursor: "pointer", fontSize: 12.5,
                                 background: player.currentId === track.id ? "rgba(124,91,245,.16)" : "transparent",
+                                opacity: draggedId === track.id ? 0.45 : undefined,
                             }}
                         >
-                            <span style={{ width: 14, color: player.currentId === track.id ? "var(--accent)" : "var(--text-muted)" }}>
-                                {player.currentId === track.id && player.playing ? "♫" : "•"}
-                            </span>
-                            <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{track.title}</span>
-                            <span style={{ fontSize: 10.5, color: "var(--text-muted)", maxWidth: 110, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{track.source_name}</span>
+                            <button
+                                type="button"
+                                className="music-track-name"
+                                draggable={visible.length > 1}
+                                title={visible.length > 1 ? t("Drag to reorder") : track.title}
+                                onClick={() => player.playTrack(track.id)}
+                                onDragStart={e => {
+                                    e.dataTransfer.effectAllowed = "move";
+                                    e.dataTransfer.setData("application/x-endsol-track", track.id);
+                                    setDraggedId(track.id);
+                                }}
+                                onDragEnd={clearDrag}
+                            >
+                                <span aria-hidden="true" style={{ width: 14, color: player.currentId === track.id ? "var(--accent)" : "var(--text-muted)" }}>
+                                    {player.currentId === track.id && player.playing ? "♫" : "•"}
+                                </span>
+                                <span className="music-track-title">{track.title}</span>
+                                <span className="music-track-source">{track.source_name}</span>
+                            </button>
                             <button
                                 className="btn"
                                 title={player.inPlaylist(track.id) ? "Remove from the playlist" : "Add to the playlist"}

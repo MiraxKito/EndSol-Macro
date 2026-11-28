@@ -12,6 +12,22 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.5 — Music, fishing and reconnect fixes</h3><p>Better playback controls and more reliable recovery during fishing and connection drops</p></div></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Music player:</b> drag tracks to reorder Starred and the Playlist independently. Add each track from Sol's Book once. Seeking and pause work in cached tracks.</li>
+        <li><b>Fishing:</b> queued actions wait for a closed catch result or a completed sale. Casting, reeling and walking to the shop keep control of the game.</li>
+        <li><b>Merchants:</b> fishing retraces its route after using a teleporter, chat OCR skips repeated announcements, and Jester Exchange recognizes item names alongside prices.</li>
+        <li><b>Biome actions:</b> configured resets and potions wait for the current operation to finish. Fishing starts a fresh route afterward, and Memory Match finishes the full match first.</li>
+        <li><b>Connection recovery:</b> failed offline rejoins retry with longer delays. A stable connection alone no longer triggers repeated client restarts.</li>
+        <li><b>Sol's Book and webhooks:</b> wiki data has been refreshed, with Aftermath videos and more reliable aura and biome details.</li>
+        <li><b>Sol's Book media:</b> images load independently of videos, NPCs have portraits, and the media cache limit is adjustable in Other Features.</li>
+        <li><b>Sol's Sim:</b> see the game clock below the biome name. The Seven Radiant Moons light up at the top of the simulator as you roll their auras. Halloween biomes and auras have left the roll pool.</li>
+        <li><b>Panel:</b> the Halloween overlay is retired, the theme picker fits the header, and settings search includes Sol's Sim, the media cache limit, and seasonal themes.</li>
+        <li><b>Daily Check-In:</b> the setting now shows just its toggle and description.</li>
+        <li><b>Support:</b> the Donations page now links to the developer's Roblox profile for Robux transfers.</li>
+        <li><b>Logs:</b> biome changes are logged once, and successful Anti-AFK jumps are silent.</li>
+      </ul></div>
+    </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.4 — Connection status, a calmer offline wait, cleaner wiki pages</h3><p>The panel shows whether the internet is alive, the macro waits out an outage instead of shutting down, and the wiki reads like the wiki</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Connection status on the Status page:</b> online/offline, TCP latency and web/API latency.</li>
