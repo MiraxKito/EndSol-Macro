@@ -12,12 +12,12 @@ For stronger protection, keep sensitive logic server-side or move the most valua
 2. The script detects Python and Node.js. If either is missing, it attempts to install it automatically with winget (the Windows App Installer).
 3. If winget is unavailable, install/update **App Installer** from the Microsoft Store and rerun the script.
 4. Run the script with an internet connection and accept the requested installation permissions.
-5. The script creates `.venv`, installs `requirements.txt`, builds `frontend/dist`, and runs PyInstaller.
+5. The script reuses a compatible `.venv` or creates one, installs `requirements.txt`, builds `frontend/dist` from the npm lockfile, and runs PyInstaller.
 6. The result is `dist\EndSolMacro.exe`.
 
 The build is intentionally one-file (`EXE`, not `COLLECT`). It extracts bundled assets to a temporary PyInstaller directory at runtime.
 
-The requirements target **Python 3.10**: `winocr` (winsdk) ships prebuilt wheels up to 3.11, and the `pywin32` range (`>=311,<313`) keeps the 3.10 install clean. Newer interpreters are not supported.
+Release builds use **Python 3.10**. The builder also accepts Python 3.11.
 
 
 ## Included runtime assets
@@ -25,7 +25,7 @@ The requirements target **Python 3.10**: `winocr` (winsdk) ships prebuilt wheels
 - `frontend/dist/index.html` under the frozen app's `dist` directory
 - `biome_tracker/auras_cache.json`
 - `biome_tracker/auras_fandom.json`, `biomes_fandom.json`, `items_fandom.json`, `gauntlets_fandom.json`, `achievements_fandom.json`, `npcs_fandom.json`
-- `crafting_files_do_not_open/`
+- `crafting_files_do_not_open/`, when present in the build workspace
 - `paths/`
 - AutoIt DLLs from `lib/`, packaged at runtime under `autoit/lib/` because PyAutoIt loads them relative to its package directory
 - `assets/endsol-macro.ico` as the EXE, native window, taskbar, and panel icon

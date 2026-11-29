@@ -26,10 +26,13 @@ datas = [
     (str(ROOT / "biome_tracker" / "gauntlets_fandom.json"), "biome_tracker"),
     (str(ROOT / "biome_tracker" / "achievements_fandom.json"), "biome_tracker"),
     (str(ROOT / "biome_tracker" / "npcs_fandom.json"), "biome_tracker"),
-    (str(ROOT / "crafting_files_do_not_open"), "crafting_files_do_not_open"),
     (str(ROOT / "paths"), "paths"),
     (str(ROOT / "assets" / "endsol-macro.ico"), "assets"),
 ]
+crafting_routes = ROOT / "crafting_files_do_not_open"
+if crafting_routes.is_dir():
+    datas.append((str(crafting_routes), "crafting_files_do_not_open"))
+
 binaries = [
     # PyAutoIt loads DLLs relative to autoit/__file__ + autoit/lib.
     # They must therefore be collected under autoit/lib, not project lib.
