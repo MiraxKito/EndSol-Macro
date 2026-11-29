@@ -19,6 +19,7 @@ export default function NoticePage() {
         <li><b>Merchants:</b> fishing retraces its route after using a teleporter, chat OCR skips repeated announcements, and Jester Exchange recognizes item names alongside prices.</li>
         <li><b>Biome actions:</b> configured resets and potions wait for the current operation to finish. Fishing starts a fresh route afterward, and Memory Match finishes the full match first.</li>
         <li><b>Connection recovery:</b> failed offline rejoins retry with longer delays. A stable connection alone no longer triggers repeated client restarts.</li>
+        <li><b>Discord alerts:</b> fixed duplicate biome notifications on slow connections.</li>
         <li><b>Sol's Book and webhooks:</b> wiki data has been refreshed, with Aftermath videos and more reliable aura and biome details.</li>
         <li><b>Sol's Book media:</b> images load independently of videos, NPCs have portraits, and the media cache limit is adjustable in Other Features.</li>
         <li><b>Sol's Sim:</b> see the game clock below the biome name. The Seven Radiant Moons light up at the top of the simulator as you roll their auras. Halloween biomes and auras have left the roll pool.</li>

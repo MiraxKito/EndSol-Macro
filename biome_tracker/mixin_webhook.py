@@ -1,5 +1,6 @@
 from .base_support import *
 from .biome_icons import MACRO_FOOTER_ICON_URL
+from contextlib import ExitStack
 
 CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
 # SINGULARITY and THE RADIANT FOREST are rare biomes but keep their webhook
@@ -264,7 +265,7 @@ class WebhookMixin:
                                 res = [s]
                         except Exception:
                             res = [s]
-            return res
+            return list(dict.fromkeys(url.strip() for url in res))
         except Exception:
             return []
 
@@ -961,65 +962,31 @@ class WebhookMixin:
                 embed["thumbnail"] = {"url": thumb_url}
 
         for webhook_url in urls:
-            for attempt in range(3):
-                try:
-                    headers = {}
+            try:
+                with ExitStack() as stack:
                     embed_copy = dict(embed)
-                    # Build a list of files to attach.
-                    # Order matters: Discord assigns index 0, 1, 2, ... to
-                    # `attachment://<basename>` URLs. Put the thumbnail first
-                    # so it lands as files[0] (the thumbnail field) and the
-                    # screenshot second as files[1] (the image field).
                     files = {}
-                    file_handles = []
-                    if thumbnail_attachment_path and os.path.exists(thumbnail_attachment_path):
-                        th_handle = open(thumbnail_attachment_path, "rb")
-                        file_handles.append(th_handle)
-                        files["file0"] = (os.path.basename(thumbnail_attachment_path), th_handle, "image/png")
-                    if screenshot_path and os.path.exists(screenshot_path):
-                        ss_handle = open(screenshot_path, "rb")
-                        file_handles.append(ss_handle)
-                        if "file0" in files:
-                            files["file1"] = (os.path.basename(screenshot_path), ss_handle, "image/png")
-                            embed_copy["image"] = {"url": f"attachment://{os.path.basename(screenshot_path)}"}
-                        else:
-                            files["file0"] = (os.path.basename(screenshot_path), ss_handle, "image/png")
-                            embed_copy["image"] = {"url": f"attachment://{os.path.basename(screenshot_path)}"}
-                    try:
-                        if files:
-                            data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy]})}
-                            response = safe_post(webhook_url, data=data, files=files, headers=headers, timeout=15)
-                        else:
-                            payload = {"content": content, "embeds": [embed_copy]}
-                            response = safe_post(webhook_url, json=payload, headers=headers, timeout=10)
-                        if response is not None and response.status_code < 400:
-                            self.append_log(f"Sent {message_type} for {biome} - {event_type} to webhook")
-                            break
-                        elif response is None:
-                            # safe_post failed completely; retry
-                            if attempt < 2:
-                                import time as _t
-                                _t.sleep(2 * (attempt + 1))
-                                continue
-                            else:
-                                self.append_log(f"Failed to send biome webhook after {attempt+1} attempts: no response")
-                                break
-                        else:
-                            response.raise_for_status()
-                            self.append_log(f"Sent {message_type} for {biome} - {event_type} to webhook")
-                            break
-                    finally:
-                        for h in file_handles:
-                            try:
-                                h.close()
-                            except Exception:
-                                pass
-                except requests.exceptions.RequestException as e:
-                    if attempt < 2:
-                        import time as _t
-                        _t.sleep(2 * (attempt + 1))
+                    if thumbnail_attachment_path and os.path.isfile(thumbnail_attachment_path):
+                        handle = stack.enter_context(open(thumbnail_attachment_path, "rb"))
+                        files["file0"] = (os.path.basename(thumbnail_attachment_path), handle, "image/png")
+                    if screenshot_path and os.path.isfile(screenshot_path):
+                        handle = stack.enter_context(open(screenshot_path, "rb"))
+                        filename = os.path.basename(screenshot_path)
+                        files[f"file{len(files)}"] = (filename, handle, "image/png")
+                        embed_copy["image"] = {"url": f"attachment://{filename}"}
+                    payload = {"content": content, "embeds": [embed_copy]}
+                    if files:
+                        response = safe_post(webhook_url, data={"payload_json": json.dumps(payload)}, files=files, timeout=15)
                     else:
-                        self.append_log(f"Failed to send webhook after 3 attempts: {e}")
+                        response = safe_post(webhook_url, json=payload, timeout=10)
+                if response is None:
+                    self.append_log(f"Delivery unconfirmed for {biome} - {event_type}")
+                elif 200 <= response.status_code < 300:
+                    self.append_log(f"Sent {message_type} for {biome} - {event_type} to webhook")
+                else:
+                    self.append_log(f"Webhook rejected for {biome} - {event_type}: HTTP {response.status_code}")
+            except (OSError, requests.exceptions.RequestException) as error:
+                self.append_log(f"Failed to send webhook for {biome} - {event_type}: {type(error).__name__}")
 
     def send_merchant_webhook(self, merchant_name, screenshot_path=None, source='ocr'):
         urls = self.get_webhook_list()
@@ -1085,9 +1052,11 @@ class WebhookMixin:
                             files=files
                         )
                         try:
-                            response.raise_for_status()
-                            self.append_log(
-                                f"Webhook sent successfully for {merchant_name}: {response.status_code}")
+                            if response is None:
+                                self.append_log(f"Delivery unconfirmed for {merchant_name} webhook")
+                            else:
+                                response.raise_for_status()
+                                self.append_log(f"Webhook sent successfully for {merchant_name}: {response.status_code}")
                         except requests.exceptions.RequestException as e:
                             self.append_log(f"Failed to send merchant webhook: {e}")
             else:
@@ -1095,8 +1064,11 @@ class WebhookMixin:
                 for webhook_url in urls:
                     try:
                         response = safe_post(webhook_url, json=payload)
-                        response.raise_for_status()
-                        self.append_log(f"Webhook sent successfully for {merchant_name}: {response.status_code}")
+                        if response is None:
+                            self.append_log(f"Delivery unconfirmed for {merchant_name} webhook")
+                        else:
+                            response.raise_for_status()
+                            self.append_log(f"Webhook sent successfully for {merchant_name}: {response.status_code}")
                     except requests.exceptions.RequestException as e:
                         self.append_log(f"Failed to send merchant webhook: {e}")
         except requests.exceptions.RequestException as e:
@@ -1355,22 +1327,13 @@ class WebhookMixin:
                     with open(screenshot_path, "rb") as image_file:
                         files = {"file": (os.path.basename(screenshot_path), image_file, "image/png")}
                         data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy]})}
-                        for att in range(3):
-                            try:
-                                image_file.seek(0)
-                                response = safe_post(webhook_url, data=data, files=files, timeout=15)
-                                if response is None:
-                                    self.append_log("Failed to send aura webhook with screenshot: no response from Discord")
-                                    break
-                                response.raise_for_status()
-                                self.append_log(f"Aura webhook with screenshot sent for {aura_name}")
-                                break
-                            except requests.exceptions.RequestException as re:
-                                if att < 2:
-                                    import time as _t
-                                    _t.sleep(2 * (att + 1))
-                                else:
-                                    self.append_log(f"Failed to send aura webhook with screenshot after 3 attempts: {re}")
+                        response = safe_post(webhook_url, data=data, files=files, timeout=15)
+                        if response is None:
+                            self.append_log(f"Delivery unconfirmed for {aura_name} screenshot")
+                        elif 200 <= response.status_code < 300:
+                            self.append_log(f"Aura webhook with screenshot sent for {aura_name}")
+                        else:
+                            self.append_log(f"Aura webhook rejected for {aura_name}: HTTP {response.status_code}")
             else:
                 payload = {"content": content, "embeds": [embed]}
                 for webhook_url in urls:
@@ -1517,8 +1480,11 @@ class WebhookMixin:
                     else:
                         payload = {"content": content, "embeds": [embed_copy]}
                         response = safe_post(webhook_url, json=payload, timeout=10)
-                    response.raise_for_status()
-                    self.append_log(f"Eden OCR webhook sent")
+                    if response is None:
+                        self.append_log("Delivery unconfirmed for Eden OCR webhook")
+                    else:
+                        response.raise_for_status()
+                        self.append_log("Eden OCR webhook sent")
                 except requests.exceptions.RequestException as e:
                     self.append_log(f"Failed to send Eden OCR webhook: {e}")
         except Exception as e:

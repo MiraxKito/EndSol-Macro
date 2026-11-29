@@ -408,6 +408,15 @@ def _build_session() -> "requests.Session":
 
 _SHARED_SESSION = _build_session()
 
+_WEBHOOK_SESSION = requests.Session()
+_WEBHOOK_SESSION.headers.update({"User-Agent": _USER_AGENT})
+_webhook_adapter = HTTPAdapter(max_retries=Retry(
+    total=1, connect=1, read=0, status=0, redirect=0, other=0,
+    respect_retry_after_header=False,
+))
+_WEBHOOK_SESSION.mount("https://", _webhook_adapter)
+_WEBHOOK_SESSION.mount("http://", _webhook_adapter)
+
 
 def safe_request(
     method: str,
@@ -498,8 +507,53 @@ def safe_get(url: str, **kwargs) -> "requests.Response | None":
     return safe_request("GET", url, **kwargs)
 
 
-def safe_post(url: str, **kwargs) -> "requests.Response | None":
-    return safe_request("POST", url, **kwargs)
+def safe_post(url: str, *, timeout: float = _DEFAULT_TIMEOUT, **kwargs) -> "requests.Response | None":
+    """Send a webhook without replaying a POST that may have been accepted."""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+        hostname = parts.hostname
+    except ValueError:
+        print("[Webhook] Invalid URL.")
+        return None
+    discord = hostname in {"discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"}
+    if discord and not discord_send_allowed():
+        return None
+    if parts.scheme == "https" and parts.netloc.lower() == "discordapp.com":
+        url = parts._replace(netloc="discord.com").geturl()
+
+    try:
+        request = _WEBHOOK_SESSION.prepare_request(requests.Request("POST", url, **kwargs))
+        settings = _WEBHOOK_SESSION.merge_environment_settings(request.url, {}, None, None, None)
+        response = _WEBHOOK_SESSION.send(request, timeout=timeout, allow_redirects=False, **settings)
+        if discord and response.status_code == 429:
+            retry_after = response.headers.get("Retry-After")
+            if retry_after is None:
+                try:
+                    retry_after = response.json()["retry_after"]
+                except (ValueError, KeyError, TypeError):
+                    pass
+            try:
+                wait = float(retry_after)
+            except (TypeError, ValueError):
+                wait = -1
+            if 0 <= wait <= 10:
+                response.close()
+                time.sleep(wait)
+                response = _WEBHOOK_SESSION.send(request, timeout=timeout, allow_redirects=False, **settings)
+        if discord:
+            _note_discord_ok()
+        if 300 <= response.status_code < 400:
+            print("[Webhook] Redirect refused.")
+            response.close()
+            return None
+        return response
+    except requests.exceptions.RequestException as error:
+        if discord and isinstance(error, requests.exceptions.ConnectionError):
+            _note_discord_down()
+        print(f"[Webhook] Delivery not confirmed ({type(error).__name__}).")
+        return None
 
 
 # ━━━ Discord breaker ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

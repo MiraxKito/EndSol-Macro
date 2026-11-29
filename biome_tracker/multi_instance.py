@@ -1584,7 +1584,7 @@ def _post_multi_embed(description: str, color: int, footer: str, content: str = 
     timestamp, the shared EndSol footer icon) — the only difference is the
     per-account attribution line inside the description."""
     try:
-        from .base_support import safe_request, discord_timestamp
+        from .base_support import safe_post, discord_timestamp
         urls = _multi_webhook_urls()
         if not urls:
             return
@@ -1602,7 +1602,7 @@ def _post_multi_embed(description: str, color: int, footer: str, content: str = 
             payload["content"] = content
         for url in urls:
             if isinstance(url, str) and url.strip():
-                safe_request("POST", url.strip(), json=payload, timeout=15)
+                safe_post(url.strip(), json=payload, timeout=15)
     except Exception:
         pass
 

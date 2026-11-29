@@ -1561,7 +1561,7 @@ class Api:
         """Sandbox drop alert: plain embed, allowed_mentions is EMPTY so it
         can never ping anyone (sim drops are not real game drops)."""
         try:
-            import requests
+            from biome_tracker.base_support import safe_post
             url = str(webhook_url or "").strip()
             if not url.startswith("http"):
                 return {"success": False, "error": "no webhook url"}
@@ -1576,7 +1576,9 @@ class Api:
                     "footer": {"text": "Sol's Sim — sandbox drop (not from the real game)"},
                 }],
             }
-            r = requests.post(url, json=payload, timeout=10)
+            r = safe_post(url, json=payload, timeout=10)
+            if r is None:
+                return {"success": False, "error": "Webhook delivery was not confirmed"}
             return {"success": r.status_code in (200, 204), "status": r.status_code}
         except Exception as e:
             return {"success": False, "error": str(e)}

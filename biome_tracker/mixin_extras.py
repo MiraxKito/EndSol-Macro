@@ -16,9 +16,8 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-import requests
 
-from .base_support import current_ver, discord_timestamp
+from .base_support import current_ver, discord_timestamp, safe_post
 from .config import APPDATA_BASE
 
 _DAILY_KEYS = ("auras", "biomes", "mm_pairs", "fish")
@@ -203,14 +202,14 @@ class ExtrasMixin:
             # timezone of whoever reads it
             "timestamp": discord_timestamp(),
         }
-        urls = [u for u in (getattr(self, "webhook_urls", []) or []) if isinstance(u, str) and u.strip()]
+        urls = self.get_webhook_list()
         if not urls:
             self.append_log("[DailyStats] No webhook configured - summary skipped.")
             return
         sent = 0
         for url in urls:
             try:
-                resp = requests.post(str(url).strip(), json={"embeds": [embed]}, timeout=10)
+                resp = safe_post(url, json={"embeds": [embed]}, timeout=10)
                 if resp is not None and getattr(resp, "status_code", 0) in (200, 204):
                     sent += 1
             except Exception as e:
