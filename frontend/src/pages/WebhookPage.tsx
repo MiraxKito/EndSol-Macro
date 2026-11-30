@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useConfig } from "../contexts/ConfigContext";
+import { isTrackedBiome } from "../data/biomes";
 import { looksLikeWebhookUrl, getWebhookWarning } from "../utils/webhookGuard";
 
 const ROBLOX_USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -51,7 +52,7 @@ const FORCED_EVERYONE_BIOMES = new Set(["GLITCHED", "DREAMSPACE", "CYBERSPACE"])
 type BiomePingEntry = { id: string; type: "userid" | "roleid" };
 
 export default function WebhookPage() {
-    const { config, saveConfig, error, biomeColors } = useConfig();
+    const { config, saveConfig, error, biomeColors, biomeCatalog } = useConfig();
     const [testing, setTesting] = useState(false);
     const [visible, setVisible] = useState<Record<number, boolean>>({});
     const [usernameCheck, setUsernameCheck] = useState<{ state: "idle" | "checking" | "ok" | "warn" | "fail"; message: string }>({ state: "idle", message: "" });
@@ -100,8 +101,8 @@ export default function WebhookPage() {
         "THE HYPERSPACE REALM", "赤い満月",
         "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"
     ];
-    const allBiomeNames = Array.from(new Set([...knownBiomeNames, ...Object.keys(biomes), ...Object.keys(biomeColors)]))
-        .filter(b => b !== "NORMAL")
+    const allBiomeNames = Array.from(new Set([...knownBiomeNames, ...Object.keys(biomeCatalog)]))
+        .filter(isTrackedBiome)
         .sort((a, b) => {
             const knownOrder = [
                 "GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST",
@@ -120,7 +121,8 @@ export default function WebhookPage() {
             return a.localeCompare(b);
         });
 
-    const otherBiomeNames = allBiomeNames.filter(b => !RARE_BIOMES.has(b));
+    const concertNames = allBiomeNames.filter(b => biomeCatalog[b]?.category === "concert");
+    const otherBiomeNames = allBiomeNames.filter(b => !RARE_BIOMES.has(b) && !concertNames.includes(b));
 
     function getBiomeColor(biome: string): string {
         return biomeColors[biome] || FALLBACK_BIOME_COLORS[biome] || "#9ca3af";
@@ -241,7 +243,7 @@ export default function WebhookPage() {
                             textOverflow: "ellipsis",
                         }}
                     >
-                        {biome}
+                        {biomeCatalog[biome]?.display_name || biome}
                     </span>
                 </div>
 
@@ -445,6 +447,12 @@ export default function WebhookPage() {
                 <div>
                     {otherBiomeNames.map(renderBiomeRow)}
                 </div>
+                {concertNames.length > 0 && (
+                    <div>
+                        <h3 style={{ margin: "16px 12px 6px" }}>Concerts</h3>
+                        {concertNames.map(renderBiomeRow)}
+                    </div>
+                )}
             </div>
         </>
     );

@@ -1,11 +1,16 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useT, usePanelLang, type Lang } from "../i18n";
+import { PANEL_EFFECT_QUALITIES, PanelEffectsContext, normalizePanelEffectQuality } from "../contexts/PanelEffectsContext";
+
+const EFFECT_QUALITY_LABELS = { auto: "Auto", full: "Full", light: "Light", static: "Static" };
 
 export default function OtherFeaturesPage() {
     const { config, saveConfig, error } = useConfig();
     const t = useT();
+    const effectQuality = useContext(PanelEffectsContext);
+    const effectPreference = normalizePanelEffectQuality(config?.panel_effect_quality);
     const panelLang = usePanelLang();
     const [pendingLang, setPendingLang] = useState<Lang | null>(null);
     const [profileName, setProfileName] = useState("");
@@ -212,11 +217,26 @@ export default function OtherFeaturesPage() {
                 </div>
 
                 <ToggleSwitch
+                    id="panel-gpu-acceleration"
                     label={t("Panel GPU acceleration")}
-                    description={t("Lets the panel use your graphics card for rendering instead of the CPU. Can noticeably improve FPS in Sol's Book and heavy pages. If the panel shows glitches or a black screen, turn this off again. Takes effect after a restart.")}
+                    description={t("Lets WebView2 use hardware acceleration. Choose the preferred GPU in Windows Graphics settings. Restart the macro after changing this option.")}
                     checked={config.webview_gpu_acceleration === true}
                     onChange={(val) => updateConfig("webview_gpu_acceleration", val)}
                 />
+
+                <div className="setting-row" style={{ padding: "15px 20px", borderBottom: "1px solid var(--border)", display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
+                    <div>
+                        <label htmlFor="panel-effect-quality" style={{ fontWeight: 600, color: "var(--text-bright)" }}>{t("Panel effect quality")}</label>
+                        <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
+                            {t("Auto reduces effects when the panel struggles. Light cuts the animation load. Static keeps the theme artwork still.")}
+                        </div>
+                        {effectPreference === "auto" && <div className="form-hint">{t("Active effect quality")} · {t(EFFECT_QUALITY_LABELS[effectQuality])}</div>}
+                    </div>
+                    <select id="panel-effect-quality" className="form-input" style={{ width: "auto" }} value={effectPreference}
+                        onChange={e => updateConfig("panel_effect_quality", e.currentTarget.value)}>
+                        {PANEL_EFFECT_QUALITIES.map(quality => <option key={quality} value={quality}>{t(EFFECT_QUALITY_LABELS[quality])}</option>)}
+                    </select>
+                </div>
 
                 <div className="setting-row" style={{ padding: "15px 20px", borderBottom: "1px solid var(--border)", display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
                     <div>

@@ -509,7 +509,9 @@ export const RU_P7: Record<string, string> = {
     "Auto reconnect to your PS (experimental)": "Авто-реконнект к приватному серверу (экспериментально)",
     "Check merchant on roblox chat (OCR) every x fishes": "Проверять мерчанта в чате Roblox (OCR) каждые x уловов",
     "Fishing actions delay (in miliseconds)": "Задержка действий рыбалки (в мс)",
-    "Fishing failsafe (rejoin if timeout)": "Фейлсейф рыбалки (реконнект по таймауту)",
+    "Fishing failsafe (two missed routes)": "Фейлсейф рыбалки (два промаха маршрута)",
+    "If fishing is still undetected 60 seconds after each of two consecutive routes, request a rejoin through Auto Reconnect.":
+        "Если рыбалка не обнаружена в течение 60 секунд после каждого из двух маршрутов подряд, запрашивает перезаход через Auto Reconnect.",
     "Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.":
         "Режим рыбалки активен. Перемещения, крафт зелий, периодические скриншоты, скриншоты аур, забор дневных квестов и другие несущественные действия мыши приостановлены. Авто-мерчант, BR/SC, Memory Match и квестборд могут работать, если включены выше.",
     "Fishing Path Playback Multiplier (FPS Compensation)": "Множитель скорости рыболовного пути (компенсация FPS)",

@@ -8,11 +8,12 @@ type CustomPath = {
   created: string;
   event_count: number;
   speed_multiplier: number;
+  enabled?: boolean;
   recorded_nonvip?: boolean | null;
-  trigger?: { enabled?: boolean; interval_min?: number; biome?: string } | null;
+  trigger?: Partial<Trigger> | null;
 };
 
-type Trigger = { enabled: boolean; interval_min: number; biome: string };
+type Trigger = { enabled: boolean; interval_min: number; biome: string; during_fishing: boolean; order: number };
 
 type FeatureLabels = Record<string, string>;
 
@@ -70,6 +71,8 @@ export default function CustomPathsPage() {
     enabled: !!p.trigger?.enabled,
     interval_min: Number(p.trigger?.interval_min ?? 0) || 0,
     biome: String(p.trigger?.biome ?? ""),
+    during_fishing: !!p.trigger?.during_fishing,
+    order: p.trigger?.order ?? 0,
   };
   const setTrig = (p: CustomPath, patch: Partial<Trigger>) =>
     setTrigEdits((prev) => ({ ...prev, [p.id]: { ...trigFor(p), ...patch } }));
@@ -80,17 +83,30 @@ export default function CustomPathsPage() {
       setMessage("Set an interval (minutes) or a biome — otherwise the trigger never fires.");
       return;
     }
+    if (t.enabled && t.during_fishing && t.interval_min <= 0) {
+      setMessage("Set an interval to run after a fishing sale.");
+      return;
+    }
     try {
-      const res = await api?.custom_paths_set_trigger?.(p.id, t.enabled, Number(t.interval_min) || 0, t.biome.trim());
+      const res = await api?.custom_paths_set_trigger?.(p.id, t.enabled, Number(t.interval_min) || 0, t.biome.trim(),
+        t.during_fishing, t.order);
       if (res?.success) { setMessage("Trigger saved."); setTrigEdits((prev) => { const n = { ...prev }; delete n[p.id]; return n; }); await refresh(); }
       else setMessage(res?.error || "Failed to save the trigger");
     } catch (e) { setMessage(`Could not save the trigger: ${e}`); }
   };
 
+  const setEnabled = async (p: CustomPath, enabled: boolean) => {
+    try {
+      const res = await api?.custom_paths_set_enabled?.(p.id, enabled);
+      if (res?.success) await refresh();
+      else setMessage(res?.error || "Could not change recording status.");
+    } catch (error) { setMessage(String(error)); }
+  };
+
   const runNow = async (p: CustomPath) => {
     try {
       const res = await api?.custom_paths_run_now?.(p.id);
-      if (res?.success) setMessage("Path queued — it will run when the current action finishes.");
+      if (res?.success) setMessage(res.after_sale ? "Queued for the next completed fishing sale." : "Queued for the next free window.");
       else setMessage(res?.error || "Failed to queue the path");
     } catch (e) { setMessage(`Could not queue the path: ${e}`); }
   };
@@ -98,7 +114,7 @@ export default function CustomPathsPage() {
   const openRecorder = async () => {
     try {
       await api?.open_recorder_window_custom?.();
-      setMessage("Recorder opened. Record the walk, press Stop there, then save it below.");
+      setMessage("Recorder opened. Record in Roblox, press Stop, then save below.");
     } catch (e) {
       setMessage(`Could not open the recorder: ${e}`);
     }
@@ -106,19 +122,18 @@ export default function CustomPathsPage() {
 
   return (
     <main style={{ padding: 24, color: "var(--text-primary)" }}>
-      <h2 style={{ marginBottom: 8 }}>Custom Paths</h2>
+      <h2 style={{ marginBottom: 8 }}>Custom Functions</h2>
       <p style={{ opacity: 0.7, marginBottom: 16, fontSize: 13 }}>
-        Record custom walk paths and assign them to features. Custom paths take priority over default paths.
-        A path saved as <b>Unassigned</b> can also run on its own trigger — every N minutes and/or when a chosen biome starts.
+        Save a standalone action or assign a route to a feature. Disable the overrides for a feature to use its default route again.
       </p>
 
       {/* How the recorder works — step-by-step */}
       <div className="card" style={{ marginBottom: 20, fontSize: 13, lineHeight: 1.7, borderRadius: "4px" }}>
-        <h3 style={{ marginTop: 0, marginBottom: 8, fontSize: 14 }}>How to record a path (4 steps)</h3>
+        <h3 style={{ marginTop: 0, marginBottom: 8, fontSize: 14 }}>How to record</h3>
         <ol style={{ margin: 0, paddingLeft: 20 }}>
-          <li>Click <b>Record new path</b> below — the Custom Path Recorder window opens.</li>
-          <li>Press <b>Start</b> in the recorder, switch to Roblox and walk from the spawn point to the target (walk only — WASD/Space/E are recorded).</li>
-          <li>Press <b>Stop &amp; Save</b> in the recorder. The recording stays in memory — it is not written to any default path.</li>
+          <li>Open the recorder below.</li>
+          <li>Press <b>Start</b>, switch to Roblox, and perform the action. For a route assigned to a feature, start from the spawn point.</li>
+          <li>Press <b>Stop &amp; Save</b> in the recorder.</li>
           <li>Return here, enter a <b>name</b>, pick the <b>feature</b> the path is for (e.g. Memory Match or Quest Board) and click <b>Save</b>.</li>
         </ol>
         <p style={{ margin: "10px 0 0", fontSize: 12.5, opacity: 0.8 }}>
@@ -134,21 +149,21 @@ export default function CustomPathsPage() {
 
       {/* Save recording section */}
       <div className="card" style={{ marginBottom: 24, borderRadius: "4px" }}>
-        <h3 style={{ marginTop: 0, marginBottom: 12 }}>Save Current Recording as Custom Path</h3>
+        <h3 style={{ marginTop: 0, marginBottom: 12 }}>Save recording</h3>
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
           <button
             className="btn btn-accent"
             onClick={() => void openRecorder()}
             style={{ padding: "8px 18px", borderRadius: "4px", fontWeight: 600, cursor: "pointer" }}
           >
-            Record new path (open Recorder)
+            Open recorder
           </button>
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
             <input type="checkbox" checked={includeMouse} onChange={(e) => setIncludeMouse(e.target.checked)} />
             Include mouse actions
           </label>
           <span style={{ fontSize: 12, opacity: 0.7 }}>
-            By default only keyboard actions are saved (walk paths). Stop the recording in the Recorder window first, then save here.
+            Standalone actions start from the current in-game position. After a fishing sale this is spawn. Include mouse actions if the sequence needs them.
             <br />
             Paths remember whether they were recorded with Non-VIP movement mode (Movements). Playback auto-adjusts (x1.22) when the playback mode differs.
           </span>
@@ -185,9 +200,9 @@ export default function CustomPathsPage() {
 
       {/* Existing custom paths */}
       <div className="card" style={{ borderRadius: "4px" }}>
-        <h3 style={{ marginTop: 0, marginBottom: 12 }}>Saved Custom Paths ({paths.length})</h3>
+        <h3 style={{ marginTop: 0, marginBottom: 12 }}>Saved recordings ({paths.length})</h3>
         {paths.length === 0 ? (
-          <p style={{ opacity: 0.5 }}>No custom paths recorded yet. Use the Recorder to capture a path, then save it above.</p>
+          <p style={{ opacity: 0.5 }}>No recordings yet.</p>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {paths.map((p) => {
@@ -226,11 +241,16 @@ export default function CustomPathsPage() {
                     </select>
                     <button
                       className="btn"
+                      disabled={p.enabled === false}
                       onClick={() => void runNow(p)}
                       style={{ padding: "6px 12px", borderRadius: "4px", cursor: "pointer", fontSize: 13 }}
                     >
                       Run now
                     </button>
+                    <label style={{ display: "flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+                      <input type="checkbox" checked={p.enabled !== false} onChange={e => void setEnabled(p, e.target.checked)} />
+                      Enabled
+                    </label>
                     <button
                       className="btn"
                       onClick={() => void deletePath(p.id)}
@@ -275,6 +295,16 @@ export default function CustomPathsPage() {
                           style={{ width: 150, padding: "4px 8px", borderRadius: "4px" }}
                         />
                       </label>
+                      <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <input type="checkbox" checked={t.during_fishing} onChange={e => setTrig(p, { during_fishing: e.target.checked })} />
+                        Run after fishing sale
+                      </label>
+                      <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        Order
+                        <input className="form-input" type="number" min={0} step={1} value={t.order}
+                          onChange={e => setTrig(p, { order: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })}
+                          style={{ width: 65, padding: "4px 8px" }} />
+                      </label>
                       <button
                         className="btn btn-primary"
                         onClick={() => void saveTrigger(p)}
@@ -283,7 +313,7 @@ export default function CustomPathsPage() {
                         Save trigger
                       </button>
                       <span style={{ fontSize: 11.5, opacity: 0.55 }}>
-                        Runs on its own while the macro is running — waits until fishing, potion, Eden, obby etc. are idle.
+                        Lower order runs first. During fishing, automatic actions use the interval and wait for a completed catch and sale.
                       </span>
                     </div>
                   )}

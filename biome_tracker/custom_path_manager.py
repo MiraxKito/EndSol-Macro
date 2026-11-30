@@ -9,6 +9,8 @@ the default paths/ directory.
 """
 
 import json
+import math
+import tempfile
 import os
 import time
 from pathlib import Path
@@ -37,10 +39,12 @@ def _default_paths_dir() -> Path:
 
 
 DEFAULT_PATHS_DIR = _default_paths_dir()
+BUNDLED_PATHS_DIR = Path(__file__).resolve().parent.parent / "paths"
 
 # Map of feature keys to their default path filenames
 FEATURE_PATH_MAP = {
     "memory_match": "memory_match.json",
+    "fishing": "fishing.json",
     "quest_board": "quest_board.json",
     "obby": "obby.json",
     "eden": "eden.json",
@@ -52,10 +56,6 @@ FEATURE_LABELS = {
     "quest_board": "Quest Board",
     "obby": "Obby",
     "eden": "Eden Path",
-    # No bundled default file: fishing.py falls back to its built-in walk when
-    # no custom path is assigned. Recorded from the spawn point (right after
-    # the respawn sequence) to the player's own fishing spot — the walk to the
-    # fish seller stays built-in on purpose.
     "fishing": "Fishing Spot",
     # Potion Crafting (partial occupancy): walk to the crafting station
     # (Stella). The bundled default is paths/potion_station.json (recorded
@@ -89,7 +89,7 @@ def _client_rect_now() -> tuple[int, int, int, int] | None:
         return None
 
 
-def refit_path_events(events: list[dict], meta: dict | None) -> list[dict]:
+def refit_path_events(events: list[dict], meta: dict | None, *, current=None) -> list[dict]:
     """Move the mouse coordinates of a recorded path onto the current client
     area, so a path from another resolution does not drag the camera away.
     The walk itself is keyboard only and stays as it is.
@@ -105,7 +105,7 @@ def refit_path_events(events: list[dict], meta: dict | None) -> list[dict]:
         return events
     if rw <= 0 or rh <= 0:
         return events
-    cur = _client_rect_now()
+    cur = current or _client_rect_now()
     if not cur:
         return events
     cx, cy, cw, ch = cur
@@ -114,13 +114,19 @@ def refit_path_events(events: list[dict], meta: dict | None) -> list[dict]:
     out: list[dict] = []
     changed = False
     for ev in events:
-        if not isinstance(ev, dict) or str(ev.get("type", "")) != "mouse_move":
+        if not isinstance(ev, dict) or not str(ev.get("type", "")).startswith("mouse"):
             out.append(ev)
             continue
         try:
             x = float(ev.get("x", 0))
             y = float(ev.get("y", 0))
         except (TypeError, ValueError):
+            out.append(ev)
+            continue
+        if not math.isfinite(x) or not math.isfinite(y):
+            out.append(ev)
+            continue
+        if (x, y) == (0, 0) and ev.get("type") != "mouse_move":
             out.append(ev)
             continue
         new_ev = dict(ev)
@@ -145,6 +151,7 @@ def list_custom_paths() -> list[dict[str, Any]]:
                 "filename": f.name,
                 "feature": normalize_feature_name(meta.get("feature", "")),
                 "label": meta.get("label", f.stem),
+                "enabled": meta.get("enabled", True),
                 "created": meta.get("created", ""),
                 "event_count": len(data.get("events", [])),
                 "speed_multiplier": meta.get("speed_multiplier", 1.0),
@@ -160,20 +167,48 @@ def list_custom_paths() -> list[dict[str, Any]]:
     return result
 
 
-def get_custom_path(path_id: str) -> dict[str, Any] | None:
-    """Load a specific custom path by its ID (stem)."""
-    _ensure_dirs()
-    filepath = CUSTOM_PATHS_DIR / f"{path_id}.json"
-    if not filepath.exists():
-        return None
+def _custom_file(path_id: str) -> Path:
+    if not path_id or path_id in (".", "..") or any(ch in path_id for ch in "/\\:"):
+        raise ValueError("Invalid recording name")
+    return CUSTOM_PATHS_DIR / f"{path_id}.json"
+
+
+def _write_custom_file(filepath: Path, data: dict) -> None:
+    tmp = None
     try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=filepath.parent,
+                                         suffix=".tmp", delete=False) as file:
+            tmp = Path(file.name)
+            json.dump(data, file, indent=2)
+        os.replace(tmp, filepath)
+    finally:
+        if tmp:
+            tmp.unlink(missing_ok=True)
+
+
+def get_custom_path(path_id: str, *, refit: bool = True) -> dict[str, Any] | None:
+    _ensure_dirs()
+    try:
+        data = json.loads(_custom_file(path_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return None
-    if isinstance(data, dict) and isinstance(data.get("events"), list):
+    if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+        return None
+    if refit:
         data["events"] = refit_path_events(data["events"], data.get("meta") or {})
     return data
+
+
+def update_path_meta(path_id: str, **changes) -> dict[str, Any]:
+    filepath = _custom_file(path_id)
+    data = get_custom_path(path_id, refit=False)
+    if not data:
+        return {"success": False, "error": "Path not found"}
+    meta = data.setdefault("meta", {})
+    meta.update(changes)
+    _write_custom_file(filepath, data)
+    return {"success": True, "trigger": meta.get("trigger", {})}
+
 
 def save_custom_path(
     path_id: str,
@@ -196,15 +231,13 @@ def save_custom_path(
     preserves an existing auto-trigger on re-assignment.
     """
     _ensure_dirs()
-    filepath = CUSTOM_PATHS_DIR / f"{path_id}.json"
+    filepath = _custom_file(path_id)
+    old_meta = (get_custom_path(path_id, refit=False) or {}).get("meta") or {}
     if trigger is None:
-        try:
-            with open(filepath, "r", encoding="utf-8") as fh:
-                trigger = dict((json.load(fh).get("meta", {}) or {}).get("trigger") or {})
-        except Exception:
-            trigger = {}
+        trigger = old_meta.get("trigger") or {}
     meta = {
-        "feature": feature,
+        **old_meta,
+        "feature": normalize_feature_name(feature),
         "label": label or path_id,
         "created": created or datetime_now_iso(),
         "speed_multiplier": speed_multiplier,
@@ -226,8 +259,7 @@ def save_custom_path(
         "events": events,
     }
     try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        _write_custom_file(filepath, data)
         return True
     except Exception:
         return False
@@ -236,7 +268,7 @@ def save_custom_path(
 def delete_custom_path(path_id: str) -> bool:
     """Delete a custom path file."""
     _ensure_dirs()
-    filepath = CUSTOM_PATHS_DIR / f"{path_id}.json"
+    filepath = _custom_file(path_id)
     if filepath.exists():
         try:
             filepath.unlink()
@@ -247,38 +279,17 @@ def delete_custom_path(path_id: str) -> bool:
 
 
 def set_path_trigger(path_id: str, enabled: bool = False, interval_min: float = 0.0,
-                     biome: str = "") -> dict[str, Any]:
-    """Configure the AUTO TRIGGER of a free (unassigned) custom path.
-
-    - interval_min > 0: replay the path every N minutes while the macro runs;
-    - biome (e.g. "GLITCHED"): replay the path once every time this biome
-      becomes active;
-    - both can be set at once; enabled=False turns the trigger off.
-
-    The setting lives inside the path file (meta.trigger), so it survives
-    restarts without touching the global config."""
-    _ensure_dirs()
-    filepath = CUSTOM_PATHS_DIR / f"{path_id}.json"
-    data = get_custom_path(path_id)
-    if not data:
-        return {"success": False, "error": "Path not found"}
-    try:
-        interval_min = max(0.0, float(interval_min or 0.0))
-    except Exception:
-        interval_min = 0.0
-    meta = data.get("meta", {}) or {}
-    meta["trigger"] = {
+                     biome: str = "", during_fishing: bool = False, order: int = 0) -> dict[str, Any]:
+    interval = float(interval_min or 0)
+    if not math.isfinite(interval) or interval < 0:
+        raise ValueError("Invalid interval")
+    return update_path_meta(path_id, trigger={
         "enabled": bool(enabled),
-        "interval_min": interval_min,
+        "interval_min": interval,
         "biome": str(biome or "").strip().upper(),
-    }
-    data["meta"] = meta
-    try:
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        return {"success": True, "trigger": meta["trigger"]}
-    except Exception as exc:
-        return {"success": False, "error": str(exc)}
+        "during_fishing": bool(during_fishing),
+        "order": int(order),
+    })
 
 
 def list_triggered_paths() -> list[dict[str, Any]]:
@@ -289,12 +300,19 @@ def list_triggered_paths() -> list[dict[str, Any]]:
     those replay through their own feature instead."""
     out: list[dict[str, Any]] = []
     for cp in list_custom_paths():
-        if cp.get("feature"):
+        if cp.get("feature") or not cp.get("enabled", True):
             # Assigned paths replay through their own feature; a leftover
             # trigger on them must not double-fire.
             continue
         trig = cp.get("trigger") or {}
         if not trig.get("enabled"):
+            continue
+        try:
+            interval = float(trig.get("interval_min") or 0)
+            order = int(trig.get("order") or 0)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not math.isfinite(interval) or interval < 0:
             continue
         out.append({
             "id": cp["id"],
@@ -302,10 +320,12 @@ def list_triggered_paths() -> list[dict[str, Any]]:
             "feature": cp.get("feature", ""),
             "speed_multiplier": cp.get("speed_multiplier", 1.0),
             "recorded_nonvip": cp.get("recorded_nonvip"),
-            "interval_min": float(trig.get("interval_min") or 0.0),
+            "interval_min": interval,
             "biome": str(trig.get("biome") or ""),
+            "during_fishing": bool(trig.get("during_fishing")),
+            "order": order,
         })
-    return out
+    return sorted(out, key=lambda path: (path["order"], path["id"]))
 
 
 def load_path_for_feature_meta(feature: str) -> tuple[list[dict], dict | None]:
@@ -329,17 +349,21 @@ def load_path_for_feature_meta(feature: str) -> tuple[list[dict], dict | None]:
         key=lambda cp: 0 if cp.get("feature") == wanted else 1,
     )
     for cp in ordered:
-        if normalize_feature_name(cp.get("feature", "")) == wanted:
+        if wanted and cp.get("enabled", True) and normalize_feature_name(cp.get("feature", "")) == wanted:
             data = get_custom_path(cp["id"])
             if data and isinstance(data.get("events"), list) and data["events"]:
                 return data["events"], data.get("meta") or {}
 
     # 2. Fall back to default path
-    default_filename = FEATURE_PATH_MAP.get(feature)
+    default_filename = FEATURE_PATH_MAP.get(wanted)
     if not default_filename:
         return [], None
 
+    bundled = BUNDLED_PATHS_DIR / default_filename
     default_file = DEFAULT_PATHS_DIR / default_filename
+    if wanted in {"memory_match", "fishing"} or not default_file.is_file():
+        if bundled.is_file():
+            default_file = bundled
     if not default_file.exists():
         return [], None
 
@@ -352,7 +376,8 @@ def load_path_for_feature_meta(feature: str) -> tuple[list[dict], dict | None]:
             events = []
         # The mouse moves of the bundled paths are moved onto the current
         # client area, so they still line up on another resolution.
-        return refit_path_events(events, (data.get("meta") or {}) if isinstance(data, dict) else {}), None
+        meta = (data.get("meta") or {}) if isinstance(data, dict) else {}
+        return refit_path_events(events, meta), ({**meta, "bundled": True} if "recorded_nonvip" in meta else None)
     except Exception:
         return [], None
 
@@ -410,7 +435,7 @@ def load_path_for_feature_with_vip(feature: str, has_vip: bool = True) -> list[d
     # Custom paths always win
     custom = list_custom_paths()
     for cp in custom:
-        if cp.get("feature") == feature:
+        if cp.get("enabled", True) and cp.get("feature") == feature:
             data = get_custom_path(cp["id"])
             if data and isinstance(data.get("events"), list) and data["events"]:
                 return data["events"]
@@ -436,6 +461,79 @@ def load_path_for_feature_with_vip(feature: str, has_vip: bool = True) -> list[d
         return []
 
 
+def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
+    import autoit
+    import keyboard
+    from .coordinates import valid_client_point
+
+    keys = set()
+    buttons = set()
+    point = None
+    playback_at = time.monotonic()
+    try:
+        rows = [(float(event["t"]), event) for event in events]
+        rows.sort(key=lambda row: row[0])
+        if not rows or any(not math.isfinite(stamp) or stamp < 0 for stamp, _ in rows):
+            return False
+        last = rows[0][0]
+        for stamp, event in rows:
+            kind = event.get("type")
+            key = str(event.get("key", "")).lower()
+            moving = bool(keys.intersection({"w", "a", "s", "d"}))
+            playback_at += (stamp - last) * (walk_multiplier if moving else 1)
+            last = stamp
+            while can_run():
+                left = playback_at - time.monotonic()
+                if left <= 0:
+                    break
+                time.sleep(min(left, 0.03))
+            if not can_run():
+                return False
+            if kind in {"key_down", "key_up"}:
+                if not key or "+" in key or key in {"f1", "f2", "f3", "f4", "windows", "left windows", "right windows"}:
+                    continue
+                if kind == "key_down" and key not in keys:
+                    keyboard.press(key)
+                    keys.add(key)
+                elif kind == "key_up" and key in keys:
+                    keyboard.release(key)
+                    keys.remove(key)
+            elif kind in {"mouse_move", "mouse_down", "mouse_up", "mouse_wheel"}:
+                coordinates = (int(event.get("x", 0)), int(event.get("y", 0)))
+                if kind == "mouse_move" or coordinates != (0, 0):
+                    point = coordinates
+                if not valid_client_point(point, rect):
+                    return False
+                autoit.mouse_move(*point, speed=0)
+                if not can_run() or tuple(autoit.mouse_get_pos()) != point:
+                    return False
+                btn = str(event.get("button") or "").lower()
+                if kind == "mouse_down" and btn in {"left", "right", "middle"} and btn not in buttons:
+                    autoit.mouse_down(btn)
+                    buttons.add(btn)
+                elif kind == "mouse_up" and btn in buttons:
+                    autoit.mouse_up(btn)
+                    buttons.remove(btn)
+                elif kind == "mouse_wheel":
+                    delta = int(event.get("delta") or 0)
+                    if delta:
+                        autoit.mouse_wheel("up" if delta > 0 else "down", abs(delta))
+        return True
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+    finally:
+        for key in keys:
+            try:
+                keyboard.release(key)
+            except Exception:
+                pass
+        for button in buttons:
+            try:
+                autoit.mouse_up(button)
+            except Exception:
+                pass
+
+
 def save_recording_as_custom(
     events: list[dict],
     name: str,
@@ -451,7 +549,7 @@ def save_recording_as_custom(
     client_rect is the Roblox client area the recording was made on.
     """
     path_id = _sanitize_id(name)
-    save_custom_path(
+    if not save_custom_path(
         path_id=path_id,
         events=events,
         feature=feature,
@@ -459,7 +557,8 @@ def save_recording_as_custom(
         speed_multiplier=speed_multiplier,
         recorded_nonvip=recorded_nonvip,
         client_rect=client_rect,
-    )
+    ):
+        raise OSError("Could not save the recording")
     return path_id
 
 

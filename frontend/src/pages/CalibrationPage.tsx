@@ -359,7 +359,8 @@ export default function CalibrationPage() {
         const details = result?.validation_errors?.slice?.(0, 5)?.join("; ");
         const source = [result?.resolution, result?.scale, result?.mode].filter(Boolean).join(" ");
         const tail = result?.reprojected ? " Coordinates were re-fitted to your client area." : "";
-        setCalibrationStatus(result?.success ? `Imported ${result.count} calibration values${source ? ` from ${source}` : ""}. Backup: ${result.backup || "created"}.${tail}` : ((result?.error || "Import cancelled.") + (details ? ` ${details}` : "")));
+        const backup = result?.backup ? ` Backup updated: ${result.backup}.` : "";
+        setCalibrationStatus(result?.success ? `Imported ${result.count} calibration values${source ? ` from ${source}` : ""}.${backup}${tail}` : ((result?.error || "Import cancelled.") + (details ? ` ${details}` : "")));
         if (result?.success) {
             const latest = await window.pywebview?.api?.get_config?.();
             if (latest) setConfig(latest as AppConfig);
@@ -558,7 +559,7 @@ export default function CalibrationPage() {
             </div>
 
             <div className="card" style={{ marginBottom: "16px" }}>
-                <div className="card-header"><div className="card-icon">💾</div><div><h3>Custom Calibrations</h3><p>Export the current coordinates to a file named after the field, or import a calibration file picked in the file explorer. A backup is created before every import or preset replacement.</p></div></div>
+                <div className="card-header"><div className="card-icon">💾</div><div><h3>Custom Calibrations</h3><p>Export or import a calibration file. The macro keeps one backup of the coordinates before the last change made by an import or preset.</p></div></div>
                 <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
                     <button className="btn btn-accent" onClick={exportCalibrationFile}>Export calibration file</button>
                     <button className="btn" onClick={importCalibrationFile}>Import calibration file</button>

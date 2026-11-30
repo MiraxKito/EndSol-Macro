@@ -1,12 +1,14 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useContext } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import { useToast } from "../contexts/ToastContext";
 import { useT } from "../i18n";
+import { isTrackedBiome } from "../data/biomes";
+import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
 
 const GLITCH_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()[]{}<>?/\\|~`";
 
 // ── Biome categories (matches backend base_support.py) ──
-type BiomeCategoryKey = "weather" | "biome" | "rare" | "event" | "admin" | "other";
+type BiomeCategoryKey = "weather" | "biome" | "rare" | "event" | "concert" | "admin" | "other";
 
 const BIOME_CATEGORIES: Record<string, BiomeCategoryKey> = {
     NORMAL: "weather", WINDY: "weather", RAINY: "weather", SNOWY: "weather",
@@ -26,11 +28,12 @@ const CATEGORY_LABELS: Record<BiomeCategoryKey, string> = {
     biome: "Biomes",
     rare: "Rare",
     event: "Event (Limited)",
+    concert: "Concerts",
     admin: "Admin (Dev Event)",
     other: "Other / Unlisted",
 };
 
-const CATEGORY_ORDER: BiomeCategoryKey[] = ["weather", "biome", "rare", "event", "admin", "other"];
+const CATEGORY_ORDER: BiomeCategoryKey[] = ["weather", "biome", "rare", "event", "concert", "admin", "other"];
 
 const FALLBACK_BIOME_COLORS: Record<string, string> = {
     "WINDY": "#9ae5ff",
@@ -96,8 +99,9 @@ function GlitchText() {
     );
 }
 
-export default function StatsPage() {
-    const { config, error, sessionDuration, lastStartTime, isMacroRunning, biomeColors } = useConfig();
+export default function StatsPage({ active = true }: { active?: boolean }) {
+    const { config, error, sessionDuration, lastStartTime, isMacroRunning, biomeColors, biomeCatalog } = useConfig();
+    const effectQuality = useContext(PanelEffectsContext);
     const { showToast } = useToast();
     const t = useT();
     const [elapsedDisplay, setElapsedDisplay] = useState("00:00:00");
@@ -168,25 +172,20 @@ export default function StatsPage() {
     if (!config) return <div style={{ padding: "20px" }}>Loading stats...</div>;
 
     const biomeCounts = config.biome_counts || {};
-    const totalBiomes = Object.entries(biomeCounts)
-        .filter(([key]) => key !== "NORMAL")
-        .reduce((a, [, count]) => a + Number(count), 0);
-
     const merchantCounts = config.merchant_counts || {};
     const totalMerchants = Object.values(merchantCounts).reduce((a, b) => a + Number(b), 0);
 
-    // Group biomes by category — include ALL known biomes from BIOME_CATEGORIES (not just detected ones)
-    const allKnownBiomes = new Set([...Object.keys(BIOME_CATEGORIES), ...Object.keys(biomeCounts)]);
-    allKnownBiomes.delete("NORMAL");
-    const grouped: Record<BiomeCategoryKey, string[]> = { weather: [], biome: [], rare: [], event: [], admin: [], other: [] };
+    const allKnownBiomes = new Set([...Object.keys(BIOME_CATEGORIES), ...Object.keys(biomeCatalog)].filter(isTrackedBiome));
+    const grouped: Record<BiomeCategoryKey, string[]> = { weather: [], biome: [], rare: [], event: [], concert: [], admin: [], other: [] };
     for (const biome of allKnownBiomes) {
-        const cat = BIOME_CATEGORIES[biome] || "other";
-        grouped[cat].push(biome);
+        const category = biomeCatalog[biome]?.category || BIOME_CATEGORIES[biome];
+        const group = CATEGORY_ORDER.find(key => key === category) ?? "other";
+        grouped[group].push(biome);
     }
-    // Sort within each group
-    for (const cat of CATEGORY_ORDER) {
-        grouped[cat].sort();
-    }
+    const displayName = (name: string) => biomeCatalog[name]?.display_name || name;
+    for (const group of Object.values(grouped)) group.sort((a, b) => displayName(a).localeCompare(displayName(b)));
+    const totalConcerts = grouped.concert.reduce((sum, name) => sum + Number(biomeCounts[name] || 0), 0);
+    const totalBiomes = [...allKnownBiomes].reduce((sum, name) => sum + Number(biomeCounts[name] || 0), 0) - totalConcerts;
 
     return (
         <>
@@ -225,6 +224,12 @@ export default function StatsPage() {
                         <div className="stat-value">{totalMerchants.toLocaleString()}</div>
                         <div className="stat-label">{t("Merchants Found")}</div>
                     </div>
+                    {grouped.concert.length > 0 && (
+                        <div className="stat-card">
+                            <div className="stat-value">{totalConcerts.toLocaleString()}</div>
+                            <div className="stat-label">{t("Concerts Found")}</div>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -233,14 +238,14 @@ export default function StatsPage() {
                 const biomes = grouped[cat];
                 if (biomes.length === 0) return null;
                 return (
-                    <div className="card" key={cat}>
+                    <div className="card" key={cat} id={cat === "concert" ? "concert-stats" : undefined}>
                         <div className="card-header">
                             <div className="card-icon">
-                                {cat === "weather" ? "🌤️" : cat === "biome" ? "🗺️" : cat === "rare" ? "💎" : cat === "event" ? "🎪" : cat === "admin" ? "🔧" : "❓"}
+                                {cat === "weather" ? "🌤️" : cat === "biome" ? "🗺️" : cat === "rare" ? "💎" : cat === "event" ? "🎪" : cat === "concert" ? "♫" : cat === "admin" ? "🔧" : "❓"}
                             </div>
                             <div>
                                 <h3>{t(CATEGORY_LABELS[cat])}</h3>
-                                <p>{biomes.length} biome{biomes.length !== 1 ? "s" : ""} discovered</p>
+                                {cat !== "concert" && <p>{biomes.length} biome{biomes.length !== 1 ? "s" : ""} discovered</p>}
                             </div>
                         </div>
 
@@ -249,7 +254,7 @@ export default function StatsPage() {
                                 <div key={name} className="stat-card">
                                     <div className="stat-value">{biomeCounts[name] || 0}</div>
                                     <div className="stat-label" style={{ color: getBiomeColor(name) }}>
-                                        {name === "GLITCHED" ? <GlitchText /> : name}
+                                        {name === "GLITCHED" && active && effectQuality === "full" ? <GlitchText /> : displayName(name)}
                                     </div>
                                 </div>
                             ))}

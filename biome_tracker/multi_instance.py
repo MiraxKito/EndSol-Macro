@@ -1798,6 +1798,11 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
     qualifying aura alerts carry the same Discord mention pings as the main
     loop (@everyone for the ultra-rares, per-biome / aura_user_id otherwise)."""
     import re as _re
+    from .base_support import (
+        NON_BIOME_DIMENSIONS, NON_BIOME_STATES, biome_display_name, biome_label_from_presence, canonical_biome_name,
+        special_message_biomes,
+    )
+
     state = _INSTANCE_STATE.setdefault(pid, {})
     # Alerts are labeled with the ACCOUNT NAME when it is known - PIDs mean
     # nothing to a human reading Discord. The account is a dedicated embed
@@ -1805,6 +1810,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
     # X" / "✨ Aura equipped: Y"), so instance alerts read exactly like
     # main-loop alerts apart from that line.
     label = f"Instance {order}"
+    uname = ""
     try:
         uname = _log_username(str(state.get("log_file") or ""))
         if uname:
@@ -1819,25 +1825,28 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
     join_line = f"\n[Join Server]({join_link})" if join_link else ""
     for line in lines:
         try:
-            if "[BloxstrapRPC]" in line and '"largeImage"' in line:
-                m = _re.search(
-                    r'"largeImage"\s*:\s*\{[^}]*"hoverText"\s*:\s*"([^"]+)"', line)
-                if m:
-                    biome = m.group(1).strip().upper()
-                    if biome and biome != state.get("biome"):
+            if "[BloxstrapRPC]" in line and _re.search(r'"state"\s*:\s*"Equipped', line):
+                biome = canonical_biome_name(biome_label_from_presence(line))
+                catalog = getattr(_TRACKER, "biome_data", {})
+                if biome in NON_BIOME_DIMENSIONS or biome == "NORMAL":
+                    state["biome"] = None
+                elif biome and biome not in NON_BIOME_STATES | {"TIME"}:
+                    if biome not in catalog:
+                        if _TRACKER:
+                            _TRACKER._request_biome_refresh(unknown=True)
+                    elif biome != state.get("biome"):
                         state["biome"] = biome
-                        state["last_event"] = f"biome {biome}"
-                        if _rare_biomes_only():
-                            from .base_support import special_message_biomes
-                            hot = biome in special_message_biomes
-                        else:
-                            hot = True
-                        if hot:
-                            from .base_support import discord_timestamp
+                        concert = catalog[biome].get("category") == "concert"
+                        name = biome_display_name(biome)
+                        state["last_event"] = f"{'concert' if concert else 'biome'} {name}"
+                        mode = _TRACKER.config.get("biome_notifier", {}).get(biome, "Message")
+                        hot = not _rare_biomes_only() or biome in special_message_biomes
+                        if hot and (not concert or mode != "None"):
                             unix_ts = int(time.time())
                             stamp = f"<t:{unix_ts}:F> (<t:{unix_ts}:R>)"
+                            kind = "Concert" if concert else "Biome"
                             _send_instance_alert(
-                                f"{stamp}\n> ## Biome Started - {biome}\n{account_line}{join_line}",
+                                f"{stamp}\n> ## {kind} Started - {name}\n{account_line}{join_line}",
                                 color=0x4aff65,
                                 content=_instance_biome_ping(biome))
                         continue

@@ -116,7 +116,7 @@ RARE_BIOMES = {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}
 # presence states, and old builds seeded a TIME key into user configs. Keep the
 # name out of every user-facing list while still tolerating it inside the log
 # parser (NON_BIOME_STATES there).
-NON_BIOME_NAMES = {"NORMAL", "TIME", "DAYTIME", "NIGHTTIME"}
+NON_BIOME_NAMES = {"NORMAL", "TIME", "DAYTIME", "NIGHTTIME", "LIMBO", "THE LIMBO"}
 
 
 def is_real_biome_name(name) -> bool:
@@ -126,8 +126,9 @@ def is_real_biome_name(name) -> bool:
         return False
 
 
-def _purge_time_pseudo_biome(data: dict) -> bool:
-    """Drop legacy TIME keys so the pickers stop offering a fake biome."""
+def _normalize_biome_keys(data: dict) -> bool:
+    from .base_support import CONCERT_NAMES, canonical_biome_name
+
     if not isinstance(data, dict):
         return False
     changed = False
@@ -143,17 +144,35 @@ def _purge_time_pseudo_biome(data: dict) -> bool:
         "individual_biome_pop_list",
         "custom_rare_biome_overrides",
         "biome_icon_overrides",
+        "custom_biome_overrides",
+        "custom_webhook_messages",
     ):
         block = data.get(key)
         if isinstance(block, dict):
-            for name in [n for n in block if str(n).strip().upper() == "TIME"]:
-                block.pop(name, None)
-                changed = True
+            for name in list(block):
+                canonical = canonical_biome_name(name)
+                if canonical != "NORMAL" and canonical in NON_BIOME_NAMES:
+                    block.pop(name)
+                    changed = True
+                elif canonical in CONCERT_NAMES and canonical != name:
+                    value = block.pop(name)
+                    if key == "biome_counts" and type(value) is int and type(block.get(canonical)) is int:
+                        block[canonical] += value
+                    else:
+                        block.setdefault(canonical, value)
+                    changed = True
     for key in ("disabled_biomes_br_sc", "auto_roll_biome_list"):
         block = data.get(key)
         if isinstance(block, list):
-            kept = [n for n in block if str(n).strip().upper() != "TIME"]
-            if len(kept) != len(block):
+            kept = []
+            for name in block:
+                canonical = canonical_biome_name(name)
+                if canonical in NON_BIOME_NAMES - {"NORMAL"}:
+                    continue
+                name = canonical if canonical in CONCERT_NAMES else name
+                if name not in kept:
+                    kept.append(name)
+            if kept != block:
                 data[key] = kept
                 changed = True
     return changed
@@ -446,25 +465,21 @@ def _merge_user_data_into_defaults(old_cfg: dict, new_cfg: dict, defaults: dict)
     return out
 
 
-def _write_config(path: Path, cfg: dict) -> None:
-    """Atomic write plus one rolling last-good copy.
-
-    The previous file is kept as config.json.last_good before every replace,
-    so a bad write (or a test harness) can never leave the user with only the
-    new content.
-    """
+def _write_config(path: Path, cfg: dict, *, keep_last_good: bool = True) -> None:
+    """Write JSON atomically, optionally keeping a copy of the previous file."""
     try:
-        if path.exists():
+        if keep_last_good and path.exists():
             import shutil as _shutil
             _shutil.copy2(path, path.with_name(path.name + ".last_good"))
     except Exception:
         pass
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(
-        json.dumps(cfg, indent=4, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    _os.replace(str(tmp), str(path))
+    fd, tmp = _tempfile.mkstemp(prefix="config_", suffix=".tmp", dir=path.parent)
+    try:
+        with _os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(cfg, indent=4, ensure_ascii=False) + "\n")
+        _os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
 def ensure_workspace_files() -> None:
@@ -597,12 +612,7 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     if not isinstance(data, dict):
         return {}
     retired_removed = _remove_retired_config_keys(data)
-    # Old builds offered "TIME" as a biome; it is not one. Purge it from every
-    # stale user map before defaults are merged back in.
-    try:
-        _purge_time_pseudo_biome(data)
-    except Exception:
-        pass
+    retired_removed = _normalize_biome_keys(data) or retired_removed
     # A fresh/legacy config with zero coordinates is upgraded to the selected
     # built-in windowed template. Existing normalized calibrations are sacred.
     try:
@@ -626,12 +636,13 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     if "webhook_url" not in data and "webhook_urls" in data:
         data["webhook_url"] = data.get("webhook_urls")
     try:
-        from .defaults import get_default_config, normalize_sol_book_cache_mb
+        from .defaults import get_default_config, normalize_panel_effect_quality, normalize_sol_book_cache_mb
         defaults = get_default_config()
         for k, v in defaults.items():
             if k not in data:
                 data[k] = v
         data["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(data["sol_book_media_cache_mb"])
+        data["panel_effect_quality"] = normalize_panel_effect_quality(data["panel_effect_quality"])
     except Exception:
         pass
     try:

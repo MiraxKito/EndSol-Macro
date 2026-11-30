@@ -161,8 +161,8 @@ export default function FishingPage() {
                 )}
 
                 <ToggleSwitch
-                    label="Fishing failsafe (rejoin if timeout)"
-                    description="If restarting the fishing route does not fix a stall, request a rejoin through Auto Reconnect."
+                    label="Fishing failsafe (two missed routes)"
+                    description="If fishing is still undetected 60 seconds after each of two consecutive routes, request a rejoin through Auto Reconnect."
                     checked={fishingFailsafe}
                     onChange={handleFishingFailsafeToggle}
                 />

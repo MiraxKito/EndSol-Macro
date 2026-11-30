@@ -4,8 +4,8 @@ interface SidebarProps {
   isGlitching: boolean;
   macroVersion: string;
   customTheme?: any;
+  adoTheme?: boolean;
 }
-import GlitchOverlay from "./GlitchOverlay";
 import { useGlitchText } from "../hooks/useGlitchText";
 import { useEffect, useRef } from "react";
 import { useT } from "../i18n";
@@ -67,7 +67,7 @@ const navItems = [
   { id: "autopopbuff", label: "Auto Pop Buff", icon: "🧪" },
   { id: "auras", label: "Auras", icon: "✨" },
   { id: "movements", label: "Movements", icon: "🗺️" },
-  { id: "custompaths", label: "Custom Paths", icon: "🛤️" },
+  { id: "custompaths", label: "Custom Functions", icon: "🛤️" },
   { id: "potioncraft", label: "Potion Crafting", icon: "🧪" },
   { id: "otherfeatures", label: "Other Features", icon: "🔧" },
   { id: "multiinstances", label: "Multiple-Instances", icon: "🖥️", disabled: false },
@@ -87,6 +87,7 @@ export default function Sidebar({
   isGlitching,
   macroVersion,
   customTheme,
+  adoTheme,
 }: SidebarProps) {
   const t = useT();
   const labels = customTheme?.custom_labels || {};
@@ -130,7 +131,6 @@ export default function Sidebar({
 
   return (
     <div className="sidebar" style={{ position: "relative" }}>
-      {isGlitching && <GlitchOverlay />}
       <div className="sidebar-brand">
         <img
           src={endsolIcon}
@@ -146,6 +146,7 @@ export default function Sidebar({
         <div>
           <h1>{title}</h1>
           <div className="version">{version}</div>
+          {adoTheme && <div className="ado-theme-banner">Ado’s Takeover</div>}
         </div>
       </div>
 

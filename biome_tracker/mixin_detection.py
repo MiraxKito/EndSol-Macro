@@ -283,7 +283,6 @@ class DetectionMixin:
                                 "reachable": False,
                                 "error": "Fandom unavailable — using the last verified Fandom cache",
                             }
-                            print(f"[Fandom] Offline: using last verified biome cache ({len(data)} records)")
                     except Exception:
                         pass
                 if not data:
@@ -294,9 +293,6 @@ class DetectionMixin:
                         "reachable": False,
                         "error": fandom_error or "Fandom unavailable — using the bundled Fandom snapshot",
                     }
-            if metadata_source == "fandom":
-                print(f"[Fandom] Loaded {len(data)} biome records at startup")
-
             # Seasonal event flags are fixed locally; no remote kill-switch.
             events = {"april_fools": False}
         else:
@@ -447,13 +443,10 @@ class DetectionMixin:
         # Hidden biomes (passive mechanics like TIME) never reach the UI,
         # stats, or webhooks — they stay in the parse output for aura links.
         # The name check also covers stale caches written before the flag.
-        try:
-            from .base_support import NON_BIOME_STATES
-        except Exception:
-            NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
         data = {
-            k: v for k, v in data.items()
-            if not (isinstance(v, dict) and (v.get("hidden") or k.strip().upper() in NON_BIOME_STATES or k.strip().upper() == "TIME"))
+            canonical_biome_name(k): v for k, v in data.items()
+            if isinstance(v, dict) and not v.get("hidden")
+            and canonical_biome_name(k) not in NON_BIOME_STATES | NON_BIOME_DIMENSIONS | {"TIME"}
         }
 
         # Final sanitation for icons/previews: the bundled snapshot's older
@@ -551,12 +544,17 @@ class DetectionMixin:
                         img.save(filename)
                         sent = True
                     if sent and filename and os.path.exists(filename):
-                        self.send_aura_screenshot_webhook(filename)
+                        if force:
+                            threading.Thread(target=self.send_aura_screenshot_webhook, args=(filename,), daemon=True).start()
+                        else:
+                            self.send_aura_screenshot_webhook(filename)
                         self.last_aura_screenshot_time = datetime.now()
-                    autoit.mouse_click("left", inventory_close_button[0], inventory_close_button[1], 1, speed=3)
-                    time.sleep(0.67)
                 except Exception as e:
                     self.error_logging(e, "Error taking/sending forced aura screenshot")
+                finally:
+                    if self.is_roblox_focused():
+                        autoit.mouse_click("left", inventory_close_button[0], inventory_close_button[1], 1, speed=3)
+                        time.sleep(0.67)
         except Exception as e:
             self.error_logging(e, "Error in take_aura_screenshot_now")
 
@@ -900,6 +898,7 @@ class DetectionMixin:
         # Never replay historical log entries: starting the macro must not
         # re-detect auras/biomes that were rolled before it was running
         # (this is how a stale "Celestial" could be announced at startup).
+        self._pending_biome_observation = None
         try:
             _latest_log = self.get_latest_log_file()
             if _latest_log and os.path.exists(_latest_log):
@@ -1014,6 +1013,7 @@ class DetectionMixin:
             self._reconnect_in_progress = False
             self._join_pending = False
             self._fishing_rejoin_requested = False
+            self._remote_rejoin_requested = False
             self._pending_fishing_failsafe_rejoin = False
             self._potion_return_to_station = False
             self.has_sent_disconnected_message = False
@@ -1859,6 +1859,7 @@ class DetectionMixin:
                 time.sleep(0.25)
             if not self.config.get("auto_update_biome_aura_data", True) and not self.config.get("auto_update_biome_data", True):
                 return
+            self._request_biome_refresh()
             if self.config.get("auto_update_biome_aura_data", True):
                 try:
                     auras = self.load_auras_json()
@@ -1870,26 +1871,56 @@ class DetectionMixin:
                         self.append_log(f"[Fandom] Auras refreshed in the background ({len(auras)} records).")
                 except Exception as exc:
                     self.error_logging(exc, "_background_wiki_refresh: auras")
-            if self.config.get("auto_update_biome_data", True):
-                try:
-                    biomes = self.load_biome_data()
-                    if isinstance(biomes, dict) and biomes:
-                        self.biome_data = biomes
-                        for name in biomes:
-                            if name != "NORMAL":
-                                self.config.setdefault("biome_notifier", {}).setdefault(name, "Message")
-                            if name not in self.last_sent:
-                                self.last_sent[name] = datetime.min
-                            if name not in self.biome_counts:
-                                self.biome_counts[name] = 0
-                        self.append_log(f"[Fandom] Biomes refreshed in the background ({len(biomes)} records).")
-                except Exception as exc:
-                    self.error_logging(exc, "_background_wiki_refresh: biomes")
         except Exception as exc:
             try:
                 self.error_logging(exc, "_background_wiki_refresh")
             except Exception:
                 pass
+
+    def _request_biome_refresh(self, *, unknown=False):
+        if not self.config.get("auto_update_biome_data", True):
+            return
+        lock = self._biome_refresh_lock
+        if not lock.acquire(blocking=False):
+            return
+        now = time.monotonic()
+        if self._biome_refresh_failed or (unknown and self._biome_refresh_for_unknown):
+            delay = 90
+        else:
+            delay = 0 if unknown else 1800
+        if self._biome_refresh_started is not None and now - self._biome_refresh_started < delay:
+            lock.release()
+            return
+        self._biome_refresh_started = now
+        self._biome_refresh_for_unknown = unknown
+        try:
+            threading.Thread(target=self._refresh_biome_catalog, name="BiomeWikiRefresh", daemon=True).start()
+        except Exception:
+            lock.release()
+            raise
+
+    def _refresh_biome_catalog(self):
+        try:
+            data = self.load_biome_data()
+            self._biome_refresh_failed = self._biome_source_status.get("source") != "fandom"
+            if self._biome_refresh_failed:
+                return
+            new_names = data.keys() - self.biome_data.keys()
+            for name in new_names - {"NORMAL"}:
+                self.config.setdefault("biome_notifier", {}).setdefault(name, "Message")
+            self.biome_data = {**self.biome_data, **data}
+            self._fandom_biomes_wikitext_cache = self._fandom_biome_wikitext
+            self._fandom_biome_detail_cache = {}
+            if new_names:
+                self.append_log("[Fandom] Added biomes: " + ", ".join(map(biome_display_name, sorted(new_names))))
+            callback = getattr(self, "on_stats_update", None)
+            if callable(callback):
+                callback()
+        except Exception as exc:
+            self._biome_refresh_failed = True
+            self.error_logging(exc, "Could not refresh the Fandom biome catalog.")
+        finally:
+            self._biome_refresh_lock.release()
 
     @staticmethod
     def _repair_known_aura_metadata(data):
@@ -2736,7 +2767,7 @@ class DetectionMixin:
         ==={{Biome|X}}=== heading (the same rule the thumbnail parser uses),
         and the biome's own theme music is embedded inside its section body.
         """
-        name = str(biome_name or "").strip()
+        name = canonical_biome_name(biome_name)
         if not name:
             return {"error": "Empty biome name"}
         src = getattr(self, "biome_data", None)
@@ -2755,41 +2786,12 @@ class DetectionMixin:
         if not text:
             return {"error": "Fandom Biomes page unavailable"}
 
-        pattern = re.compile(r"(?m)^=+\s*([^=].*?)\s*=+\s*$")
-        matches = list(pattern.finditer(text))
-        heads = [(m.group(1).strip(), m.start(), m.end()) for m in matches]
-
-        def _canon(s):
-            return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
-
-        def _heading_biome(raw):
-            if "{{Biome" not in raw:
-                return None
-            inner = raw.replace("{{", "").replace("}}", "")
-            parts = [p.strip() for p in inner.split("|") if p.strip()]
-            if len(parts) >= 2 and parts[0].lower() == "biome":
-                return parts[1]
-            return parts[0] if parts else None
-
-        target = _canon(name)
-        if not target:
-            return {"error": "Biome name is not matchable"}
-        idx = None
-        for i, (raw_head, _s, _e) in enumerate(heads):
-            bn = _heading_biome(raw_head)
-            if bn and _canon(bn) and _canon(bn) == target:
-                idx = i
-                break
-        if idx is None:
-            # NORMAL has no {{Biome|...}} template on the wiki — its section
-            # is a plain "Normal" heading. TIME is hidden and never requested.
-            if target == "normal":
-                for i, (raw_head, _s, _e) in enumerate(heads):
-                    if "{{Biome" not in raw_head and _canon(raw_head) == "normal":
-                        idx = i
-                        break
+        heads = [(key, heading.start(), heading.end()) for heading, key, _ in self._biome_page_headings(text)]
+        idx = next((i for i, (key, _, _) in enumerate(heads) if key == name), None)
         if idx is None:
             return {"error": "Biome section not found on the Fandom Biomes page"}
+        concert = entry.get("category") == "concert"
+        asset_name = entry.get("display_name") or name
 
         # Images live right before the heading; limit the look-back window so
         # the previous biome's body text stays out of the gallery.
@@ -2819,7 +2821,9 @@ class DetectionMixin:
                     if seg and not re.fullmatch(r"(?:thumb|right|left|center|frameless|border|\d+px|upright[=.\d]*|class=[^\s]*)", seg, re.I):
                         cap = seg
                         break
-            if not self._biome_image_ok(base, cap, name):
+            if concert and not self._name_matches_biome(base, asset_name):
+                return
+            if not self._biome_image_ok(base, cap, asset_name):
                 return
             seen.add(base.lower())
             human = re.sub(r"\.[a-z0-9]+$", "", base, flags=re.I)
@@ -2853,13 +2857,13 @@ class DetectionMixin:
                     entry["cutscene_note"] = cap
                 break
 
-        if not entry.get("music_url"):
+        if not concert and not entry.get("music_url"):
             m_audio = re.search(r"\[\[File:([^\]\]]+\.(?:ogg|oga|mp3|wav))", body, re.I)
             if m_audio:
                 audio = m_audio.group(1).split("|")[0].strip()
                 entry["music_url"] = self._FANDOM_WIKI_URL + "Special:FilePath/" + audio.replace(" ", "_")
                 entry["music_file"] = audio
-        if not entry.get("music_url"):
+        if not concert and not entry.get("music_url"):
             # Event biomes (Pumpkin Moon, Graveyard, …) embed no audio in
             # their Biomes-page section — the wiki documents every track on
             # the "Sound Tracks" page ("Biomes, Weathers and Time").
@@ -2987,13 +2991,41 @@ class DetectionMixin:
             return re.sub(r"\s+", " ", raw).upper()
 
     @classmethod
-    def _biome_category_for(cls, canonical):
-        for cat, names in cls._BIOME_CATEGORY_SETS.items():
-            if canonical in names:
-                return cat
-        # Unknown/new biomes default to the regular biome group, not weather —
-        # the wiki's weather tab only covers Windy/Snowy/Rainy.
-        return "biome"
+    def _biome_page_headings(cls, text):
+        concert_tab = re.search(
+            r"^\{\{#tag:tabber\|Ado['’]s Takeover\s*=.*?^\}\}[ \t]*\r?\n[ \t]*</tabber>",
+            text, re.I | re.M | re.S,
+        )
+        groups = {
+            "biomes": "biome",
+            "weather": "weather",
+            "rare biomes": "rare",
+            "event biomes": "event",
+            "developer/admin abuse biomes": "admin",
+        }
+        group = ""
+        headings = []
+        for heading in re.finditer(r"(?m)^(={2,6})[ \t]*([^=\r\n].*?)[ \t]*\1[ \t]*\r?$", text):
+            level = len(heading[1])
+            raw = heading[2].strip()
+            if level == 2:
+                group = groups.get(raw.casefold(), "")
+            template = re.match(r"\{\{\s*Biome\s*\|\s*([^}|]+)", raw, re.I)
+            in_concert_tab = concert_tab and concert_tab.start() <= heading.start() < concert_tab.end()
+            category = ""
+            name = ""
+            if template or raw in {"Normal", "Time"} or (level == 3 and (group or in_concert_tab)):
+                name = cls._biome_canonical_name(template[1] if template else raw)
+                if name in NON_BIOME_DIMENSIONS or name in NON_BIOME_STATES:
+                    name = ""
+                if name:
+                    category = get_biome_category(name)
+                    if (in_concert_tab and level == 3) or name in CONCERT_NAMES:
+                        category = "concert"
+                    elif category == "other":
+                        category = group or "biome"
+            headings.append((heading, name, category))
+        return headings
 
     @staticmethod
     def _biome_clean_text(value):
@@ -3022,35 +3054,22 @@ class DetectionMixin:
         """
         text = str(wikitext or "")
         results = {}
-        pattern = re.compile(r"(?m)^=+\s*([^=].*?)\s*=+\s*$")
-        matches = list(pattern.finditer(text))
+        headings = self._biome_page_headings(text)
         sections = []
-        for i, mm in enumerate(matches):
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            sections.append((mm.group(1).strip(), text[mm.end():end]))
-
-        def extract_heading_name(raw):
-            if "{{Biome" in raw:
-                inner = raw.replace("{{", "").replace("}}", "").strip()
-                parts = [p.strip() for p in inner.split("|") if p.strip()]
-                if len(parts) >= 2 and parts[0].lower() == "biome":
-                    return parts[1]
-                if parts:
-                    return parts[0]
-            return raw
-
-        def is_biome_heading(raw):
-            return raw in ("Normal", "Time") or "{{Biome" in raw
+        for i, (heading, name, category) in enumerate(headings):
+            end = headings[i + 1][0].start() if i + 1 < len(headings) else len(text)
+            sections.append((name, category, text[heading.end():end]))
 
         def parse_number(s):
             return int(s.replace(",", ""))
 
-        def parse_section(name_canon, body, image_tail):
+        def parse_section(name_canon, category, body, image_tail):
+            concert = category == "concert"
             entry = {
                 "name": name_canon,
                 "color": "",
                 "chat_message": "",
-                "category": self._biome_category_for(name_canon),
+                "category": category,
                 "spawn_chance": "",
                 "duration": "",
                 "how_to_get": "",
@@ -3060,6 +3079,9 @@ class DetectionMixin:
                 "image_file": "",
                 "fandom_page": self._FANDOM_WIKI_URL + name_canon.replace(" ", "_"),
             }
+            if concert:
+                entry["display_name"] = biome_display_name(name_canon)
+                entry["fandom_page"] = self._FANDOM_WIKI_URL + "Biomes#Event_Biomes"
             chat = re.search(r'<font[^>]*color="#([0-9a-fA-F]{6})"[^>]*>\s*\[([^\]]+)\]:\s*(.*?)</font>', body, re.S)
             if chat:
                 entry["color"] = "#" + chat.group(1).upper()
@@ -3072,6 +3094,8 @@ class DetectionMixin:
             imgs = re.findall(r"\[\[File:([^\]|]+)(?:\|([^\]]*))?\]\]", image_tail)
             picked = ""
             for f_name, f_cap in reversed(imgs):
+                if concert and not self._name_matches_biome(f_name, entry["display_name"]):
+                    continue
                 if self._biome_image_ok(f_name, f_cap, name_canon):
                     picked = f_name.strip()
                     break
@@ -3285,12 +3309,11 @@ class DetectionMixin:
                 })
             return entry
 
-        for i, (raw_head, body) in enumerate(sections):
-            if not is_biome_heading(raw_head):
+        for i, (name, category, body) in enumerate(sections):
+            if not name:
                 continue
-            name = self._biome_canonical_name(extract_heading_name(raw_head))
-            tail = sections[i - 1][1][-600:] if i > 0 else ""
-            parsed = parse_section(name, body, tail)
+            tail = sections[i - 1][2][-600:] if i > 0 else ""
+            parsed = parse_section(name, category, body, tail)
             if name in results:
                 first = results[name]
                 for key in ("color", "chat_message", "spawn_chance", "duration", "breakthrough_multiplier"):
@@ -3308,15 +3331,14 @@ class DetectionMixin:
                 results[name] = parsed
 
         # second pass: biomes whose image sits before an earlier non-biome heading
-        for i, (raw_head, _body) in enumerate(sections):
-            if not is_biome_heading(raw_head):
+        for i, (name, category, _body) in enumerate(sections):
+            if not name or category == "concert":
                 continue
-            name = self._biome_canonical_name(extract_heading_name(raw_head))
             if not results.get(name, {}).get("image_file"):
                 for j in range(i - 1, -1, -1):
-                    if is_biome_heading(sections[j][0]):
+                    if sections[j][0]:
                         break
-                    tail = sections[j][1][-600:]
+                    tail = sections[j][2][-600:]
                     imgs = re.findall(r"\[\[File:([^\]|]+)(?:\|([^\]]*))?\]\]", tail)
                     picked = ""
                     for f_name, f_cap in reversed(imgs):
@@ -3327,8 +3349,7 @@ class DetectionMixin:
                         results[name]["image_file"] = picked
                         results[name]["thumbnail_url"] = self._FANDOM_WIKI_URL + "Special:FilePath/" + picked.replace(" ", "_")
                         break
-        # TIME is a passive day/night cycle, not a detectable biome — never
-        # surface it in biome lists, stats, or webhooks.
+        # Time sections are kept for wiki parsing only.
         if "TIME" in results:
             results["TIME"]["hidden"] = True
         return results
@@ -4022,64 +4043,67 @@ class DetectionMixin:
 
     def check_biome_in_logs(self):
         try:
-            # The relaunch writes presence lines while the client is still
-            # booting; those are not live biomes and must never reach the
-            # webhooks.
             if getattr(self, "reconnecting_state", False):
+                self._pending_biome_observation = None
                 return
             log_file_path = self.get_latest_log_file()
+            if not log_file_path:
+                return
             log_lines = self.read_log_file(log_file_path)
 
             for line in reversed(log_lines):
-                if "[BloxstrapRPC]" in line and '"largeImage"' in line:
-                    # On the menu screen the place also sets largeImage to the
-                    # last biome ("In Main Menu" + hoverText "NORMAL"), so the
-                    # hoverText alone is not a biome change. Only the Equipped
-                    # presence proves the biome is live.
-                    if not re.search(r'"state"\s*:\s*"Equipped', line):
-                        return
-                    match = re.search(r'"largeImage"\s*:\s*\{[^}]*"hoverText"\s*:\s*"([^"]+)"', line)
-                    if match:
-                        try:
-                            from .base_support import (
-                                NON_BIOME_STATES, biome_display_name, canonical_biome_name)
-                        except Exception:
-                            NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
-                            canonical_biome_name = lambda v: str(v or "").strip().upper()
-                            biome_display_name = canonical_biome_name
-                        # Red Full Moon arrives under several spellings; the
-                        # same biome must never be counted twice.
-                        biome = canonical_biome_name(match.group(1).strip().upper())
-                        if not biome or biome in NON_BIOME_STATES or biome.strip().upper() == "TIME":
-                            # TIME is the day/night cycle, not an event biome.
-                            return
+                if "[BloxstrapRPC]" not in line or '"largeImage"' not in line:
+                    continue
+                if not re.search(r'"state"\s*:\s*"Equipped', line):
+                    self._pending_biome_observation = None
+                    return
+                biome = canonical_biome_name(biome_label_from_presence(line))
+                if not biome:
+                    continue
+                if biome in NON_BIOME_STATES | {"TIME"}:
+                    break
+                if biome in NON_BIOME_DIMENSIONS:
+                    self._pending_biome_observation = None
+                    self._suspend_biome_actions()
+                    return
+                self._pending_biome_observation = (log_file_path, biome)
+                break
 
-                        if biome not in self.biome_data:
-                            print(f"New unlisted biome detected from RPC: {biome_display_name(biome)}")
-                            try:
-                                self.append_log(f"Auto-loaded new unlisted biome: {biome_display_name(biome)}")
-                            except Exception: pass
-                            
-                            self.biome_data[biome] = {
-                                "color": "0xffffff",
-                                # No foreign placeholder art: the icon stays
-                                # empty until the wiki has real pictures.
-                                "thumbnail_url": ""
-                            }
-                            
-                        # Set "Message" default for event biome whenever sol dev added to da game 
-                        if biome not in self.config["biome_notifier"] and biome not in rare_biomes and biome != "NORMAL":
-                            self.config["biome_notifier"][biome] = "Message"
-                            try: 
-                                self.save_config()
-                            except Exception: pass
+            pending = getattr(self, "_pending_biome_observation", None)
+            if not pending or pending[0] != log_file_path:
+                return
+            biome = pending[1]
+            if biome not in self.biome_data:
+                self._suspend_biome_actions()
+                self._request_biome_refresh(unknown=True)
+                return
 
-                        if biome != self.current_biome:
-                            self.handle_biome_detection(biome)
-                        return
+            self._pending_biome_observation = None
+            previous = getattr(self, "_previous_confirmed_biome", None)
+            self._previous_confirmed_biome = None
+            if biome == previous and self.current_biome is None:
+                self.current_biome = biome
+                callback = getattr(self, "on_biome_update", None)
+                if callable(callback):
+                    callback(biome)
+            elif biome != self.current_biome:
+                if previous is None:
+                    self.handle_biome_detection(biome)
+                else:
+                    self.handle_biome_detection(biome, last_biome=previous)
 
-        except Exception as e:
-            self.error_logging(e, "Error in check_biome_in_logs function :skull:")
+        except Exception as exc:
+            self.error_logging(exc, "Could not read biome presence.")
+
+    def _suspend_biome_actions(self):
+        if self.current_biome is None:
+            return
+        self._previous_confirmed_biome = self.current_biome
+        self.current_biome = None
+        self._action_scheduler.set_biome_action(None)
+        callback = getattr(self, "on_biome_update", None)
+        if callable(callback):
+            callback("")
 
     def _enforce_auto_roll_biome(self, biome):
         """Disable Auto-Roll In Biome .
@@ -4123,6 +4147,8 @@ class DetectionMixin:
                         return
                     selected = {str(b).strip().upper() for b in (self.config.get("auto_roll_biome_list") or [])}
                     biome_now = str(getattr(self, "current_biome", "") or "")
+                    if not biome_now:
+                        return
                     should_be_off = biome_now.strip().upper() in selected
                     text = (self.extract_text_winocr(tuple(int(v) for v in region)) or "")
                     norm = re.sub(r"[^a-z]", "", (text or "").lower())
@@ -4135,6 +4161,8 @@ class DetectionMixin:
                         self.append_log(f"[Auto-Roll] {biome_now}: status OCR unreadable - skipped.")
                         return
                     bx, by = int(button[0]), int(button[1])
+                    if self.current_biome != biome_now:
+                        return
                     if should_be_off and status == "on":
                         self.Global_MouseClick(bx, by)
                         self.append_log(f"[Auto-Roll] {biome_now}: Auto-Roll was ON - disabled.")
@@ -4157,8 +4185,11 @@ class DetectionMixin:
         except Exception:
             self._autoroll_pending = False
 
+    def _is_rare_biome(self, biome):
+        return biome in rare_biomes or getattr(self, "biome_data", {}).get(biome, {}).get("category") == "rare"
+
     def _queue_biome_actions(self, biome):
-        rare = biome in rare_biomes
+        rare = self._is_rare_biome(biome)
         idle = self.config.get("enable_idle_mode", False)
         pop_entry = self._get_auto_pop_biome_entry(biome)
         pop = biome != "NORMAL" and not idle and pop_entry.get("enabled", False) and bool(
@@ -4231,33 +4262,16 @@ class DetectionMixin:
 
     def handle_biome_detection(self, biome, last_biome=None):
         try:
-            try:
-                from .base_support import (
-                    NON_BIOME_STATES, biome_display_name, canonical_biome_name)
-            except Exception:
-                NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
-                canonical_biome_name = lambda v: str(v or "").strip().upper()
-                biome_display_name = canonical_biome_name
             biome = canonical_biome_name(biome)
-            if not biome or biome in NON_BIOME_STATES or biome.strip().upper() == "TIME":
+            if biome in NON_BIOME_STATES | NON_BIOME_DIMENSIONS | {"TIME"} or biome not in self.biome_data:
                 return
             if last_biome is not None:
                 last_biome = canonical_biome_name(last_biome)
             if last_biome is None:
                 last_biome = self.current_biome
+            rare = self._is_rare_biome(biome)
+            previous_rare = self._is_rare_biome(last_biome)
 
-            # Safety check: ensure biome exists in biome_data
-            if biome not in self.biome_data:
-                self.append_log(f"[Detection] Biome '{biome}' not found in biome_data, using defaults")
-                self.biome_data[biome] = {
-                    "color": "0xffffff",
-                    "category": "unknown",
-                    "spawn_chance": "Unknown",
-                    "duration": "Unknown",
-                    "how_to_get": "Not verified",
-                }
-            
-            biome_info = self.biome_data[biome]
             now = datetime.now(timezone.utc)    
 
             self.append_log(f"Detected Biome: {biome_display_name(biome)}")
@@ -4287,20 +4301,21 @@ class DetectionMixin:
             self.biome_counts[biome] += 1
             self.update_stats()
 
-            # son im crine - this is to send the current biome to frontend 
             if hasattr(self, "on_biome_update") and callable(self.on_biome_update):
                 self.on_biome_update(biome)
 
             if (
-                last_biome in rare_biomes
-                and biome not in rare_biomes
+                previous_rare
+                and not rare
                 and bool(getattr(self, "_pending_fishing_failsafe_rejoin", False))
             ):
                 self._pending_fishing_failsafe_rejoin = False
                 self.append_log(
                     f"[FishingMode] Rare biome ended with deferred failsafe pending. Rejoining from {biome}."
                 )
-                if self.is_fishing_mode_enabled() and self.config.get("auto_reconnect", False):
+                if (self.is_fishing_mode_enabled() and self.config.get("auto_reconnect")
+                        and self.config.get("fishing_failsafe_rejoin") and not self.reconnecting_state
+                        and not getattr(self, "_remote_rejoin_requested", False)):
                     self._fishing_rejoin_requested = True
                     threading.Thread(
                         target=self.send_webhook_status,
@@ -4319,7 +4334,7 @@ class DetectionMixin:
 
             if biome != "NORMAL":
                 screenshot_path = None
-                if biome in rare_biomes and self.config.get("rare_biome_screenshot", False):
+                if rare and self.config.get("rare_biome_screenshot", False):
                     screenshot_path = self._biome_screenshot(biome)
 
                 try:
@@ -4329,7 +4344,7 @@ class DetectionMixin:
                 threading.Thread(target=self.send_webhook, args=(biome, message_type, "start"),
                                  kwargs={"screenshot_path": screenshot_path}, daemon=True).start()
 
-            if last_biome in rare_biomes and biome not in rare_biomes:
+            if previous_rare and not rare:
                 try:
                     if getattr(self, "teleport_back_to_limbo_var", None) and self.teleport_back_to_limbo_var.get() and not (self.config.get("enable_idle_mode", False)) and not self.is_fishing_mode_enabled():
                         self._action_scheduler.enqueue_action(self._teleport_crack_impl, name="teleport_back", priority=0)
@@ -4351,6 +4366,7 @@ class DetectionMixin:
                     last_log_file = current_log_file
 
                 self.check_biome_in_logs()
+                self._request_biome_refresh()
                 self.update_session_time()
                 time.sleep(1)
 

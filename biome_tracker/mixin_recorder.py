@@ -3,10 +3,11 @@ import time
 import json
 import threading
 import autoit
+import win32gui
 import keyboard
 import mouse
 
-from .coordinates import get_client_rect_screen
+from .coordinates import get_client_rect_screen, valid_client_point
 
 class RecorderMixin:
     # ── Camera alignment ─────────────────────────────────────────────
@@ -38,10 +39,15 @@ class RecorderMixin:
         threading.Thread(target=_align, daemon=True).start()
 
     # ── Recording ────────────────────────────────────────────────────
-    def start_recording_path(self):
+    def start_recording_path(self, *, custom=False):
         if getattr(self, "_is_recording", False):
             return
         print("[Recorder] Recording started...")
+        self._custom_recording = custom
+        self._record_client_rect = None
+        self._record_hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds()) if custom else None
+        if custom and not self._record_hwnd:
+            return False
         self._is_recording = True
         self._recorded_events = []
         self._record_start_time = time.time()
@@ -51,11 +57,26 @@ class RecorderMixin:
         self._record_armed_at = time.monotonic() + 0.35
         mouse.hook(self._on_mouse_event)
         keyboard.hook(self._on_keyboard_event)
+        return True
+
+    def _custom_recording_in_client(self):
+        hwnd = self._record_hwnd
+        if win32gui.GetForegroundWindow() != hwnd:
+            return False
+        rect = get_client_rect_screen(hwnd)
+        if not rect:
+            return False
+        if self._record_client_rect is None:
+            self._record_client_rect = rect
+        return rect == self._record_client_rect
 
     def _on_mouse_event(self, event):
         if not getattr(self, "_is_recording", False):
             return
         if time.monotonic() < getattr(self, "_record_armed_at", 0.0):
+            return
+        custom = getattr(self, "_custom_recording", False)
+        if custom and not self._custom_recording_in_client():
             return
         t = time.time() - self._record_start_time
         path_evt = {"type": "", "x": 0, "y": 0, "button": "", "key": "", "delta": 0, "t": t}
@@ -73,6 +94,11 @@ class RecorderMixin:
             path_evt["type"] = "mouse_wheel"
             path_evt["delta"] = int(event.delta)
             valid = True
+        if valid and custom:
+            point = (path_evt["x"], path_evt["y"]) if isinstance(event, mouse.MoveEvent) else tuple(win32gui.GetCursorPos())
+            if not valid_client_point(point, self._record_client_rect):
+                return
+            path_evt["x"], path_evt["y"] = point
         if valid:
             self._recorded_events.append(path_evt)
 
@@ -80,6 +106,8 @@ class RecorderMixin:
         if not getattr(self, "_is_recording", False):
             return
         if time.monotonic() < getattr(self, "_record_armed_at", 0.0):
+            return
+        if getattr(self, "_custom_recording", False) and not self._custom_recording_in_client():
             return
         t = time.time() - self._record_start_time
         key_name = str(event.name).lower()
@@ -115,7 +143,7 @@ class RecorderMixin:
         # Remove the recorder-window stop click without deleting the final
         # keyboard event or a legitimate in-game action.  The old loop stopped
         # as soon as a mouse_move was last, so the UI click often survived.
-        if self._recorded_events:
+        if self._recorded_events and not getattr(self, "_custom_recording", False):
             cutoff_t = self._recorded_events[-1]["t"] - 0.5
             kept = []
             for event in self._recorded_events:

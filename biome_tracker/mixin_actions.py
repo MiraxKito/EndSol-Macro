@@ -151,7 +151,6 @@ class ActionsMixin:
             return (
                 bool(self.is_fishing_mode_enabled())
                 and not (callable(fishing_window) and fishing_window())
-                and not bool(getattr(self, "_remote_running", False))
                 and not bool(getattr(self, "_fishing_br_sc_override", False))
                 and not bool(self.config.get("enable_idle_mode", False))
             ) or bool((getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False)))
@@ -861,7 +860,10 @@ class ActionsMixin:
                 filename = os.path.join(screenshot_dir, f"inventory_screenshot_{int(time.time())}.png")
                 img = pyautogui.screenshot()
                 img.save(filename)
-                self.send_inventory_screenshot_webhook(filename)
+                if force:
+                    threading.Thread(target=self.send_inventory_screenshot_webhook, args=(filename,), daemon=True).start()
+                else:
+                    self.send_inventory_screenshot_webhook(filename)
                 self.last_inventory_screenshot_time = datetime.now()
             except Exception as e:
                 self.error_logging(e, "Error taking/sending forced inventory screenshot")
@@ -1296,29 +1298,6 @@ class ActionsMixin:
         finally:
             self._obby_running = False
 
-    # ---- FREE custom paths with their own triggers --------------------
-    # A free custom path (saved WITHOUT a feature assignment) can replay
-    # itself on its own trigger:
-    #   - interval: every N minutes while the macro runs;
-    #   - biome: once every time the configured biome becomes active.
-    # Runs are serialized through the shared ActionScheduler and never start
-    # while a "full" feature holds the window (the same guard set the obby
-    # loop uses). Rare-biome handling is untouched: whatever the main
-    # detector queues for a rare biome keeps its priority.
-
-    def _custom_paths_triggered(self) -> list[dict]:
-        """Enabled auto-trigger paths (10 s cached directory read)."""
-        now = time.time()
-        cache = getattr(self, "_cp_cache", None)
-        if cache is None or now - float(cache[0]) > 10.0:
-            try:
-                from .custom_path_manager import list_triggered_paths
-                cache = (now, list_triggered_paths())
-            except Exception:
-                cache = (now, [])
-            self._cp_cache = cache
-        return cache[1]
-
     def _macro_busy_reason(self, include_scheduler: bool = True, include_remote: bool = True,
                            exclude: str = "") -> str:
         """Name of the feature currently driving the game's mouse/keyboard,
@@ -1375,124 +1354,100 @@ class ActionsMixin:
                                   or (self.config.get("potion_occupancy") != "partial"
                                       and scheduler.action_queued("secondary_antiafk"))))
 
-    def _custom_paths_busy(self) -> bool:
-        """Same 'full feature' guard set obby_path_loop uses."""
-        return bool(
-            self._macro_busy_reason()
-            or getattr(self, "_custom_path_running", False)
-            or (getattr(self, "config", {}) or {}).get("enable_potion_crafting", False)
-        )
+    def _queue_due_custom_paths(self, *, fishing=False):
+        from .custom_path_manager import list_triggered_paths
+
+        if self.is_fishing_mode_enabled() != fishing or not self.detection_running:
+            return
+        now = time.monotonic()
+        started = getattr(self, "_cp_started_at", now)
+        last_run = self.__dict__.setdefault("_cp_last_run", {})
+        fired = self.__dict__.setdefault("_cp_biome_fired", {})
+        biome = canonical_biome_name(getattr(self, "current_biome", ""))
+        for path in list_triggered_paths():
+            path_id = path["id"]
+            interval = path["interval_min"]
+            target = canonical_biome_name(path["biome"])
+            due = interval > 0 and now - last_run.get(path_id, started) >= interval * 60
+            if target != biome:
+                fired.pop(path_id, None)
+            if fishing:
+                if not (path["during_fishing"] and due):
+                    continue
+            elif not due and (not target or target != biome or fired.get(path_id) == biome):
+                continue
+            self._action_scheduler.enqueue_action(
+                lambda pid=path_id: self._run_custom_path(pid, scheduled=True),
+                name=f"custom_path_{path_id}", priority=8, coalesce=True,
+            )
 
     def custom_paths_loop(self):
-        """Ticker for free custom paths.
-
-        One tick every ~3 s: for every enabled path, its interval trigger
-        (due every N minutes) and/or its biome trigger (current biome ==
-        configured biome, fired once per biome stay) may enqueue ONE
-        scheduled replay. The run itself goes through the ActionScheduler,
-        so it waits for any current action to finish instead of
-        interrupting it."""
-        ensure_english_layout_silent()
-        self._custom_path_running = False
-        self._cp_biome_fired: dict[str, str] = {}
+        self._cp_started_at = time.monotonic()
+        self._cp_last_run = {}
+        self._cp_biome_fired = {}
         while self.detection_running:
             try:
-                if self.is_fishing_mode_enabled() or self._custom_paths_busy():
-                    time.sleep(3)
-                    continue
-                now = time.time()
-                cur_biome = str(getattr(self, "current_biome", "") or "").upper()
-                for p in self._custom_paths_triggered():
-                    pid = str(p.get("id") or "")
-                    if not pid:
-                        continue
-                    try:
-                        interval = float(p.get("interval_min") or 0.0)
-                    except Exception:
-                        interval = 0.0
-                    biome = str(p.get("biome") or "").upper()
-                    run = False
-                    if interval > 0:
-                        last = float((getattr(self, "_cp_last_run", {}) or {}).get(pid, 0.0))
-                        if now - last >= interval * 60.0:
-                            run = True
-                    if biome:
-                        if cur_biome == biome:
-                            if self._cp_biome_fired.get(pid) != cur_biome:
-                                run = True
-                        else:
-                            # biome left: re-arm so the next entry fires again
-                            self._cp_biome_fired.pop(pid, None)
-                    if not run:
-                        continue
-                    if not hasattr(self, "_cp_last_run"):
-                        self._cp_last_run = {}
-                    self._cp_last_run[pid] = now
-                    if biome:
-                        self._cp_biome_fired[pid] = cur_biome
-                    from .custom_path_manager import get_custom_path
-                    data = get_custom_path(pid) or {}
-                    events = data.get("events") or []
-                    if not events:
-                        continue
-                    meta = data.get("meta") or {}
-                    label = str(meta.get("label") or pid)
-                    self.append_log(f"[CustomPaths] Triggered path '{label}'"
-                                    + (f" (biome {biome})" if biome and cur_biome == biome else "")
-                                    + ".")
-                    self._action_scheduler.enqueue_action(
-                        lambda ev=events, m=meta, n=pid: self._perform_custom_path_impl(ev, m, n),
-                        name=f"custom_path_{pid}",
-                        priority=0,
-                    )
+                if (not self.is_fishing_mode_enabled() and not self._macro_busy_reason()
+                        and not self.config.get("enable_potion_crafting", False)):
+                    self._queue_due_custom_paths()
             except Exception as e:
                 self.error_logging(e, "Error in custom_paths_loop")
             time.sleep(3)
 
-    def _perform_custom_path_impl(self, events, meta: dict | None = None, path_id: str = ""):
-        """Replay one free custom path (queued ActionScheduler job)."""
-        events = events or []
-        if not events:
+    def _run_custom_path(self, path_id, *, scheduled=False):
+        from .coordinates import get_client_rect_screen
+        from .custom_path_manager import get_custom_path, refit_path_events, replay_custom_events, resolve_walk_multiplier
+
+        data = get_custom_path(path_id, refit=False)
+        if not data or not data["events"]:
             return
+        meta = data.get("meta") or {}
+        if not meta.get("enabled", True) or self._is_fishing_blocked():
+            return
+        if self._macro_busy_reason(include_scheduler=False) or not self._game_ready_for_actions():
+            return
+        now = time.monotonic()
+        biome = canonical_biome_name(getattr(self, "current_biome", ""))
+        trigger = meta.get("trigger") or {}
+        last_run = self.__dict__.setdefault("_cp_last_run", {})
+        fired = self.__dict__.setdefault("_cp_biome_fired", {})
+        target = canonical_biome_name(trigger.get("biome") or "")
+        if scheduled:
+            if meta.get("feature") or not trigger.get("enabled"):
+                return
+            interval = float(trigger.get("interval_min") or 0)
+            start = getattr(self, "_cp_started_at", now)
+            due = interval > 0 and now - last_run.get(path_id, start) >= interval * 60
+            if self.is_fishing_mode_enabled():
+                if not trigger.get("during_fishing") or not due:
+                    return
+            elif not due and (not target or target != biome or fired.get(path_id) == biome):
+                return
+
+        self.activate_roblox_window()
+        hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        rect = get_client_rect_screen(hwnd) if hwnd else None
+        if not rect or win32gui.GetForegroundWindow() != hwnd:
+            return
+
+        self._custom_path_running = True
+        if scheduled:
+            last_run[path_id] = now
+            if target and target == biome:
+                fired[path_id] = biome
         try:
-            if self._is_fishing_blocked():
-                return
-            if not self.check_roblox_procs():
-                return
-            # A path replays real input; it must start from a live game
-            # session, not from the loading screen or the place menu.
-            if not self._game_ready_for_actions():
-                return
-            self._custom_path_running = True
-            try:
-                non_vip_now = bool(self.config.get("non_vip_movement_path", False))
-                mult = None
-                try:
-                    from .custom_path_manager import resolve_walk_multiplier
-                    mult = resolve_walk_multiplier(meta or {}, non_vip_now)
-                except Exception:
-                    mult = None
-                if mult is None:
-                    # Legacy paths (no walk-speed stamp): stretch when
-                    # Non-VIP mode is on (same fallback the obby loop uses).
-                    mult = 1.22 if non_vip_now else 1.0
-                from .mixin_memory_match import _replay_walk_path
-                self.activate_roblox_window()
-                self._sleep_with_cancel(0.3)
-                should_continue = lambda: bool(
-                    getattr(self, "detection_running", False)
-                    and not self._is_fishing_blocked()
-                )
-                can_run = lambda: True
-                _replay_walk_path(events, self._sleep_with_cancel, should_continue, can_run, mult)
-                self.append_log(
-                    f"[CustomPaths] Path '{(meta or {}).get('label') or path_id or 'custom'}' "
-                    f"finished ({len(events)} events).")
-            finally:
-                self._custom_path_running = False
-        except Exception as e:
+            nonvip = bool(self.config.get("non_vip_movement_path", False))
+            walk = resolve_walk_multiplier(meta, nonvip) or (1.22 if nonvip else 1.0)
+            events = refit_path_events(data["events"], meta, current=rect)
+            def can_run():
+                return (self.detection_running and not self.reconnecting_state
+                        and win32gui.GetForegroundWindow() == hwnd
+                        and get_client_rect_screen(hwnd) == rect)
+            worked = replay_custom_events(events, rect, can_run, walk)
+            label = meta.get("label") or path_id
+            self.append_log(f"[CustomFunctions] {label}: {'finished' if worked else 'stopped'}.")
+        finally:
             self._custom_path_running = False
-            self.error_logging(e, "Error in _perform_custom_path_impl")
 
     def _run_obby_macro(self, json_file_path):
         try:
@@ -4198,8 +4153,18 @@ class ActionsMixin:
                     continue
 
                 fishing_rejoin = bool(getattr(self, "_fishing_rejoin_requested", False))
-                if fishing_rejoin and (getattr(self, "_fishing_busy", False) or getattr(self, "_mm_session_active", False)
-                                       or self._macro_busy_reason()):
+                remote_rejoin = bool(getattr(self, "_remote_rejoin_requested", False))
+                if not self.config.get("auto_reconnect"):
+                    self._fishing_rejoin_requested = fishing_rejoin = False
+                    self._remote_rejoin_requested = remote_rejoin = False
+                elif fishing_rejoin and not (self.is_fishing_mode_enabled() and self.config.get("fishing_failsafe_rejoin")):
+                    self._fishing_rejoin_requested = fishing_rejoin = False
+                if fishing_rejoin and not remote_rejoin and self._is_rare_biome(self.current_biome):
+                    self._fishing_rejoin_requested = False
+                    self._pending_fishing_failsafe_rejoin = True
+                    fishing_rejoin = False
+                rejoin_requested = fishing_rejoin or remote_rejoin
+                if rejoin_requested and (getattr(self, "_fishing_busy", False) or self._macro_busy_reason()):
                     time.sleep(0.1)
                     continue
                 is_process_dead = not self.check_roblox_procs()
@@ -4213,8 +4178,10 @@ class ActionsMixin:
                     if not main_closed and not log_disconnect:
                         menu_stuck = self._menu_stuck_detected()
 
-                if fishing_rejoin or is_process_dead or main_closed or log_disconnect or menu_stuck:
-                    if fishing_rejoin:
+                if rejoin_requested or is_process_dead or main_closed or log_disconnect or menu_stuck:
+                    if remote_rejoin:
+                        reason = "Remote Control requested a server rejoin."
+                    elif fishing_rejoin:
                         reason = "Fishing did not recover after restarting its route."
                     elif is_process_dead:
                         reason = "Roblox instance closed!"
@@ -4381,6 +4348,8 @@ class ActionsMixin:
 
     def _pause_timer_for_disconnect(self, reason=None):
         try:
+            if not self.reconnecting_state:
+                self._reconnect_generation = getattr(self, "_reconnect_generation", 0) + 1
             if not getattr(self, "timer_paused_by_disconnect", False):
                 if self.start_time:
                     now = datetime.now()
@@ -4391,6 +4360,7 @@ class ActionsMixin:
                 self.pause_reason = reason
             self.reconnecting_state = True
             self._fishing_rejoin_requested = False
+            self._remote_rejoin_requested = False
             self.set_title_threadsafe(
                 f"""EndSol Macro {current_ver} (Roblox Disconnected :c )""")
             if reason and not getattr(self, 'has_sent_disconnected_message', False):

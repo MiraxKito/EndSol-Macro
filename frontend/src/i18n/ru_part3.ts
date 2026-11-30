@@ -49,7 +49,7 @@ export const RU_P3: Record<string, string> = {
     "Failed to display fishing calibrations on screen:": "Ошибка отображения калибровок рыбалки:",
     "Failed to refresh config after calibration:": "Ошибка обновления конфига после калибровки:",
     "Ignored invalid calibration payload:": "Проигнорирован некорректный пакет калибровки:",
-    "Export the current coordinates to a file named after the field, or import a calibration file picked in the file explorer. A backup is created before every import or preset replacement.": "Экспортируйте текущие координаты в файл с именем из поля или импортируйте файл калибровок, выбрав его в проводнике. Перед каждым импортом/пресетом создаётся бэкап.",
+    "Export or import a calibration file. The macro keeps one backup of the coordinates before the last change made by an import or preset.": "Экспортируйте или импортируйте файл калибровки. Макрос хранит одну копию координат до последнего изменения импортом или пресетом.",
     "File name for export": "Имя файла для экспорта",
     "Enter a calibration name first.": "Сначала введите имя калибровки.",
     "Save Current Recording as Custom Path": "Сохранить запись как свой путь",

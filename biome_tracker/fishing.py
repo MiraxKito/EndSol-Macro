@@ -518,7 +518,8 @@ def _run_walk_to_fish_path(
         from .custom_path_manager import load_path_for_feature_meta
         custom_events, path_meta = load_path_for_feature_meta("fishing")
         if custom_events:
-            print("[Fishing] Using custom path for the fishing spot.")
+            source = "bundled" if (path_meta or {}).get("bundled") else "custom"
+            print(f"[Fishing] Using {source} route to the fishing spot.")
             events = custom_events
     except Exception:
         events = []
@@ -792,6 +793,8 @@ def run_fishing_loop(
     set_fishing_busy_cb: Callable[[bool], None] | None = None,
     on_f2_pressed_cb: Callable[[], None] | None = None,
     run_safe_window_cb: Callable[[], bool] | None = None,
+    run_post_sale_cb: Callable[[], bool] | None = None,
+    invalid_calibration_cb: Callable[[dict[str, Any]], str] | None = None,
     cast_button_visible_cb: Callable[[tuple[int, int]], bool] | None = None,
     result_close_visible_cb: Callable[[tuple[int, int]], bool] | None = None,
     biome_pending_cb: Callable[[], bool] | None = None,
@@ -944,11 +947,14 @@ def run_fishing_loop(
         fish_caught_since_br_sc += 1
         _persist_runtime_counters()
 
-    def _run_window_actions() -> bool:
+    def _run_window_actions(after_sale=False) -> bool:
         nonlocal fish_caught_since_merchant, fish_caught_since_merchant_ocr, fish_caught_since_br_sc
         nonlocal merchant_ocr_retry_at
-        needs_route = bool(run_safe_window_cb and _should_continue() and _can_run()
-                           and not _handoff_pending() and run_safe_window_cb())
+        callback = (run_post_sale_cb or run_safe_window_cb) if after_sale else run_safe_window_cb
+        needs_route = bool(callback and _should_continue() and _can_run()
+                           and not _handoff_pending() and callback())
+        if needs_route and not after_sale:
+            return True
         _, _, merchant_due, br_sc_due, ocr_due = _get_due_actions()
         if merchant_due and _should_continue() and _can_run() and not _handoff_pending():
             print(f"{log_prefix} Merchant due after {fish_caught_since_merchant} catches.")
@@ -984,7 +990,8 @@ def run_fishing_loop(
 
     _persist_runtime_counters()
     last_start_fishing_click_at: float | None = None
-    recovery_attempted = False
+    unconfirmed_route = False
+    consecutive_route_misses = 0
     result_unconfirmed = False
     result_was_visible = False
     sct = None
@@ -1001,6 +1008,7 @@ def run_fishing_loop(
             f"merchant={fish_caught_since_merchant}, br_sc={fish_caught_since_br_sc}"
         )
 
+    invalid_calibration = ""
     try:
         while _should_continue():
             now = time.monotonic()
@@ -1010,11 +1018,17 @@ def run_fishing_loop(
                 except Exception:
                     cfg = load_fishing_config()
                 next_cfg_refresh_at = now + max(0.2, float(config_refresh_seconds))
+                missing = invalid_calibration_cb(cfg) if invalid_calibration_cb else ""
+                if missing and missing != invalid_calibration:
+                    print(f"{log_prefix} Waiting for valid calibration: {missing}.")
+                invalid_calibration = missing
 
-            if not _can_run():
+            if invalid_calibration or not _can_run():
                 _set_busy(False)
                 was_runnable = False
                 last_start_fishing_click_at = None
+                unconfirmed_route = False
+                consecutive_route_misses = 0
                 result_unconfirmed = False
                 result_was_visible = False
                 time.sleep(0.05)
@@ -1046,10 +1060,11 @@ def run_fishing_loop(
                             _sleep_interruptible(2.0)
                         continue
                     _set_state_flag("force_sell_on_next_cycle", False)
+                    had_catch = fish_caught_count > 0
                     fish_caught_count = 0
                     _persist_runtime_counters()
                     print(f"{log_prefix} Sale route complete; checking queued actions before fishing.")
-                    _run_window_actions()
+                    _run_window_actions(after_sale=had_catch)
                     if _handoff_pending():
                         return True
                     if not _should_continue() or not _can_run():
@@ -1075,16 +1090,12 @@ def run_fishing_loop(
                     continue
                 if _handoff_pending():
                     return True
-                _non_vip = bool(cfg.get("non_vip_movement_path", False))
-                _walk_multiplier = NON_VIP_WALK_SPEED_MULTIPLIER if _non_vip else 1.0
-                _playback_mult = float(cfg.get("fishing_playback_multiplier", 1.0))
-                _combined_multiplier = _walk_multiplier * _playback_mult
                 if not _run_walk_to_fish_path(
                     sleep_interruptible=_sleep_interruptible,
                     should_continue=_should_continue,
                     can_run=_can_run,
-                    playback_multiplier=_playback_mult,
-                    non_vip=_non_vip,
+                    playback_multiplier=float(cfg.get("fishing_playback_multiplier", 1.0)),
+                    non_vip=bool(cfg.get("non_vip_movement_path", False)),
                 ):
                     continue
                 
@@ -1101,6 +1112,7 @@ def run_fishing_loop(
                 click_x, click_y = cfg["fishing_click_position"]
                 autoit.mouse_click("left", click_x, click_y, speed=3)
                 last_start_fishing_click_at = time.monotonic()
+                unconfirmed_route = True
                 if not _sleep_interruptible(0.25): continue
                 was_runnable = True
 
@@ -1117,15 +1129,19 @@ def run_fishing_loop(
                     ):
                         return True
                     continue
-                if recovery_attempted and cfg.get("fishing_failsafe_rejoin") and on_failsafe_timeout:
-                    print(f"{log_prefix} Fishing still stalled after the local recovery; checking rejoin.")
-                    try:
-                        on_failsafe_timeout()
-                    except Exception as e:
-                        print(f"{log_prefix} Rejoin check failed: {e}")
+                if unconfirmed_route:
+                    consecutive_route_misses += 1
+                    print(f"{log_prefix} No fishing detected after route ({min(consecutive_route_misses, 2)}/2).")
+                    if consecutive_route_misses >= 2 and cfg.get("fishing_failsafe_rejoin") and on_failsafe_timeout:
+                        try:
+                            on_failsafe_timeout()
+                        except Exception as e:
+                            print(f"{log_prefix} Rejoin check failed: {e}")
+                        if recovery_pending_cb and recovery_pending_cb():
+                            return True
+                        consecutive_route_misses = 0
                 else:
                     print(f"{log_prefix} No fishing progress for 60s; restarting the route.")
-                recovery_attempted = True
                 was_runnable = False
                 last_start_fishing_click_at = None
                 continue
@@ -1141,7 +1157,7 @@ def run_fishing_loop(
                 if (result_was_visible and _button_visible(cast_button_visible_cb, cast_point)
                         and not _button_visible(result_close_visible_cb, close_point)):
                     result_unconfirmed = False
-                    recovery_attempted = False
+                    consecutive_route_misses = 0
                     _record_catch()
                     if _handoff_pending():
                         return True
@@ -1149,6 +1165,8 @@ def run_fishing_loop(
                     needs_route = not should_sell and _run_window_actions()
                     if _handoff_pending():
                         return True
+                    if not _should_continue() or not _can_run():
+                        continue
                     if should_sell or needs_route:
                         was_runnable = False
                         last_start_fishing_click_at = None
@@ -1203,6 +1221,9 @@ def run_fishing_loop(
                 )
                 if found:
                     saw_minigame = True
+                    if unconfirmed_route:
+                        unconfirmed_route = False
+                        consecutive_route_misses = 0
                 else:
                     click_burst = int(cfg.get("fishing_click_burst", 2))
                     for i in range(max(1, click_burst)):
@@ -1257,7 +1278,7 @@ def run_fishing_loop(
                 result_unconfirmed = False
 
             if ready and _should_continue() and _can_run():
-                recovery_attempted = False
+                consecutive_route_misses = 0
                 _record_catch()
 
                 if _handoff_pending():

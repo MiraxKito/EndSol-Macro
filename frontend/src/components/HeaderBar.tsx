@@ -14,6 +14,7 @@ interface HeaderBarProps {
     hasCustomPalette?: boolean;
     offlinePaused: boolean;
     eventTheme: boolean;
+    adoThemeAvailable: boolean;
     onEventThemeChange: (enabled: boolean) => void;
 }
 
@@ -29,7 +30,7 @@ const themes = [
     { id: "lavender", label: "Lavender" },
 ];
 
-export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, onEventThemeChange }: HeaderBarProps) {
+export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, adoThemeAvailable, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
     const [themeOpen, setThemeOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -403,7 +404,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                                 <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{eventTheme ? "ON" : "OFF"}</span>
                             </label>
                             <div style={{ padding: "2px 8px 6px", fontSize: "10px", lineHeight: 1.45, color: "var(--text-muted)" }}>
-                                {t("No seasonal theme is active.")}
+                                {adoThemeAvailable ? "Ado’s Takeover" : t("No seasonal theme is active.")}
                             </div>
                         </div>,
                         document.body

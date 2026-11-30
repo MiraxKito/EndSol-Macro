@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useConfig, type AppConfig } from "../contexts/ConfigContext";
+import { isTrackedBiome, type BiomeCatalog } from "../data/biomes";
 
 type BuffSelection = [boolean, number];
 type BuffConfig = Record<string, BuffSelection>;
@@ -108,7 +109,7 @@ function getAutoPopBiomes(config: Record<string, unknown>, customItems: string[]
 
     const normalized: AutoPopBiomeMap = {};
     for (const [biomeName, entry] of Object.entries(raw as Record<string, unknown>)) {
-        if (!biomeName || ["NORMAL", "TIME", "DAYTIME", "NIGHTTIME"].includes(biomeName.toUpperCase())) {
+        if (!isTrackedBiome(biomeName)) {
             continue;
         }
         const rawEntry = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
@@ -128,46 +129,9 @@ function getAutoPopBiomes(config: Record<string, unknown>, customItems: string[]
     return normalized;
 }
 
-function getBiomeNames(config: Record<string, unknown>, autoPopBiomes: AutoPopBiomeMap): string[] {
-    const names = new Set<string>();
-    // TIME is not a biome (old configs seeded it); never surface it again.
-    const nonBiomes = new Set(["NORMAL", "TIME", "DAYTIME", "NIGHTTIME"]);
-
-    for (const biomeName of KNOWN_BIOMES) {
-        names.add(biomeName);
-    }
-
-    for (const biomeName of Object.keys(autoPopBiomes)) {
-        if (biomeName && !nonBiomes.has(biomeName.toUpperCase())) {
-            names.add(biomeName);
-        }
-    }
-
-    const biomeCounts = config.biome_counts;
-    if (biomeCounts && typeof biomeCounts === "object") {
-        for (const biomeName of Object.keys(biomeCounts as Record<string, unknown>)) {
-            if (biomeName && !nonBiomes.has(biomeName.toUpperCase())) {
-                names.add(biomeName);
-            }
-        }
-    }
-
-    const biomeNotifier = config.biome_notifier;
-    if (biomeNotifier && typeof biomeNotifier === "object") {
-        for (const biomeName of Object.keys(biomeNotifier as Record<string, unknown>)) {
-            if (biomeName && !nonBiomes.has(biomeName.toUpperCase())) {
-                names.add(biomeName);
-            }
-        }
-    }
-
-    const orderedRare = RARE_BIOMES.filter((biomeName) => names.has(biomeName));
-    const orderedEvent = EVENT_BIOMES.filter((biomeName) => names.has(biomeName));
-    const orderedAdmin = ADMIN_BIOMES.filter((biomeName) => names.has(biomeName));
-    const orderedOther = [...names].filter((biomeName) =>
-        !RARE_BIOMES.includes(biomeName) && !EVENT_BIOMES.includes(biomeName) && !ADMIN_BIOMES.includes(biomeName)
-    ).sort();
-    return [...orderedRare, ...orderedEvent, ...orderedAdmin, ...orderedOther];
+function getBiomeNames(catalog: BiomeCatalog): string[] {
+    const names = new Set([...KNOWN_BIOMES, ...Object.keys(catalog)].filter(isTrackedBiome));
+    return [...names].sort((a, b) => (catalog[a]?.display_name || a).localeCompare(catalog[b]?.display_name || b));
 }
 
 function getBiomeEntry(autoPopBiomes: AutoPopBiomeMap, biomeName: string): AutoPopBiomeEntry {
@@ -197,7 +161,7 @@ function getBiomeColor(config: Record<string, unknown>, biomeName: string, conte
 }
 
 export default function AutoPopBuffPage() {
-    const { config, setConfig, saveConfig, error, biomeColors: contextColors } = useConfig();
+    const { config, setConfig, saveConfig, error, biomeColors: contextColors, biomeCatalog } = useConfig();
     const [selectedBiome, setSelectedBiome] = useState<string | null>(null);
     const [customItems, setCustomItems] = useState<string[]>([]);
     const [newItemName, setNewItemName] = useState("");
@@ -331,13 +295,14 @@ export default function AutoPopBuffPage() {
 
     const typedConfig = (config ?? {}) as Record<string, unknown>;
     const autoPopBiomes = getAutoPopBiomes(typedConfig, customItems);
-    const biomeNames = getBiomeNames(typedConfig, autoPopBiomes);
-    const rareBiomes = biomeNames.filter((biomeName) => RARE_BIOMES.includes(biomeName));
-    const eventBiomes = biomeNames.filter((biomeName) => EVENT_BIOMES.includes(biomeName));
-    const adminBiomes = biomeNames.filter((biomeName) => ADMIN_BIOMES.includes(biomeName));
-    const otherBiomes = biomeNames.filter((biomeName) =>
-        !RARE_BIOMES.includes(biomeName) && !EVENT_BIOMES.includes(biomeName) && !ADMIN_BIOMES.includes(biomeName)
-    );
+    const category = (name: string) => biomeCatalog[name]?.category
+        || (RARE_BIOMES.includes(name) ? "rare" : EVENT_BIOMES.includes(name) ? "event" : ADMIN_BIOMES.includes(name) ? "admin" : "other");
+    const biomeNames = getBiomeNames(biomeCatalog);
+    const rareBiomes = biomeNames.filter(name => category(name) === "rare");
+    const eventBiomes = biomeNames.filter(name => category(name) === "event");
+    const concertBiomes = biomeNames.filter(name => category(name) === "concert");
+    const adminBiomes = biomeNames.filter(name => category(name) === "admin");
+    const otherBiomes = biomeNames.filter(name => !["rare", "event", "concert", "admin"].includes(category(name)));
     const activeBiomeEntry = selectedBiome ? getBiomeEntry(autoPopBiomes, selectedBiome) : null;
 
     const saveAutoPopBiomes = (nextBiomes: AutoPopBiomeMap) => {
@@ -437,7 +402,7 @@ export default function AutoPopBuffPage() {
                                 <div>
                                     <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
                                         <span style={{ width: "10px", height: "10px", borderRadius: "999px", background: biomeColor }} />
-                                        <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{biomeName}</span>
+                                        <span style={{ fontWeight: 600, color: "var(--text-primary)" }}>{biomeCatalog[biomeName]?.display_name || biomeName}</span>
                                     </div>
                                     <div className="form-hint">
                                         {enabledBuffs > 0 ? `${enabledBuffs} buff${enabledBuffs === 1 ? "" : "s"} selected` : "No buffs selected yet"}
@@ -501,7 +466,7 @@ export default function AutoPopBuffPage() {
                     >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "16px", marginBottom: "18px" }}>
                             <div>
-                                <h3 style={{ margin: 0 }}>{selectedBiome} Buff Selection</h3>
+                                <h3 style={{ margin: 0 }}>{biomeCatalog[selectedBiome]?.display_name || selectedBiome} Buff Selection</h3>
                                 <p style={{ margin: "6px 0 0 0", color: "var(--text-secondary)", fontSize: "13px" }}>
                                     Enabled items are used from top to bottom. Drag an item to another row, or use Top/Bottom for quick rearranging.
                                 </p>
@@ -585,6 +550,7 @@ export default function AutoPopBuffPage() {
 
             {renderBiomeRows("Rare Biomes", rareBiomes)}
             {renderBiomeRows("Event Biomes", eventBiomes)}
+            {renderBiomeRows("Concerts", concertBiomes)}
             {renderBiomeRows("Admin Biomes", adminBiomes)}
             {renderBiomeRows("Other Biomes", otherBiomes)}
 

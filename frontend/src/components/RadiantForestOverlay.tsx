@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RADIANT_MOON_AURAS, type RadiantMoon } from "../data/radiantForest";
+import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
 import { useT } from "../i18n";
 import "./RadiantForestOverlay.css";
 
@@ -93,13 +94,14 @@ export default function RadiantForestOverlay({
     moons, ready, remembering, claimed,
 }: { moons: readonly RadiantMoon[]; ready: boolean; remembering: boolean; claimed: boolean }) {
     const t = useT();
+    const effectQuality = useContext(PanelEffectsContext);
     const host = document.getElementById("page-effects");
     if (!host) return null;
 
     return createPortal(
-        <div className="radiant-overlay" data-ready={ready}>
-            <FallingStars />
-            {remembering && <div className="radiant-overlay__remember" aria-hidden="true" />}
+        <div className="radiant-overlay" data-ready={ready} data-effect-quality={effectQuality}>
+            {effectQuality === "full" && <FallingStars />}
+            {remembering && effectQuality !== "static" && <div className="radiant-overlay__remember" aria-hidden="true" />}
             <ul className="radiant-moons" aria-label={t("Seven Radiant Moons")}>
                 {RADIANT_MOON_AURAS.map(name => <Moon key={name} name={name} collected={moons.includes(name)} />)}
             </ul>

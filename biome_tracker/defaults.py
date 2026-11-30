@@ -32,6 +32,10 @@ def normalize_sol_book_cache_mb(value):
     return max(SOL_BOOK_CACHE_MIN_MB, min(SOL_BOOK_CACHE_MAX_MB, size))
 
 
+def normalize_panel_effect_quality(value):
+    return value if value in ("auto", "full", "light", "static") else "auto"
+
+
 DEFAULT_CONFIG: dict = {
     # ── Webhook / Private server (user must fill) ────────────────────
     "webhook_urls": [],                 # list[str] — Discord webhook URLs
@@ -326,6 +330,7 @@ DEFAULT_CONFIG: dict = {
     "custom_auto_pop_buffs": [],   # user-added buff item names for auto-pop
     "update_notifications_disabled": False,  # "Don't notify again" on the update banner
     "webview_gpu_acceleration": False,  # opt-in GPU compositing for the panel (restart required)
+    "panel_effect_quality": "auto",
 
     # ── Memory / tick rate ───────────────────────────────────────────
     "merchant_dialogue_box": [768, 836],

@@ -7,6 +7,7 @@ interface PyWebViewApi {
   set_multi_instance_enabled(enabled: boolean): Promise<{ success: boolean; error?: string }>;
   set_multi_instance_main(pid: number): Promise<{ success: boolean; main_pid?: number; error?: string }>;
   get_biome_data(): Promise<Record<string, string>>;
+  get_biome_catalog(): Promise<import("../data/biomes").BiomeCatalog>;
   get_full_biome_data(): Promise<Record<string, unknown>>;
   get_full_aura_data(): Promise<Record<string, unknown>>;
   get_aura_detail?(auraName: string): Promise<Record<string, unknown>>;

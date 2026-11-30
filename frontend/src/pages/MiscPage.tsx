@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useConfig } from "../contexts/ConfigContext";
+import { isTrackedBiome } from "../data/biomes";
 
 // Mirrors QUEST_TYPES in biome_tracker/mixin_quest_board.py
 // NOTE: "Player Hunt" is intentionally absent — the macro always dismisses it
@@ -74,7 +75,8 @@ const GAME_BIOMES = [
 ] as const;
 
 export default function MiscPage() {
-  const { config, saveConfig, error } = useConfig();
+  const { config, saveConfig, error, biomeCatalog } = useConfig();
+  const gameBiomes = [...new Set([...GAME_BIOMES, ...Object.keys(biomeCatalog)])].filter(isTrackedBiome);
   const [calibrationTarget, setCalibrationTarget] = useState<
     "ocr" | "reconnect" | "eden_contract" | "eden_contract_extra1" | "eden_contract_extra2" | "autoroll_region" | "autoroll_button" | null
   >(null);
@@ -508,7 +510,7 @@ export default function MiscPage() {
               Do NOT use BR/SC during these biomes:
             </label>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-              {GAME_BIOMES.map((biome) => {
+              {gameBiomes.map((biome) => {
                 const isSelected = (
                   config.disabled_biomes_br_sc || []
                 ).includes(biome);
@@ -536,7 +538,7 @@ export default function MiscPage() {
                   "THE NULL'S EXISTENCE": "#1a1a2e",
                   "THE CITADEL OF ORDERS": "#c0a030",
                 };
-                const color = biomeColors[biome] || "#ffffff";
+                const color = biomeCatalog[biome]?.color || biomeColors[biome] || "#ffffff";
                 const r = parseInt(color.slice(1, 3), 16),
                   g = parseInt(color.slice(3, 5), 16),
                   b = parseInt(color.slice(5, 7), 16);
@@ -582,7 +584,7 @@ export default function MiscPage() {
                       }
                     }}
                   >
-                    {biome}
+                    {biomeCatalog[biome]?.display_name || biome}
                   </button>
                 );
               })}
@@ -715,7 +717,7 @@ export default function MiscPage() {
               </div>
               {autorollPickerOpen && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
-                  {GAME_BIOMES.map((biome) => {
+                  {gameBiomes.map((biome) => {
                     const isSelected = (config.auto_roll_biome_list || []).includes(biome);
                     return (
                       <button
@@ -742,7 +744,7 @@ export default function MiscPage() {
                           textTransform: "uppercase",
                         }}
                       >
-                        {biome}
+                        {biomeCatalog[biome]?.display_name || biome}
                       </button>
                     );
                   })}

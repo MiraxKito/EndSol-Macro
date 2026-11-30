@@ -149,6 +149,16 @@
     45%, 70% { opacity: 1; }
 }
 
+.radiant-overlay[data-effect-quality="static"],
+.radiant-overlay[data-effect-quality="static"] * {
+    animation: none !important;
+    transition: none;
+}
+
+.radiant-overlay[data-effect-quality="static"] .radiant-moon::after {
+    content: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .radiant-overlay,
     .radiant-overlay *,

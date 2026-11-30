@@ -142,6 +142,12 @@ class LifecycleMixin:
         self.config["auto_pop_biomes"] = normalize_auto_pop_biomes(self.config, list(self.biome_data.keys()))
 
         self.current_biome = None
+        self._pending_biome_observation = None
+        self._previous_confirmed_biome = None
+        self._biome_refresh_lock = threading.Lock()
+        self._biome_refresh_failed = False
+        self._biome_refresh_started = None
+        self._biome_refresh_for_unknown = False
         self.last_sent = {biome: datetime.min for biome in self.biome_data}
 
         self.biome_counts = self.config.get("biome_counts", {})
@@ -335,22 +341,19 @@ class LifecycleMixin:
         self._eden_checking_pending     = False
         self._eden_checking             = False
         
-        if not hasattr(self, "remote_command_queue"):
-            self.remote_command_queue = queue.Queue()
-        if not hasattr(self, "_remote_check_merchant_results"):
-            self._remote_check_merchant_results = {}
         if not hasattr(self, "_help_command_list"):
             self._help_command_list = [
                 ("start", "", "Start the macro (biome detection)."),
-                ("stop", "", "Stop the macro."),
+                ("stop", "", "Stop the macro at the next safe point."),
                 ("status", "", "Show current macro status."),
-                ("close_roblox_and_stop_macro", "", "Kill Roblox process AND stop the macro."),
-                ("screenshot", "[target]", "Take an in-game screenshot and send it to you."),
+                ("close_roblox_and_stop_macro", "", "Stop the macro and close Roblox at the next safe point."),
+                ("screenshot", "[target]", "Send a screenshot to your webhooks. Fullscreen keeps the fishing spot."),
+                ("screenshot_all", "", "Send a screenshot of every Roblox window in Multi-Instances mode."),
                 ("equip_aura", "{name}", "Search for and equip an aura by name."),
                 ("reroll_quest", "{quest name}", "Reroll a daily quest."),
                 ("check_merchant", "", "Use merchant teleporter and check for merchant."),
                 ("use", "{item_name} {amount}", "Use an item remotely."),
-                ("rejoin", "", "Close Roblox to force rejoin (requires Auto Reconnect enabled)."),
+                ("rejoin", "", "Request a server rejoin through Auto Reconnect."),
                 ("toggle", "{feature} [on|off]", "Turn a macro feature on or off (fishing, idle, potion, ...)."),
                 ("logs", "[lines]", "Send the last lines of the macro log."),
                 ("biome", "", "Show the current biome, the last aura and the biome counts."),

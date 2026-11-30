@@ -6,9 +6,10 @@ interface ToggleSwitchProps {
     checked: boolean;
     onChange: (val: boolean) => void;
     disabled?: boolean;
+    id?: string;
 }
 
-export default function ToggleSwitch({ label, description, checked, onChange, disabled }: ToggleSwitchProps) {
+export default function ToggleSwitch({ label, description, checked, onChange, disabled, id }: ToggleSwitchProps) {
     return (
         <div className="toggle-row" style={disabled ? { opacity: 0.5, pointerEvents: "none" } : {}}>
             <div className="toggle-label">
@@ -16,7 +17,7 @@ export default function ToggleSwitch({ label, description, checked, onChange, di
                 {description && <span className="label-desc">{description}</span>}
             </div>
             <label className="toggle-switch">
-                <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />
+                <input id={id} type="checkbox" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)} disabled={disabled} />
                 <span className="toggle-slider" />
             </label>
         </div>

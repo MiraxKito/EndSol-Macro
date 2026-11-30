@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, memo, useCallback } from "react";
 import "./App.css";
 import { useConfig } from "./contexts/ConfigContext";
+import { PanelEffectsContext, normalizePanelEffectQuality, usePanelEffectQuality } from "./contexts/PanelEffectsContext";
 import { ToastProvider } from "./contexts/ToastContext";
 import { MusicPlayerProvider } from "./contexts/MusicPlayerContext";
 import MusicPlayerPanel from "./components/MusicPlayerPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import Sidebar from "./components/Sidebar";
+import AdoEventOverlay from "./components/AdoEventOverlay";
 import HeaderBar from "./components/HeaderBar";
 import DeveloperNotice from "./components/DeveloperNotice";
 import NoticePage from "./pages/NoticePage";
@@ -118,6 +120,7 @@ function App() {
   // is true — before, the overlay disappeared as soon as the webview bridge
   // existed, while the backend was still initialising.
   const [appReady, setAppReady] = useState(new URLSearchParams(window.location.search).get("safe_mode") !== null);
+  const [gpuAllowed, setGpuAllowed] = useState<boolean | null>(null);
   const [offlinePaused, setOfflinePaused] = useState(false);
   const [theme, setTheme] = useState("midnight");
   // A theme click must survive the next config refresh: the backend write is
@@ -360,6 +363,7 @@ function App() {
       setAppReady(true);
       return;
     }
+    if (!isApiReady) return;
     let cancelled = false;
     let attempts = 0;
     const api = () => (window as any).pywebview?.api;
@@ -373,6 +377,7 @@ function App() {
       try {
         const res = await api().get_app_readiness();
         if (cancelled) return;
+        if (typeof res?.webview_gpu_allowed === "boolean") setGpuAllowed(res.webview_gpu_allowed);
         if (res && res.ready) {
           setAppReady(true);
           return;
@@ -390,7 +395,7 @@ function App() {
     };
     void poll();
     return () => { cancelled = true; };
-  }, []);
+  }, [isApiReady]);
 
   // Connectivity is shown on the Status page (it used to sit in the header
   // and pushed the other controls around).
@@ -548,6 +553,15 @@ function App() {
   };
 
   const eventThemeEnabled = config?.event_theme_enabled !== false;
+  const now = Date.now();
+  const adoThemeAvailable = now >= Date.UTC(2026, 10, 28) && now < Date.UTC(2027, 0, 24);
+  const adoTheme = adoThemeAvailable && eventThemeEnabled;
+  const effectQuality = usePanelEffectQuality(
+    normalizePanelEffectQuality(config?.panel_effect_quality),
+    gpuAllowed ?? (config?.webview_gpu_acceleration === true),
+    isApiReady && appReady && !!config && (adoTheme || isGlitching || activeTab === "solsim"),
+  );
+  const animateGlitch = isGlitching && effectQuality === "full";
   const handleEventThemeChange = (enabled: boolean) => {
     if (config) {
       saveConfig({ ...config, event_theme_enabled: enabled });
@@ -589,7 +603,7 @@ function App() {
       : (config?.custom_background_image ? `url("file://${config.custom_background_image}")` : undefined);
 
   const appContent = (
-    <div className={`window-frame ${isGlitching ? 'is-glitching' : ''}`} style={{
+    <div className={`window-frame ${animateGlitch ? 'is-glitching' : ''}${adoTheme ? ' ado-theme' : ''}`} data-panel-effects={effectQuality} style={{
       backgroundImage: customBackground,
       backgroundSize: "cover",
       backgroundPosition: "center",
@@ -600,17 +614,18 @@ function App() {
       <div className="corner-bracket bl" />
       <div className="corner-bracket br" />
       <div className="app-layout" style={(!isApiReady || !appReady || !config) ? { pointerEvents: 'none', opacity: 0.62 } : {}}>
-        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} isGlitching={isGlitching} macroVersion={macroVersion} customTheme={config?.custom_theme_data} />
+        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} isGlitching={animateGlitch} macroVersion={macroVersion} customTheme={config?.custom_theme_data} adoTheme={adoTheme} />
         <div className="main-content" style={{ position: "relative" }}>
           <HeaderBar
             isRunning={isMacroRunning}
             onToggle={toggleMacro}
             theme={theme}
             onThemeChange={handleThemeChange}
-            isGlitching={isGlitching}
+            isGlitching={animateGlitch}
             setActiveTab={handleTabChange}
             offlinePaused={offlinePaused}
             eventTheme={eventThemeEnabled}
+            adoThemeAvailable={adoThemeAvailable}
             onEventThemeChange={handleEventThemeChange}
             hasCustomPalette={Boolean(
               config?.custom_theme_data
@@ -642,6 +657,9 @@ function App() {
           </div>
         </div>
       </div>
+      {adoTheme && isApiReady && appReady && config && (
+        <AdoEventOverlay quality={effectQuality} />
+      )}
       {(!isApiReady || !appReady || !config) && (
         <div role="status" aria-live="polite" style={{ position: "absolute", inset: 0, zIndex: 3000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(5,5,10,0.98)", color: "var(--text-primary, #fff)", cursor: "progress" }}>
           <div style={{ textAlign: "center", padding: "28px", minWidth: "260px" }}>
@@ -651,7 +669,7 @@ function App() {
           </div>
         </div>
       )}
-      {isGlitching && <GlitchOverlay />}
+      {animateGlitch && <GlitchOverlay />}
     </div>
   );
 
@@ -660,7 +678,7 @@ function App() {
       <I18nDom />
       <ErrorBoundary>
         <MusicPlayerProvider>
-          {appContent}
+          <PanelEffectsContext.Provider value={effectQuality}>{appContent}</PanelEffectsContext.Provider>
           <MusicPlayerPanel />
           {isApiReady && appReady && config && !(window as any).isSafeMode && <DeveloperNotice />}
         </MusicPlayerProvider>

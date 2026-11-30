@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import RadiantForestOverlay from "../components/RadiantForestOverlay";
+import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
 import { useT } from "../i18n";
 import { formatSimClock, readSimClock, RADIANT_NIGHT } from "../data/simClock";
 import {
@@ -805,6 +806,7 @@ const SIM_ROLL_CSS = `
 `;
 
 export default function SolSimPage({ active }: { active?: boolean }) {
+  const effectQuality = useContext(PanelEffectsContext);
   const visible = active !== false;
   const t = useT();
   const tRef = useRef(t);
@@ -1049,7 +1051,7 @@ export default function SolSimPage({ active }: { active?: boolean }) {
     for (const [key, b] of Object.entries(biomes)) {
       const name = biomeMatchName(b?.name || key);
       const cat = String(b?.category || "");
-      if (cat === "event" || cat === "admin") set.add(name);
+      if (cat === "event" || cat === "admin" || cat === "concert") set.add(name);
     }
     return set;
   }, [biomes]);
@@ -1976,12 +1978,12 @@ export default function SolSimPage({ active }: { active?: boolean }) {
         </>
       )}
 
-      {launched && visible && isGlitched && <GlitchSquares />}
+      {launched && visible && isGlitched && effectQuality === "full" && <GlitchSquares />}
       {launched && visible && world.biome && moons && (
         <RadiantForestOverlay key={world.biome.startedAt} moons={moons} ready={rememberReady}
           remembering={!!rememberRoll} claimed={!!world.biome.tomorrowClaimed} />
       )}
-      {launched && visible && fxClass && <div className={`sim-fx ${fxClass}`} />}
+      {launched && visible && fxClass && effectQuality !== "static" && <div className={`sim-fx ${fxClass}`} />}
 
       {toast && (
         <div style={{

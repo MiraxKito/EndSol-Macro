@@ -210,9 +210,10 @@ export default function RemoteAccessPage() {
                                     ["/use <item> [amount]", "Use an item remotely"],
                                     ["/equip_aura <name>", "Equip an aura by name"],
                                     ["/check_merchant", "Teleport to the merchant and check it"],
-                                    ["/screenshot", "Screenshot to your webhooks"],
+                                    ["/screenshot [target]", "Send a screenshot to your webhooks"],
+                                    ["/screenshot_all", "Capture all Roblox windows in Multiple-Instances mode"],
                                     ["/reroll_quest", "Reroll a daily quest"],
-                                    ["/rejoin", "Close Roblox to force a rejoin (Auto Reconnect needed)"],
+                                    ["/rejoin", "Request a server rejoin through Auto Reconnect"],
                                     ["/toggle <feature> [on|off]", "Turn a feature on or off (fishing, idle, potion, aura, ...)"],
                                     ["/logs [lines]", "Send the last lines of the macro log"],
                                     ["/biome", "Current biome, last aura and biome counts"],
@@ -230,7 +231,7 @@ export default function RemoteAccessPage() {
                         </table>
 
                         <p style={{ color: "var(--text-muted, #999)", fontSize: 12, marginTop: 12 }}>
-                            {t("Commands only work from the Allowed User ID. Some actions are blocked while the macro is in an uninterruptible mode (e.g. Fishing).")}
+                            {t("Commands only work from the Allowed User ID. During fishing, actions wait until the catch result is closed or the sale finishes. Fullscreen screenshots keep you at the fishing spot.")}
                         </p>
 
                         <div style={{ marginTop: 14, padding: "12px 14px", background: "rgba(255,255,255,0.03)", borderRadius: 8, border: "1px solid rgba(255,255,255,0.07)" }}>

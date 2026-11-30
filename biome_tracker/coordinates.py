@@ -74,6 +74,27 @@ def _valid_rect(rect: tuple[int, int, int, int] | None) -> bool:
     return bool(rect and rect[2] > 0 and rect[3] > 0)
 
 
+def valid_client_point(point, rect) -> bool:
+    if not rect or not isinstance(point, (list, tuple)) or len(point) != 2:
+        return False
+    try:
+        x, y = map(int, point)
+        left, top, width, height = rect
+        return (x, y) != (0, 0) and left <= x < left + width and top <= y < top + height
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def valid_client_region(region, rect, *, minimum=(1, 1)) -> bool:
+    try:
+        x, y, width, height = map(int, region)
+        return (width >= minimum[0] and height >= minimum[1]
+                and valid_client_point((x, y), rect)
+                and valid_client_point((x + width - 1, y + height - 1), rect))
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
 def capture_calibration(value: list[int] | tuple[int, ...], rect: tuple[int, int, int, int] | None = None) -> dict[str, Any] | None:
     """Convert physical screen coordinates into client-relative normalized data."""
     rect = rect or get_client_rect_screen()

@@ -656,19 +656,8 @@ class WebhookMixin:
         """
         if private_server_link is None:
             private_server_link = self.config.get("private_server_link", "")
-        # Safety check: ensure biome exists in biome_data
-        if biome not in self.biome_data:
-            self.append_log(f"[Webhook] Biome '{biome}' not found in biome_data, using defaults")
-            # Create a minimal default entry
-            self.biome_data[biome] = {
-                "color": "0xffffff",
-                "category": "unknown",
-                "spawn_chance": "Unknown",
-                "duration": "Unknown",
-                "how_to_get": "Unknown"
-            }
-        
-        biome_info = self.biome_data[biome]
+        biome = canonical_biome_name(biome)
+        biome_info = self.biome_data.get(biome, {})
         # A brand-new biome can carry an empty color until the wiki fills it
         # in — never let that crash the embed builder.
         color_str = (str(biome_info.get("color") or "").strip() or "0xffffff").replace("#", "")
@@ -691,6 +680,7 @@ class WebhookMixin:
         # message. These values must exist for both start and end events.
         biome_meta = self.biome_data.get(biome, {})
         category_norm = str(biome_meta.get("category", "")).strip().lower()
+        is_concert = category_norm == "concert"
         is_admin = biome in admin_biomes or category_norm == "admin"
         is_rare = biome in rare_biomes or category_norm == "rare"
         is_event = not is_admin and not is_rare and category_norm == "event"
@@ -792,7 +782,7 @@ class WebhookMixin:
             custom_rare = self.RARE_BIOME_CUSTOM.get(biome) or {}
             # an event biome only takes this branch when it has its own
             # text, otherwise it loses the title
-            if is_rare or is_admin or (is_event and custom_rare):
+            if custom_rare and (is_rare or is_admin or is_event):
                 unique_title = (user_rare_overrides.get("title_start") if user_rare_overrides else None) or (custom_rare.get("title_start") if custom_rare else None)
                 unique_desc = (user_rare_overrides.get("desc_start") if user_rare_overrides else None) or (custom_rare.get("desc_start") if custom_rare else None)
                 unique_desc = self._fill_rare_biome_facts(biome_meta, unique_desc, biome)
@@ -854,7 +844,8 @@ class WebhookMixin:
                     parts.append(join_section)
                 description = "\n".join(parts)
             else:
-                heading = custom_title_value if custom_title_value else f"Biome Started - {biome}"
+                default_title = f"Concert Started - {biome_display_name(biome)}" if is_concert else f"Biome Started - {biome}"
+                heading = custom_title_value or default_title
                 parts = [timestamp_title, f"> ## {heading}"]
                 rarity_line = _rarity_obtainment_line()
                 if rarity_line:
@@ -869,7 +860,7 @@ class WebhookMixin:
                 description = "\n".join(parts)
         else:
             custom_rare = self.RARE_BIOME_CUSTOM.get(biome) or {}
-            if is_rare or is_admin or (is_event and custom_rare):
+            if custom_rare and (is_rare or is_admin or is_event):
                 unique_title = (user_rare_overrides.get("title_end") if user_rare_overrides else None) or (custom_rare.get("title_end") if custom_rare else None)
                 unique_desc = (user_rare_overrides.get("desc_end") if user_rare_overrides else None) or (custom_rare.get("desc_end") if custom_rare else None)
 
@@ -899,7 +890,8 @@ class WebhookMixin:
 
                 description = "\n".join(parts)
             else:
-                heading = custom_title_value if custom_title_value else f"Biome Ended - {biome}"
+                default_title = f"Concert Ended - {biome_display_name(biome)}" if is_concert else f"Biome Ended - {biome}"
+                heading = custom_title_value or default_title
                 parts = [timestamp_title, f"> ## {heading}"]
                 extra = _without_duplicate_title(custom_description_value, heading)
                 if extra:
@@ -915,6 +907,9 @@ class WebhookMixin:
         return {"description": description, "color": embed_color, "content": content}
 
     def send_webhook(self, biome, message_type, event_type, screenshot_path=None):
+        biome = canonical_biome_name(biome)
+        if biome not in self.biome_data:
+            return
         urls = self.get_webhook_list()
 
         private_server_link = self.config.get("private_server_link", "")

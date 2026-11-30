@@ -29,6 +29,7 @@ Player logic ( rewrite, image-only - no item-name OCR):
 """
 
 import json
+import re
 import os
 import shutil
 import time
@@ -37,6 +38,8 @@ import numpy as np
 from datetime import datetime, timedelta
 
 import autoit
+import win32gui
+from .coordinates import get_client_rect_screen, valid_client_point, valid_client_region
 from .base_support import PREP_MOUSE_EXTRA_DELAY
 
 try:
@@ -878,6 +881,44 @@ class MemoryMatchMixin:
         return f"{h}h {m}m"
 
     # ---- main entry point ----
+    def _mm_input_rect(self):
+        hwnd = getattr(self, "_mm_input_hwnd", None)
+        if hwnd and win32gui.GetForegroundWindow() == hwnd:
+            rect = get_client_rect_screen(hwnd)
+            reference = getattr(self, "_mm_input_frame", None)
+            if reference is None or reference == rect:
+                return rect
+        return None
+
+    def _mm_click(self, point):
+        rect = self._mm_input_rect()
+        if not valid_client_point(point, rect) or not self.detection_running:
+            return False
+        autoit.mouse_click("left", int(point[0]), int(point[1]), 1, speed=3)
+        return True
+
+    def _mm_controls(self, rect=None):
+        grid = self._mm_get("memory_match_grid_region")
+        start = self._mm_get("memory_match_start_button")
+        close = self._mm_get("memory_match_close_button")
+        rect = rect or self._mm_input_rect()
+        if (valid_client_region(grid, rect, minimum=(50, 40))
+                and valid_client_point(start, rect) and valid_client_point(close, rect)):
+            return tuple(map(int, grid)), start, close
+        return None
+
+    def _mm_read_controls(self, region):
+        rect = self._mm_input_rect()
+        if not rect:
+            return ""
+        x, y, w, h = region
+        left, top, width, height = rect
+        x1, y1 = max(left, x), max(top, y)
+        x2, y2 = min(left + width, x + w), min(top + height, y + h)
+        if x2 <= x1 or y2 <= y1:
+            return ""
+        return str(self.extract_text_winocr((x1, y1, x2 - x1, y2 - y1)) or "")
+
     def play_memory_match(self) -> dict:
         """
         Reset, walk to Memory Match board, click E, play one match.
@@ -905,42 +946,46 @@ class MemoryMatchMixin:
             return result
         self._mm_session_active = True
         try:
-            if not self.detection_running:
-                result["error"] = "Macro not running"
+            if not self.detection_running or not self._game_ready_for_actions() or self._is_fishing_blocked():
+                result["error"] = "The game is not ready for Memory Match."
                 return result
 
-            grid = self._mm_get("memory_match_grid_region")
-            start_btn = self._mm_get("memory_match_start_button")
-            close_btn = self._mm_get("memory_match_close_button")
-            if not grid or len(grid) != 4:
-                result["error"] = "Grid region not calibrated (Macro Calibrations → Memory Match)"
+            self._mm_input_hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+            rect = get_client_rect_screen(self._mm_input_hwnd) if self._mm_input_hwnd else None
+            controls = self._mm_controls(rect)
+            if not controls:
+                result["error"] = "Memory Match calibration is missing or outside the Roblox window."
                 return result
-            if not start_btn or len(start_btn) != 2:
-                result["error"] = "Start button not calibrated"
+            self.activate_roblox_window()
+            self._mm_input_frame = rect
+            if not self._mm_input_rect():
+                result["error"] = "Could not focus the calibrated Roblox window."
+                return result
+            grid, start_btn, close_btn = controls
+            x, y, w, h = grid
+            dialog = self._mm_read_controls((x - 80, y - 130, w + 160, h + 240))
+            if re.search(r"memory\s+match|(?:attempts|chances|tries)\s*(?:left|remaining|:)", dialog, re.I):
+                result["error"] = "A Memory Match dialog is already open."
+                self._mm_retry_later()
                 return result
 
             sleep_interruptible = self._mm_sleep
-            should_continue = lambda: bool(getattr(self, "detection_running", False))
-            can_run = lambda: True
-
-            # 1-3. Deterministic prelude: activate game, reset character,
-            #      close leftover UI and align the camera — same sequence as
-            #      the Obby/Eden paths so the walk always starts from spawn.
-            # Window check runs ONCE here, at the start of the cycle (the
-            # character reset before the walk) - NOT before every tile click
-            # (avoids extra load mid-session).
-            try:
-                self._ensure_main_window_before_action(force=True)
-            except Exception:
-                pass
+            should_continue = lambda: bool(self.detection_running)
+            can_run = lambda: bool(self._mm_input_rect())
             if not self._feature_walk_prelude("MemoryMatch"):
                 result["error"] = "Cancelled"
                 return result
+            controls = self._mm_controls()
+            if not controls:
+                result["error"] = "Memory Match calibration no longer matches the Roblox client."
+                return result
+            grid, start_btn, close_btn = controls
 
             # 4. Walk to board via replayed path
             events, path_meta = _load_memory_match_path()
             if events:
-                self._mm_log(f"[MemoryMatch] Using recorded custom path ({len(events)} events).")
+                source = "bundled" if (path_meta or {}).get("bundled") else "custom"
+                self._mm_log(f"[MemoryMatch] Using {source} route ({len(events)} events).")
             else:
                 # No user-recorded path — fall back to a hardcoded default walk
                 # (VIP / non-VIP aware). The user can record their own path via
@@ -993,6 +1038,13 @@ class MemoryMatchMixin:
             if not sleep_interruptible(1.2):
                 result["error"] = "Cancelled"
                 return result
+            sx, sy = map(int, start_btn)
+            label = self._mm_read_controls((sx - 100, sy - 25, 200, 50))
+            if not any(re.fullmatch(r"[\W_]*start(?:\s+(?:game|match))?[\W_]*", line, re.I)
+                       for line in label.splitlines()):
+                result["error"] = "Memory Match Start button was not confirmed."
+                self._mm_retry_later()
+                return result
             _tmpdir0 = self._mm_get("memory_match_screenshot_dir") or _mm_data_dir()
             try:
                 os.makedirs(_tmpdir0, exist_ok=True)
@@ -1002,11 +1054,10 @@ class MemoryMatchMixin:
             # wipe the previous session's captures before this one starts.
             _mm_purge_previous_session(_tmpdir0)
             _baseline = os.path.join(_tmpdir0, "grid_baseline.png")
-            _capture_tile_screenshot(int(grid[0]), int(grid[1]), int(grid[2]), int(grid[3]), _baseline)
-            try:
-                autoit.mouse_click("left", int(start_btn[0]), int(start_btn[1]), 1, speed=3)
-            except Exception:
-                pass
+            if not _capture_tile_screenshot(*grid, _baseline) or not self._mm_click(start_btn):
+                result["error"] = "Could not safely start Memory Match."
+                self._mm_retry_later()
+                return result
             # The panel needs time to load after Start: the tiles flip in
             # one by one. Fixed delay first, then the render probe.
             if not sleep_interruptible(MM_START_DELAY):
@@ -1020,14 +1071,12 @@ class MemoryMatchMixin:
             except Exception:
                 board_timeout = 20.0
             tiles_ready = self._mm_wait_for_tiles(grid, baseline_path=_baseline, timeout=board_timeout)
-            self._mm_log(
-                "[MemoryMatch] Tiles visible, starting to play."
-                if tiles_ready else
-                "[MemoryMatch] Could not confirm tiles via OCR — proceeding carefully."
-            )
-
-            # 6. Play the match (10 turns)
-            play_res = self._mm_play_grid(grid, board_confirmed=tiles_ready)
+            if not tiles_ready:
+                result["error"] = "Memory Match board was not confirmed."
+                self._mm_retry_later()
+                return result
+            self._mm_set("memory_match_last_played", datetime.now().isoformat())
+            play_res = self._mm_play_grid(grid)
             result["matches"] = play_res.get("matches", 0)
             result["turns_used"] = play_res.get("turns_used", 0)
             result["ok"] = True
@@ -1041,31 +1090,13 @@ class MemoryMatchMixin:
                 f"in {result['turns_used']} turns."
             )
 
-            # 7. Record cooldown — the FULL 12h cooldown only when the board
-            #    was actually reached and played. When the game never opened
-            #    (path didn't reach it / board not confirmed) retry after
-            #    ~30 minutes instead of wasting 12 hours.
-            if tiles_ready:
-                self._mm_set("memory_match_last_played", datetime.now().isoformat())
-            else:
-                retry_dt = datetime.now() - timedelta(hours=11, minutes=30)
-                self._mm_set("memory_match_last_played", retry_dt.isoformat())
-                self._mm_log("[MemoryMatch] Board was not reached — cooldown shortened to ~30 minutes so it can retry.")
-
-            # 8. Attempts are over: the game flips every remaining tile open
-            #    (~5s animation) and only THEN shows the Close button.
-            self._mm_log("[MemoryMatch] Attempts over — waiting for the reveal-all animation...")
-            if not sleep_interruptible(MM_END_REVEAL_DELAY):
-                result["error"] = "Cancelled"
-                return result
-            if close_btn and len(close_btn) == 2:
-                for _attempt in range(3):
-                    try:
-                        autoit.mouse_click("left", int(close_btn[0]), int(close_btn[1]), 1, speed=3)
-                    except Exception:
-                        pass
-                    if not sleep_interruptible(2.0):
-                        break
+            if result["turns_used"] >= 10 or result["matches"] >= 10:
+                if sleep_interruptible(MM_END_REVEAL_DELAY):
+                    cx, cy = map(int, close_btn)
+                    close_label = self._mm_read_controls((cx - 75, cy - 25, 150, 50))
+                    if any(re.fullmatch(r"[\W_]*(?:close|x)[\W_]*", line, re.I)
+                           for line in close_label.splitlines()):
+                        self._mm_click(close_btn)
         except Exception as e:
             try:
                 self.error_logging(e, "play_memory_match error")
@@ -1074,8 +1105,13 @@ class MemoryMatchMixin:
             result["error"] = str(e)
         finally:
             self._mm_session_active = False
-            _release_all_keys()
+            self._mm_input_hwnd = None
+            self._mm_input_frame = None
         return result
+
+    def _mm_retry_later(self):
+        retry_dt = datetime.now() - timedelta(hours=11, minutes=30)
+        self._mm_set("memory_match_last_played", retry_dt.isoformat())
 
     def _mm_log(self, message: str):
         try:
@@ -1142,7 +1178,8 @@ class MemoryMatchMixin:
             return
         collections_button = self.config.get("collections_button", [0, 0])
         exit_collections_button = self.config.get("exit_collections_button", [0, 0])
-        if collections_button and collections_button[0]:
+        rect = self._mm_input_rect() if getattr(self, "_mm_session_active", False) else get_client_rect_screen()
+        if valid_client_point(collections_button, rect):
             try:
                 autoit.mouse_click("left", int(collections_button[0]), int(collections_button[1]), 1, speed=3)
             except Exception:
@@ -1152,7 +1189,8 @@ class MemoryMatchMixin:
                     pass
             if not self._mm_sleep(0.3 + PREP_MOUSE_EXTRA_DELAY):
                 return
-        if exit_collections_button and exit_collections_button[0]:
+        exit_valid = valid_client_point(exit_collections_button, rect)
+        if exit_valid:
             try:
                 autoit.mouse_click("left", int(exit_collections_button[0]), int(exit_collections_button[1]), 1, speed=3)
             except Exception:
@@ -1163,21 +1201,23 @@ class MemoryMatchMixin:
             if not self._mm_sleep(0.3 + PREP_MOUSE_EXTRA_DELAY):
                 return
         # Camera adjustment: press right mouse button and drag down 75 px
-        start_x = int(exit_collections_button[0]) if exit_collections_button and exit_collections_button[0] else 500
-        start_y = int(exit_collections_button[1]) if exit_collections_button and exit_collections_button[1] else 500
+        start_x, start_y = map(int, exit_collections_button) if exit_valid else (500, 500)
+        if not valid_client_point((start_x, start_y), rect) or not valid_client_point((start_x, start_y + 75), rect):
+            return
+        held = False
         try:
             autoit.mouse_move(start_x, start_y, 0)
             autoit.mouse_down("right")
+            held = True
             if not self._mm_sleep(0.1):
-                autoit.mouse_up("right")
                 return
             autoit.mouse_move(start_x, start_y + 75, 0)
-            if not self._mm_sleep(0.1):
-                autoit.mouse_up("right")
-                return
-            autoit.mouse_up("right")
+            self._mm_sleep(0.1)
         except Exception:
             pass
+        finally:
+            if held:
+                autoit.mouse_up("right")
 
     def _mm_wait_for_tiles(self, grid, baseline_path: str | None = None, timeout: float = 8.0) -> bool:
         """
@@ -1200,10 +1240,11 @@ class MemoryMatchMixin:
         probe_prev = os.path.join(tmpdir, "grid_probe_prev.png")
         use_baseline = bool(baseline_path and os.path.exists(baseline_path))
         # Give the flip-in animation time to begin before the first probe.
-        self._mm_sleep(2.0)
-        deadline = time.time() + max(1.0, timeout)
+        if not use_baseline or not self._mm_sleep(2.0):
+            return False
+        deadline = time.time() + min(30.0, max(1.0, timeout))
         while time.time() < deadline:
-            if not getattr(self, "detection_running", False):
+            if not getattr(self, "detection_running", False) or not self._mm_input_rect():
                 return False
             try:
                 if _capture_tile_screenshot(x0, y0, w, h, probe):
@@ -1217,8 +1258,6 @@ class MemoryMatchMixin:
                             # across two frames" before declaring tiles ready.
                             stable = _grid_mean_abs_diff(probe, probe_prev) <= 4.0
                             confirmed = stable
-                        elif changed:
-                            confirmed = True
                     else:
                         # No baseline: fall back to OCR — the quantity text,
                         # tab labels or any dialog text all count as "rendered".
@@ -1239,12 +1278,16 @@ class MemoryMatchMixin:
 
     def _mm_sleep(self, seconds: float, slice_len: float = 0.05) -> bool:
         """Interruptible sleep — returns False if macro stopped."""
-        end = time.time() + max(0.0, seconds)
-        while time.time() < end:
-            if not getattr(self, "detection_running", False):
+        end = time.monotonic() + max(0.0, seconds)
+        while True:
+            if not self.detection_running or getattr(self, "reconnecting_state", False):
                 return False
-            time.sleep(min(slice_len, end - time.time()))
-        return True
+            if getattr(self, "_mm_session_active", False) and not self._mm_input_rect():
+                return False
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(slice_len, remaining))
 
     # ---- grid logic ----
     def _mm_cell_centers(self, grid):
@@ -1300,11 +1343,7 @@ class MemoryMatchMixin:
         """
         out = {"matches": 0, "turns_used": 0}
         if not board_confirmed:
-            self._mm_log(
-                "[MemoryMatch] WARNING: the board was NOT confirmed before playing - "
-                "if cells come back unreadable, check the grid calibration "
-                "(Macro Calibrations -> Memory Match)."
-            )
+            return out
         cells = self._mm_cell_centers(grid)
 
         # ---- timings (all interruptible, all configurable) ----
@@ -1529,13 +1568,14 @@ class MemoryMatchMixin:
             if not target:
                 return
             try:
-                autoit.mouse_click("left", int(target[0]), int(target[1]), 1, speed=3)
+                self._mm_click(target[:2])
             except Exception:
                 pass
 
         def _park_mouse():
             try:
-                autoit.mouse_move(int(park_x), int(park_y), 3)
+                if valid_client_point((park_x, park_y), self._mm_input_rect()):
+                    autoit.mouse_move(int(park_x), int(park_y), 3)
             except Exception:
                 pass
 
@@ -2375,7 +2415,10 @@ class MemoryMatchMixin:
                     # A second session was rejected by the session guard -
                     # logging its zeros would only duplicate the real result.
                     return
-                self.append_log(f"[MemoryMatch] Done: {res.get('matches')}/{res.get('turns_used')} pairs")
+                if err:
+                    self.append_log(f"[MemoryMatch] {err}")
+                else:
+                    self.append_log(f"[MemoryMatch] Done: {res.get('matches')} pairs in {res.get('turns_used')} turns.")
             except Exception:
                 pass
         except Exception as e:

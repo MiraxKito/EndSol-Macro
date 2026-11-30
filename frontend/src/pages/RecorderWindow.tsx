@@ -25,7 +25,7 @@ export default function RecorderWindow({ initialMode, onClose }: RecorderWindowP
         // Only check URL params when not rendered inline with props
         if (initialMode) {
             if (initialMode === "potion") setStatusMsg("Potion Mode: Ready");
-            if (initialMode === "custom") setStatusMsg("Custom Path Mode: Ready");
+            if (initialMode === "custom") setStatusMsg("Custom Function Mode: Ready");
             return;
         }
         const params = new URLSearchParams(window.location.search);
@@ -37,7 +37,7 @@ export default function RecorderWindow({ initialMode, onClose }: RecorderWindowP
             setStatusMsg("Potion Mode: Ready");
         } else if (modeParam === "custom") {
             setMode("custom");
-            setStatusMsg("Custom Path Mode: Ready");
+            setStatusMsg("Custom Function Mode: Ready");
         }
     }, []);
 
@@ -92,7 +92,7 @@ export default function RecorderWindow({ initialMode, onClose }: RecorderWindowP
             if (window.pywebview && window.pywebview.api) {
                 const result = mode === "potion"
                     ? await window.pywebview.api.start_macro_recording_potion(potionName.trim())
-                    : await window.pywebview.api.start_macro_recording();
+                    : await window.pywebview.api.start_macro_recording(mode === "custom");
                 if (result && result.ok === false) {
                     setStatusMsg(`Error: ${result.error || "Recorder could not start"}`);
                     return;
@@ -227,7 +227,7 @@ export default function RecorderWindow({ initialMode, onClose }: RecorderWindowP
             )}
 
             <h3 style={{ margin: "0 0 10px 0", color: "var(--accent)" }}>
-                {mode === "potion" ? "Potion Recorder" : mode === "custom" ? "Custom Path Recorder" : "Obby Recorder"}
+                {mode === "potion" ? "Potion Recorder" : mode === "custom" ? "Custom Function Recorder" : "Obby Recorder"}
             </h3>
 
             <div style={{ fontSize: "24px", fontFamily: "monospace", marginBottom: "15px" }}>

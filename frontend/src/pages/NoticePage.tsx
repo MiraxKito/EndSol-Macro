@@ -12,6 +12,18 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.5-fix — Updated routes and Custom Functions</h3></div></div>
+      <div className="changelog-item"><ul>
+        <li><b>Fishing and Memory Match:</b> updated the default walks for the new map. Memory Match checks its calibration and board before playing.</li>
+        <li><b>Custom Functions:</b> record keyboard and optional mouse actions, disable saved overrides, and set the order of scheduled recordings. Fishing can run opted-in recordings after a completed sale.</li>
+        <li><b>Calibrations:</b> the latest backup replaces the previous one.</li>
+        <li><b>Event themes:</b> flowing blue ribbons and a rose fill the panel during Ado’s Takeover.</li>
+        <li><b>Panel performance:</b> effects can scale down automatically, or use Light or Static for slower devices.</li>
+        <li><b>Remote Control:</b> commands wait for a safe point during fishing. Fullscreen screenshots keep fishing at the same spot.</li>
+        <li><b>Fishing failsafe:</b> requests one rejoin if two consecutive routes fail to start fishing.</li>
+        <li><b>Concerts:</b> track Ado concerts in Stats and set up Discord alerts and Auto Pop for each one. Newly published biomes are picked up from the wiki while the macro runs.</li>
+      </ul></div>
+    </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.5 — Music, fishing and reconnect fixes</h3><p>Better playback controls and more reliable recovery during fishing and connection drops</p></div></div>
       <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
         <li><b>Music player:</b> drag tracks to reorder Starred and the Playlist independently. Add each track from Sol's Book once. Seeking and pause work in cached tracks.</li>

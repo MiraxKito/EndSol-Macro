@@ -34,7 +34,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.5")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.5-fix")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -46,6 +46,13 @@ special_message_biomes = set(rare_biomes + admin_biomes)
 # but incoming names are canonicalized so the same biome never gets counted
 # twice under two spellings.
 CRIMSON_MOON_KEY = "赤い満月"
+CONCERT_NAMES = {
+    "うっせぇわ": "Usseewa",
+    "唱": "Show",
+    "ビバリウム": "Vivarium",
+    "踊": "Odo",
+    "MONSTRUO": "Monstruo",
+}
 BIOME_ALIASES = {
     "赤い満月": CRIMSON_MOON_KEY,
     "RED FULL MOON": CRIMSON_MOON_KEY,
@@ -59,14 +66,24 @@ BIOME_ALIASES = {
     "REDMOON": CRIMSON_MOON_KEY,
     "CRIMSONMOON": CRIMSON_MOON_KEY,
     "CRIMSONFULLMOON": CRIMSON_MOON_KEY,
+    "TIME": "TIME",
+    "DAYTIME": "DAYTIME",
+    "NIGHTTIME": "NIGHTTIME",
+    "LIMBO": "THE LIMBO",
+    "THELIMBO": "THE LIMBO",
+    "モンストロ": "MONSTRUO",
+    **{name.upper(): key for key, name in CONCERT_NAMES.items()},
+    **{f"{key} ({name.upper()})": key for key, name in CONCERT_NAMES.items()},
 }
 BIOME_DISPLAY_NAMES = {
     CRIMSON_MOON_KEY: "Crimson Moon (Red Full Moon)",
+    **CONCERT_NAMES,
 }
 
 # Day/night phases are world states, not biomes: they must not reach stats,
 # webhooks or biome automations.
 NON_BIOME_STATES = {"DAYTIME", "NIGHTTIME"}
+NON_BIOME_DIMENSIONS = {"LIMBO", "THE LIMBO"}
 
 
 def canonical_biome_name(name) -> str:
@@ -85,6 +102,15 @@ def biome_display_name(name) -> str:
     """Human-readable label (the admin biome gets a clear English name)."""
     canonical = canonical_biome_name(name)
     return BIOME_DISPLAY_NAMES.get(canonical, canonical)
+
+def biome_label_from_presence(line: str) -> str:
+    match = re.search(r'"largeImage"\s*:\s*\{[^}]*"hoverText"\s*:\s*("(?:[^"\\]|\\.)+")', line)
+    if not match:
+        return ""
+    try:
+        return json.loads(match[1])
+    except ValueError:
+        return ""
 
 # Canonical Roblox client executables + a tolerant client check: multi-instance
 # launchers commonly start secondary clients from a RENAMED copy of
@@ -904,6 +930,7 @@ BIOME_CATEGORY_WEATHER  = "weather"
 BIOME_CATEGORY_BIOME    = "biome"
 BIOME_CATEGORY_RARE     = "rare"
 BIOME_CATEGORY_EVENT    = "event"
+BIOME_CATEGORY_CONCERT  = "concert"
 BIOME_CATEGORY_ADMIN    = "admin"
 BIOME_CATEGORY_OTHER    = "other"
 
@@ -939,6 +966,7 @@ BIOME_CATEGORIES: dict[str, str] = {
     "EGGLAND":      BIOME_CATEGORY_EVENT,
     "BLAZING SUN":  BIOME_CATEGORY_EVENT,
     "INCINERATOR":   BIOME_CATEGORY_EVENT,
+    **dict.fromkeys(CONCERT_NAMES, BIOME_CATEGORY_CONCERT),
     # Developer Event / Admin
     "THE HYPERSPACE REALM":   BIOME_CATEGORY_ADMIN,
     "赤い満月":                BIOME_CATEGORY_ADMIN,
@@ -951,6 +979,7 @@ BIOME_CATEGORY_LABELS: dict[str, str] = {
     BIOME_CATEGORY_BIOME:   "Biomes",
     BIOME_CATEGORY_RARE:    "Rare",
     BIOME_CATEGORY_EVENT:   "Event (Limited)",
+    BIOME_CATEGORY_CONCERT: "Concerts",
     BIOME_CATEGORY_ADMIN:   "Admin (Dev Event)",
     BIOME_CATEGORY_OTHER:   "Other / Unlisted",
 }
@@ -1531,7 +1560,7 @@ class ActionScheduler:
         _, _, name, fn = job
         self._action_active.set()
         try:
-            fn()
+            return fn()
         except Exception:
             try:
                 self.owner.error_logging(sys.exc_info(), f"Error executing scheduled action {name}")
@@ -1540,14 +1569,16 @@ class ActionScheduler:
         finally:
             self._action_active.clear()
 
-    def run_fishing_window(self, can_run):
+    def run_fishing_window(self, can_run, *, after_sale=False):
         stays_at_spot = {
             "daily_event_checkin", "daily_event_checkin_manual",
             "merchant_ocr", "secondary_antiafk", "aura_record", "autoroll_biome",
+            "remote:screenshot", "remote:screenshot:all", "remote:toggle",
         }
         with self._action_lock:
             self._fishing_window_thread = threading.get_ident()
             ran = False
+            deferred = []
             try:
                 for _ in range(self._pq.qsize()):
                     if not self._running or self.biome_action_pending() or not can_run():
@@ -1559,9 +1590,15 @@ class ActionScheduler:
                     if self.biome_action_pending():
                         self._pq.put(job)
                         break
-                    self._run_action(job)
-                    ran = ran or job[2] not in stays_at_spot
+                    if job[2].startswith("custom_path_") and not after_sale:
+                        deferred.append(job)
+                        continue
+                    result = self._run_action(job)
+                    moved = job[2] not in stays_at_spot and not (job[2].startswith("remote:") and result is False)
+                    ran = ran or moved
             finally:
+                for job in deferred:
+                    self._pq.put(job)
                 self._fishing_window_thread = None
             return ran
 
@@ -1590,6 +1627,8 @@ class ActionScheduler:
                 self._action_active.set()
                 self._biome_job = None
                 return job
+            if getattr(self.owner, "_fishing_rejoin_requested", False) or getattr(self.owner, "_remote_rejoin_requested", False):
+                return None
             fishing_mode = getattr(self.owner, "is_fishing_mode_enabled", None)
             if not (callable(fishing_mode) and fishing_mode()):
                 try:

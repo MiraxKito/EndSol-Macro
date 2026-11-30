@@ -299,7 +299,7 @@ const prettyName = (key: any) => String(key ?? "").replace(/_/g, " ").trim();
  *  wiki name (e.g. the "Fragments_of_the_Crimson_Moon|紅月の災厄" key is the
  *  separate craftable aura "Calamity of the Crimson Moon"). */
 const entryDisplayName = (key: any, info: Entry | null | undefined) => {
-  const named = String((info as any)?.name ?? "").trim();
+  const named = String(info?.display_name || info?.name || "").trim();
   return named || prettyName(key);
 };
 
@@ -336,6 +336,7 @@ const auraRarityText = (e: Entry) => {
 
 const searchableText = (name: string, info: Entry) => {
   const bits = [prettyName(name)];
+  if (info?.display_name) bits.push(String(info.display_name));
   const named = String(info?.name ?? "").trim();
   if (named) bits.push(named.toLowerCase());
   const excl = Array.isArray(info?.exclusive_biomes) ? info.exclusive_biomes : [];
@@ -626,7 +627,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                   {section === "gauntlets" ? (entry.slot || entry.hand || "Gauntlet") : section === "items" ? (entry.category || "Item") : section === "achievements" ? (entry.category || "Achievement") : section === "npcs" ? (entry.group || "NPC") : entryRarityType(entry)}
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <h3 style={{ margin: "4px 0 4px", fontSize: 23, fontWeight: 700, color: "#fff" }}>{entry?.name ? String(entry.name) : prettyName(selected)}</h3>
+                  <h3 style={{ margin: "4px 0 4px", fontSize: 23, fontWeight: 700, color: "#fff" }}>{entryDisplayName(selected, entry)}</h3>
                   {section === "auras" && isEventAura(entry) && <span className="book-badge" style={{ color: "#21FF11" }}>Event</span>}
                   {section === "auras" && isCraftableAura(entry) && <span className="book-badge" style={{ color: "#F7F917" }}>Crafting</span>}
                   {section === "auras" && isPotionAura(entry) && <span className="book-badge" style={{ color: "#F554EF" }}>Potion</span>}

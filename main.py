@@ -9,7 +9,7 @@ _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.5"
+current_release_tag = "v1.1.5-fix"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -50,7 +50,8 @@ import tempfile
 from pathlib import Path
 from biome_tracker.config import APPDATA_BASE
 from biome_tracker.coordinates import (apply_calibrations, get_client_rect_screen, record_calibration,
-                                       enable_dpi_awareness, preset_reference_rect, normalize_calibration_values)
+                                       enable_dpi_awareness, preset_reference_rect, normalize_calibration_values,
+                                       valid_client_point, valid_client_region)
 from biome_tracker import multi_instance
 
 enable_dpi_awareness()
@@ -80,8 +81,11 @@ def _gpu_acceleration_enabled() -> bool:
     return False
 
 
-if not _gpu_acceleration_enabled():
-    os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = '--disable-gpu'
+_webview_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+if not _gpu_acceleration_enabled() and "--disable-gpu" not in _webview_args.split():
+    _webview_args = f"{_webview_args} --disable-gpu".strip()
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _webview_args
+_webview_gpu_allowed = "--disable-gpu" not in _webview_args.split()
 
 # paths crafting_files_do_not_open and macoroni logs go into appdata/local instead of next to the EXE (maybe)
 APPDATA_BASE.mkdir(parents=True, exist_ok=True)
@@ -176,7 +180,7 @@ from biome_tracker.config import (
     normalize_auto_pop_biomes,
 )
 from biome_tracker.core import BiomeTracker
-from biome_tracker.defaults import normalize_sol_book_cache_mb
+from biome_tracker.defaults import normalize_panel_effect_quality, normalize_sol_book_cache_mb
 
 def get_base_path(): return sys._MEIPASS if hasattr(sys, '_MEIPASS') else os.path.dirname(ORIGINAL_ABS_FILE)
 
@@ -816,31 +820,26 @@ class Api:
         return load_config()
 
     def get_biome_data(self):
-        if self._tracker and isinstance(getattr(self._tracker, "biome_data", None), dict):
-            result = {}
-            for biome, data in self._tracker.biome_data.items():
-                color = data.get("color", "0xffffff")
-                if isinstance(color, str) and color.startswith("0x"): color = "#" + color[2:]
-                result[biome] = color
-            return result
-        return {}
+        return {name: entry["color"] for name, entry in self.get_biome_catalog().items()}
+
+    def get_biome_catalog(self):
+        from biome_tracker.base_support import biome_display_name, get_biome_category
+
+        result = {}
+        for name, entry in self.get_full_biome_data().items():
+            color = str(entry.get("color") or "")
+            if color.startswith("0x"):
+                color = "#" + color[2:]
+            result[name] = {
+                "category": entry.get("category") or get_biome_category(name),
+                "display_name": entry.get("display_name") or biome_display_name(name),
+                "color": color,
+            }
+        return result
 
     def get_full_biome_data(self):
-        if self._tracker:
-            data = getattr(self._tracker, "biome_data", None)
-            if not isinstance(data, dict) or not data:
-                try: data = self._tracker.load_biome_data()
-                except Exception: data = {}
-            if isinstance(data, dict):
-                # Defensive: TIME is not a detectable biome and never renders.
-                try:
-                    from biome_tracker.base_support import NON_BIOME_STATES
-                except Exception:
-                    NON_BIOME_STATES = {"TIME", "DAYTIME", "NIGHTTIME"}
-                return {k: v for k, v in data.items()
-                        if str(k).strip().upper() not in NON_BIOME_STATES and str(k).strip().upper() != "TIME"}
-            return {}
-        return {}
+        data = getattr(self._tracker, "biome_data", None)
+        return data if isinstance(data, dict) else {}
 
     def get_data_source_status(self):
         if self._tracker:
@@ -1718,6 +1717,7 @@ class Api:
         previous_cache_mb = normalize_sol_book_cache_mb(self.get_config().get("sol_book_media_cache_mb"))
         cfg = dict(config_data) if isinstance(config_data, dict) else dict(self.get_config())
         cfg["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(cfg.get("sol_book_media_cache_mb"))
+        cfg["panel_effect_quality"] = normalize_panel_effect_quality(cfg.get("panel_effect_quality"))
 
         raw_urls = cfg.get("webhook_url") or cfg.get("webhook_urls") or []
         if isinstance(raw_urls, str):
@@ -1907,6 +1907,7 @@ class Api:
             "tracker": tracker is not None,
             "config": has_config,
             "version": current_version,
+            "webview_gpu_allowed": _webview_gpu_allowed,
         }
 
     def mark_app_ready(self, stage: str = "Ready"):
@@ -1918,7 +1919,7 @@ class Api:
 
 
     def get_macro_version(self):
-        return current_version
+        return current_release_tag
 
     def _setup_emergency_server(self):
         class SafeModeHandler(BaseHTTPRequestHandler):
@@ -2425,7 +2426,7 @@ class Api:
         Writes an empty disk config and lets load_config rebuild the full
         default set (same code path as a first launch), so calibration
         positions, toggles, paths — everything goes back to stock. A
-        timestamped backup of the previous config is kept next to it.
+        single backup of the previous config is kept next to it.
         """
         tracker = getattr(self, "_tracker", None)
         if tracker is None or not isinstance(getattr(tracker, "config", None), dict):
@@ -2439,15 +2440,10 @@ class Api:
             except Exception:
                 old = {}
             backup = ""
-            try:
-                if path.exists():
-                    from datetime import datetime as _dt
-                    stamp = _dt.now().strftime("%Y%m%d-%H%M%S")
-                    backup_path = path.with_name(f"config.backup-{stamp}.json")
-                    shutil.copyfile(str(path), str(backup_path))
-                    backup = str(backup_path)
-            except Exception:
-                backup = ""
+            if path.exists() and old:
+                backup_path = path.with_name("config.backup-latest.json")
+                core_config._write_config(backup_path, old, keep_last_good=False)
+                backup = str(backup_path)
             # Empty disk config -> load_config() rebuilds pure defaults.
             # _write_config replaces the file directly (save_config MERGES,
             # which would keep every old value).
@@ -2524,10 +2520,7 @@ class Api:
         except Exception:
             return False
 
-        if any(getattr(t, flag, False) for flag in (
-            "auto_pop_state", "_potion_thread_active", "_eden_running",
-            "_obby_running", "_mm_session_active", "_custom_path_running",
-        )):
+        if t._macro_busy_reason(include_scheduler=False):
             return False
 
         scheduler = getattr(t, "_action_scheduler", None)
@@ -2539,10 +2532,39 @@ class Api:
             return dict(t.config)
         return load_config()
 
-    def _run_fishing_window(self):
+    def _run_fishing_window(self, *, after_sale=False):
         tracker = self._tracker
         scheduler = getattr(tracker, "_action_scheduler", None)
-        return bool(scheduler and scheduler.run_fishing_window(self._fishing_can_run))
+        if not scheduler:
+            return False
+        if after_sale and self._fishing_can_run() and not scheduler.biome_action_pending():
+            tracker._queue_due_custom_paths(fishing=True)
+        return bool(scheduler.run_fishing_window(
+            lambda: self._fishing_can_run() and not self._fishing_recovery_pending(), after_sale=after_sale,
+        ))
+
+    def _fishing_recovery_pending(self):
+        return bool(getattr(self._tracker, "_fishing_rejoin_requested", False)
+                    or getattr(self._tracker, "_remote_rejoin_requested", False))
+
+    def _invalid_fishing_calibration(self, cfg):
+        tracker = self._tracker
+        hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+        rect = get_client_rect_screen(hwnd) if hwnd else None
+        if not rect:
+            return "Roblox client"
+        if not valid_client_region(cfg.get("fishing_bar_region"), rect):
+            return "fishing_bar_region"
+        points = ["fishing_click_position", "fishing_close_button_pos", "fishing_detect_pixel",
+                  "fishing_midbar_sample_pos", "collections_button", "exit_collections_button"]
+        if cfg.get("fishing_enable_selling"):
+            points += ["fishing_flarg_dialogue_box", "fishing_shop_open_button", "fishing_shop_sell_tab",
+                       "fishing_shop_close_button", "fishing_shop_first_fish",
+                       "fishing_shop_sell_all_button", "fishing_confirm_sell_all_button"]
+        if cfg.get("fishing_equip_aura_before_movement") and cfg.get("fishing_movement_aura_name"):
+            points += ["aura_menu", "aura_search_bar", "first_aura_slot_pos", "equip_aura_button",
+                       "inventory_close_button"]
+        return next((key for key in points if not valid_client_point(cfg.get(key), rect)), "")
 
     def _fishing_cast_button_visible(self, point):
         if not self._tracker:
@@ -2559,37 +2581,40 @@ class Api:
         return any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _on_fishing_failsafe_timeout(self):
-        if not self._tracker: return
+        tracker = self._tracker
+        if (not tracker or not tracker.detection_running or not self._is_fishing_mode_enabled()
+                or not tracker.config.get("auto_reconnect") or not tracker.config.get("fishing_failsafe_rejoin")
+                or tracker.reconnecting_state or getattr(tracker, "_reconnect_in_progress", False)
+                or getattr(tracker, "_offline_watch_active", False) or self._fishing_recovery_pending()
+                or getattr(tracker, "_pending_fishing_failsafe_rejoin", False)):
+            return
 
         # The failsafe only reopens the client when it is actually inside the
         # game. Outside it (loading, menu, dropped session) there is nothing
         # to recover from - killing the client would just interrupt loading.
         try:
-            if not self._tracker.is_in_game_now(force=True):
-                self._tracker.append_log(
+            if not tracker.is_in_game_now(force=True):
+                tracker.append_log(
                     "[FishingMode] Failsafe reached outside the game - waiting instead of rejoining.")
                 return
         except Exception:
             return
 
-        biome = str(getattr(self._tracker, "current_biome", "") or "").upper().strip()
-
-        # Don't kill Roblox during a rare biome — wait for it to end
-        from biome_tracker.base_support import rare_biomes
-        if biome in rare_biomes:
-            self._tracker._pending_fishing_failsafe_rejoin = True
+        biome = tracker.current_biome
+        if tracker._is_rare_biome(biome):
+            tracker._pending_fishing_failsafe_rejoin = True
             try:
-                self._tracker.append_log(f"[FishingMode] Failsafe timed out during {biome}; delaying rejoin.")
+                tracker.append_log(f"[FishingMode] Failsafe timed out during {biome}; delaying rejoin.")
                 threading.Thread(
-                    target=self._tracker.send_webhook_status,
+                    target=tracker.send_webhook_status,
                     args=(f"Fishing failsafe timed out during {biome}. Rejoin delayed until biome ends.",),
                     kwargs={"color": 0xffcc00}, daemon=True,
                 ).start()
             except Exception: pass
             return
 
-        if self._fishing_config_provider().get("auto_reconnect", False):
-            self._tracker._fishing_rejoin_requested = True
+        tracker._fishing_rejoin_requested = True
+        tracker.append_log("[FishingMode] Requested rejoin after two missed fishing routes.")
 
     def _run_fishing_br_sc_sequence(self):
         if not self._tracker: return False
@@ -2689,16 +2714,18 @@ class Api:
                             on_f2_pressed_cb=lambda: (self.set_biome_detection(False), self._emit_shortcut("STOP")),
                             merchant_ocr_check_cb=lambda: self._tracker._scheduled_merchant_ocr_check(fishing=True),
                             run_safe_window_cb=self._run_fishing_window,
+                            run_post_sale_cb=lambda: self._run_fishing_window(after_sale=True),
+                            invalid_calibration_cb=self._invalid_fishing_calibration,
                             cast_button_visible_cb=self._fishing_cast_button_visible,
                             result_close_visible_cb=self._fishing_result_close_visible,
                             biome_pending_cb=scheduler.biome_action_pending,
-                            recovery_pending_cb=lambda: getattr(tracker, "_fishing_rejoin_requested", False),
+                            recovery_pending_cb=self._fishing_recovery_pending,
                         )
                         if not handoff:
                             return
                         while tracker.detection_running and (
                             scheduler.biome_action_pending() or scheduler._action_active.is_set()
-                            or getattr(tracker, "_fishing_rejoin_requested", False)
+                            or self._fishing_recovery_pending()
                         ):
                             if self._fishing_stop_event.wait(0.05):
                                 return
@@ -2712,13 +2739,34 @@ class Api:
         with self._fishing_lock:
             self._fishing_stop_event.set()
             t = self._fishing_thread
-            if t and t.is_alive():
-                t.join(timeout=1.0)
-            if not t or not t.is_alive():
+        if t and t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=1.0)
+        with self._fishing_lock:
+            if self._fishing_thread is t and (not t or not t.is_alive()):
                 self._fishing_thread = None
+
+    def _start_detection_with_fishing(self):
+        self._tracker.start_detection()
+        if self._tracker.detection_running and self._is_fishing_mode_enabled():
+            self._start_fishing_worker()
+
+    def _restart_macro_from_remote(self):
+        stopped_worker = self._fishing_thread
+        self.set_biome_detection(False)
+
+        def start_again():
+            if stopped_worker and stopped_worker.is_alive():
+                stopped_worker.join()
+            if self._tracker.config.get("remote_access_enabled"):
+                self.set_biome_detection(True)
+
+        threading.Thread(target=start_again, name="RemoteMacroRestart", daemon=True).start()
 
     def set_biome_detection(self, enabled):
         if not self._tracker: return
+        if enabled and getattr(self._tracker, "_is_recording", False) and getattr(self._tracker, "_custom_recording", False):
+            self._emit_macro_status()
+            return {"success": False, "error": "Stop recording before starting the macro."}
         if not enabled:
             # Stop must also release an offline wait: detection is already
             # suspended in that state, so the old detection_running gate never
@@ -2776,7 +2824,7 @@ class Api:
             print(f"[MultiInstance] set_biome_detection({enabled}) - multi-instance mode active", flush=True)
             if enabled:
                 if not self._tracker.detection_running:
-                    threading.Thread(target=self._tracker.start_detection, daemon=True).start()
+                    threading.Thread(target=self._start_detection_with_fishing, daemon=True).start()
                 multi_instance.set_enabled(True, self._tracker)
                 # start_detection also starts the secondary loop; call it here
                 # too for the hot-toggle path when detection was already running.
@@ -2797,7 +2845,7 @@ class Api:
             return
         if enabled:
             if not self._tracker.detection_running:
-                threading.Thread(target=self._tracker.start_detection, daemon=True).start()
+                threading.Thread(target=self._start_detection_with_fishing, daemon=True).start()
             if self._is_fishing_mode_enabled():
                 self._start_fishing_worker()
             else:
@@ -2827,7 +2875,7 @@ class Api:
         self._safe_eval_js('if(window.onStatsUpdated) window.onStatsUpdated();')
 
     def _emit_biome_update(self, biome):
-        self._safe_eval_js(f'if(window.onBiomeUpdate) window.onBiomeUpdate("{biome}");')
+        self._safe_eval_js(f'if(window.onBiomeUpdate) window.onBiomeUpdate({json.dumps(biome)});')
 
     def _emit_shortcut(self, key):
         self._safe_eval_js(f'if(window.onShortcutEvent) window.onShortcutEvent("{key}");')
@@ -2978,6 +3026,8 @@ class Api:
             if not latest_version:
                 return None
             if self._tracker._is_same_version(latest_version, current_version):
+                return None
+            if self._tracker._is_this_build_the_release(latest_version) or self._tracker._release_already_applied(latest_version):
                 return None
 
             _asset_name, download_url = self._tracker._pick_update_exe_asset(latest_release)
@@ -3240,9 +3290,12 @@ class Api:
     def get_recorder_status(self):
         return getattr(self._tracker, "_is_recording", False) if self._tracker else False
 
-    def start_macro_recording(self):
+    def start_macro_recording(self, custom: bool = False):
         if self._tracker:
-            self._tracker.start_recording_path()
+            if custom and self._tracker.detection_running:
+                return {"ok": False, "error": "Stop the macro before recording a custom function."}
+            if self._tracker.start_recording_path(custom=custom) is False:
+                return {"ok": False, "error": "Open the Roblox client before recording."}
             return {"ok": True}
         return {"ok": False, "error": "No tracker"}
 
@@ -3557,56 +3610,49 @@ class Api:
 
     def assign_custom_path(self, path_id: str, feature: str):
         try:
-            from biome_tracker.custom_path_manager import get_custom_path, save_custom_path
-            data = get_custom_path(path_id)
-            if not data:
-                return {"success": False, "error": "Path not found"}
-            meta = data.get("meta", {})
-            events = data.get("events", [])
-            save_custom_path(
-                path_id=path_id,
-                events=events,
-                feature=feature,
-                label=meta.get("label", path_id),
-                speed_multiplier=meta.get("speed_multiplier", 1.0),
-                recorded_nonvip=meta.get("recorded_nonvip", None),
-                created=meta.get("created", ""),
-            )
-            return {"success": True}
+            from biome_tracker.custom_path_manager import FEATURE_LABELS, normalize_feature_name, update_path_meta
+            feature = normalize_feature_name(feature)
+            if feature and feature not in FEATURE_LABELS:
+                return {"success": False, "error": "Unknown feature"}
+            return update_path_meta(path_id, feature=feature)
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def custom_paths_set_enabled(self, path_id: str, enabled: bool):
+        try:
+            from biome_tracker.custom_path_manager import update_path_meta
+            return update_path_meta(path_id, enabled=bool(enabled))
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def custom_paths_set_trigger(self, path_id: str, enabled: bool = False,
-                                 interval_min: float = 0.0, biome: str = ""):
-        """configure the auto trigger of a free (unassigned) custom path."""
+                                 interval_min: float = 0.0, biome: str = "",
+                                 during_fishing: bool = False, order: int = 0):
         try:
             from biome_tracker.custom_path_manager import set_path_trigger
-            res = set_path_trigger(path_id, enabled=enabled,
-                                   interval_min=interval_min, biome=biome)
-            return res
+            return set_path_trigger(path_id, enabled, interval_min, biome, during_fishing, order)
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def custom_paths_run_now(self, path_id: str):
-        """queue a manual replay of one custom path (Run now button)."""
         try:
             from biome_tracker.custom_path_manager import get_custom_path
-            data = get_custom_path(path_id)
-            if not data:
-                return {"success": False, "error": "Path not found"}
-            events = data.get("events") or []
-            if not events:
-                return {"success": False, "error": "Path has no events"}
-            tracker = getattr(self, "_tracker", None)
+            data = get_custom_path(path_id, refit=False)
+            if not data or not data["events"]:
+                return {"success": False, "error": "Recording not found or empty"}
+            if not (data.get("meta") or {}).get("enabled", True):
+                return {"success": False, "error": "Enable the recording before running it."}
+            tracker = self._tracker
             sched = getattr(tracker, "_action_scheduler", None)
-            impl = getattr(tracker, "_perform_custom_path_impl", None)
-            if sched is None or impl is None:
-                return {"success": False,
-                        "error": "Macro is not running yet — start the macro first."}
+            if not sched or not tracker.detection_running:
+                return {"success": False, "error": "Start the macro first."}
+            fishing = self._is_fishing_mode_enabled()
+            if fishing and not self._fishing_config_provider().get("fishing_enable_selling", False):
+                return {"success": False, "error": "Enable fish selling to run a recording after the sale."}
             sched.enqueue_action(
-                lambda: impl(events, data.get("meta") or {}, path_id),
-                name=f"custom_path_{path_id}", priority=0)
-            return {"success": True}
+                lambda: tracker._run_custom_path(path_id),
+                name=f"custom_path_{path_id}", priority=8, coalesce=True)
+            return {"success": True, "after_sale": fishing}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
@@ -3623,7 +3669,7 @@ class Api:
                 return {"success": False, "error": "Recording contains only mouse actions — nothing to save for a walk path."}
             # Stamp the walk-speed mode that was active while recording, so
             # playback compensates when the Non-VIP setting differs.
-            rect = get_client_rect_screen()
+            rect = getattr(self._tracker, "_record_client_rect", None)
             path_id = save_recording_as_custom(
                 events, name, feature,
                 recorded_nonvip=self.get_config().get("non_vip_movement_path", False),
@@ -3635,6 +3681,8 @@ class Api:
 
     def save_calibration(self, name: str):
         try:
+            from biome_tracker.config import _write_config
+
             clean = re.sub(r"[^A-Za-z0-9 _.-]+", "_", str(name or "")).strip(" .")[:80]
             if not clean:
                 return {"success": False, "error": "Enter a calibration name."}
@@ -3649,21 +3697,13 @@ class Api:
                 "client_rect": list(rect) if rect else None,
                 "calibrations": self._calibration_payload(),
             }
-            path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            _write_config(path, payload, keep_last_good=False)
             return {"success": True, "name": clean, "path": str(path)}
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def backup_current_calibration(self):
-        """Create a timestamped backup before any bulk calibration replacement."""
-        try:
-            backup_name = f"_backup_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S_%f')[:-3]}"
-            result = self.save_calibration(backup_name)
-            if result.get("success"):
-                return {"success": True, "name": result.get("name"), "path": result.get("path")}
-            return result
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        return self.save_calibration("_backup_latest")
 
     def load_calibration(self, name: str):
         try:
@@ -3721,8 +3761,8 @@ class Api:
             if not isinstance(values, dict): return {"success": False, "error": "This is not an EndSol calibration file."}
             valid = {k: v for k, v in values.items() if isinstance(k, str) and isinstance(v, list) and len(v) in (2, 4) and all(isinstance(x, (int, float)) for x in v)}
             if not valid: return {"success": False, "error": "No valid calibration coordinates found."}
-            backup = self.backup_current_calibration()
-            cfg = dict(self.get_config())
+            current = dict(self.get_config())
+            cfg = dict(current)
             # A file that says which display it was made on can be re-projected
             # onto the client area of the machine that imports it.
             reference = preset_reference_rect(payload)
@@ -3752,6 +3792,9 @@ class Api:
                 cfg["calibration_preset_resolution"] = str(payload.get("resolution"))
             if payload.get("scale"):
                 cfg["calibration_preset_scale"] = str(payload.get("scale"))
+            backup = self.backup_current_calibration() if cfg != current else {}
+            if backup.get("success") is False:
+                return backup
             save_config(cfg)
             if self._tracker:
                 self._tracker.config.update(cfg)
@@ -3780,7 +3823,8 @@ class Api:
                      and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)}
             if not valid:
                 return {"success": False, "error": "The preset has no usable coordinates."}
-            cfg = dict(self.get_config())
+            current = dict(self.get_config())
+            cfg = dict(current)
             meta_map = dict(cfg.get("_calibration_meta") or {}) if isinstance(cfg.get("_calibration_meta"), dict) else {}
             reference = preset_reference_rect(preset)
             projected = {}
@@ -3800,7 +3844,9 @@ class Api:
             cfg["calibration_preset_resolution"] = str(preset.get("resolution", "") or "")
             cfg["calibration_preset_scale"] = str(preset.get("scale", "") or "")
             cfg["calibration_preset_mode"] = str(preset.get("mode", "") or "")
-            backup = self.backup_current_calibration()
+            backup = self.backup_current_calibration() if cfg != current else {}
+            if backup.get("success") is False:
+                return backup
             save_config(cfg)
             if self._tracker:
                 self._tracker.config.update(cfg)
@@ -4057,6 +4103,7 @@ def main():
                 tracker.on_status_change = lambda status: api._emit_macro_status()
                 tracker.on_remote_start = lambda: api.set_biome_detection(True)
                 tracker.on_remote_stop = lambda: api.set_biome_detection(False)
+                tracker.on_remote_restart = api._restart_macro_from_remote
 
                 def _remote_save_config(changes):
                     """Apply a feature switch from the Discord bot.
@@ -4065,12 +4112,9 @@ def main():
                     to be merged into the current one - passing a partial dict
                     would wipe every other setting.
                     """
-                    try:
-                        base = dict(api.get_config() or {})
-                        base.update(changes or {})
-                        api.save_config(api._merge_config_with_defaults(base))
-                    except Exception as exc:
-                        print(f"[Remote] Could not save the feature switch: {exc}")
+                    base = dict(api.get_config() or {})
+                    base.update(changes or {})
+                    api.save_config(api._merge_config_with_defaults(base))
 
                 tracker.on_remote_save_config = _remote_save_config
                 api.set_window(window)

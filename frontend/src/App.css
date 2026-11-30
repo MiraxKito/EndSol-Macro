@@ -420,6 +420,64 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
+.ado-theme .sidebar-brand {
+  background: radial-gradient(ellipse at 86% 90%, #193b88b8, transparent 74%), var(--bg-sidebar);
+}
+
+.ado-theme .main-content {
+  background:
+    radial-gradient(ellipse 65% 26% at 88% 2%, #244cb84a, transparent),
+    radial-gradient(ellipse 28% 60% at 100% 65%, #16327d36, transparent),
+    var(--bg-main);
+}
+
+.ado-theme-banner {
+  margin-top: 8px;
+  padding: 4px 8px;
+  border-left: 2px solid #83adff;
+  border-right: 1px solid #5793ff80;
+  background: radial-gradient(ellipse at 66% 47%, #213975, #090f33 76%);
+  color: #edf4ff;
+  font-family: Georgia, serif;
+  font-size: 11px;
+  letter-spacing: .11em;
+  text-shadow: 0 0 3px #143064, 0 0 8px #6098ff;
+}
+
+.ado-event-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 75;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ado-event-waves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.window-frame[data-panel-effects="light"] .sim-fx,
+.window-frame[data-panel-effects="light"] .sim-fx::before,
+.window-frame[data-panel-effects="light"] .sim-fx::after {
+  animation: none;
+}
+
+.ado-theme-rose {
+  position: absolute;
+  top: 39%;
+  left: 77%;
+  width: 60px;
+  height: 42px;
+  transform: translate(-50%, -50%) rotate(-12deg) scale(5.6);
+  opacity: .38;
+  background: linear-gradient(125deg, #132659b0, #4788ed90 52%, #1c3d86);
+  clip-path: path(evenodd, "M 7 21 Q 7 14 15 12 Q 13 7 24 6 Q 29 1 36 7 Q 45 5 48 13 Q 56 15 54 22 Q 58 31 48 34 Q 42 42 33 39 Q 26 41 20 35 Q 11 34 10 28 Q 5 26 7 21 Z M 16 14 Q 19 9 26 10 Q 20 13 20 17 Q 19 22 25 26 Q 16 23 16 14 Z M 23 19 Q 22 12 31 10 Q 40 9 44 16 Q 37 13 32 15 Q 26 16 29 21 Q 31 23 35 20 Q 35 18 32 19 Q 34 15 38 19 Q 41 23 34 26 Q 25 27 23 19 Z M 39 28 Q 46 23 44 16 Q 53 24 44 31 Q 38 36 29 33 Q 35 33 39 28 Z M 12 24 Q 19 28 27 29 Q 23 31 23 34 Q 15 33 12 24 Z");
+  pointer-events: none;
+}
+
 .sidebar-brand h1 {
   font-family: "Sarpanch", sans-serif;
   font-size: 17px;

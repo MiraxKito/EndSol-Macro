@@ -1,5 +1,6 @@
 import { useConfig } from "../contexts/ConfigContext";
 import { useState, useEffect, useRef, type ReactNode } from "react";
+import { isTrackedBiome } from "../data/biomes";
 
 const CUSTOM_MESSAGE_LIMIT = 300;
 const sanitizeCustomMessage = (value: string) => value
@@ -10,6 +11,7 @@ const sanitizeCustomMessage = (value: string) => value
 type BiomeData = {
     color: string;
     thumbnail_url: string;
+    display_name?: string;
     spawn_chance?: string;
     duration?: string;
     how_to_get?: string;
@@ -152,7 +154,7 @@ export default function CustomizationPage() {
                     setBiomes(merged);
                     setRareCustom(rareData);
                     if (!selectedBiome) {
-                        const keys = Object.keys(merged).filter(b => b !== "NORMAL");
+                        const keys = Object.keys(merged).filter(isTrackedBiome);
                         if (keys.length > 0) setSelectedBiome(keys[0]);
                     }
                 }
@@ -196,7 +198,7 @@ export default function CustomizationPage() {
         saveConfig({ ...config, custom_biome_overrides: overridesToSave } as any);
     };
 
-    const biomeKeys = Object.keys(biomes).filter(b => b !== "NORMAL");
+    const biomeKeys = Object.keys(biomes).filter(isTrackedBiome);
 
     useEffect(() => {
         const el = selectRef.current;
@@ -339,7 +341,7 @@ export default function CustomizationPage() {
                 <div className="card-header"><div className="card-icon">✉️</div><div><h3>Custom Biome Messages</h3><p>Messages are configured separately for each biome and event.</p></div></div>
                 <div style={{ display: "grid", gap: "10px", padding: "0 16px 16px" }}>
                     <select className="form-input" value={selectedBiome} onChange={e => setSelectedBiome(e.target.value)}>
-                        {Object.keys(biomes).filter(b => b !== "NORMAL").sort().map(b => <option key={b} value={b}>{b}</option>)}
+                        {biomeKeys.sort().map(b => <option key={b} value={b}>{biomes[b]?.display_name || b}</option>)}
                     </select>
                     {(["start", "end"] as const).map(phase => {
                         const entry = customMessages[selectedBiome] as any;

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { ReactNode } from "react";
+import type { BiomeCatalog } from "../data/biomes";
 // Remove tauri invoke
 
 export interface AppConfig {
@@ -28,6 +29,7 @@ interface ConfigContextType {
     sessionDuration: number; // Accumulated ms
     lastStartTime: number | null; // Start time of current run
     biomeColors: BiomeColorMap;
+    biomeCatalog: BiomeCatalog;
 }
 
 const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
@@ -41,7 +43,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     const [isMacroRunning, setIsMacroRunningState] = useState(false);
     const [sessionDuration, setSessionDuration] = useState(0);
     const [lastStartTime, setLastStartTime] = useState<number | null>(null);
-    const [biomeColors, setBiomeColors] = useState<BiomeColorMap>({});
+    const [biomeCatalog, setBiomeCatalog] = useState<BiomeCatalog>({});
 
     const setMacroRunning = useCallback((running: boolean) => {
         setIsMacroRunningState(running);
@@ -124,16 +126,13 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
             setConfig(data);
             setIsLoading(false);
 
-            // Fetch biome colors from the tracker's GitHub-fetched biome_data
             try {
-                if (window.pywebview?.api?.get_biome_data) {
-                    const colors = await window.pywebview.api.get_biome_data() as BiomeColorMap;
-                    if (colors && typeof colors === 'object') {
-                        setBiomeColors(colors);
-                    }
+                const catalog = await window.pywebview.api.get_biome_catalog?.();
+                if (catalog && typeof catalog === "object") {
+                    setBiomeCatalog(catalog);
                 }
             } catch (e) {
-                console.warn("Could not fetch biome_data colors:", e);
+                console.warn("Could not load the biome catalog:", e);
             }
         } catch (err) {
             console.error("Failed to load config:", err);
@@ -159,7 +158,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         <ConfigContext.Provider value={{
             config, setConfig, saveConfig, isLoading, error,
             isMacroRunning, setMacroRunning, sessionDuration, lastStartTime,
-            biomeColors
+            biomeCatalog, biomeColors: Object.fromEntries(Object.entries(biomeCatalog).map(([name, entry]) => [name, entry.color]))
         }}>
             {children}
         </ConfigContext.Provider>

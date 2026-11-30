@@ -13,15 +13,18 @@ class RemoteMixin:
         "aura": ("enable_aura_detection", "Aura detection - announces every rolled aura"),
         "record": ("enable_aura_record", "Aura recording - saves rolled auras to a file"),
         "obby": ("enable_obby_path", "Obby path - plays the obby route"),
-            "autopop_glitched": ("auto_pop_glitched", "Auto-pop the buffs in Glitched"),
+        "autopop_glitched": ("auto_pop_glitched", "Auto-pop the buffs in Glitched"),
         "autopop_cyberspace": ("auto_pop_cyberspace", "Auto-pop the buffs in Cyberspace"),
         "autopop_dreamspace": ("auto_pop_dreamspace", "Auto-pop the buffs in Dreamspace"),
         "buff_glitched": ("enable_buff_glitched", "Use the luck buffs in Glitched"),
         "roll": ("auto_roll_biome_enabled", "Auto-roll - rolls on its own in the chosen biomes"),
         "failsafe": ("enable_ocr_failsafe", "OCR failsafe - recovers when the game gets stuck"),
         "idle_start": ("auto_start_on_idle", "Auto start - starts the macro after a long idle"),
-        "fishing_rejoin": ("fishing_failsafe_rejoin", "Fishing failsafe - rejoins the game after a fishing error"),
+        "fishing_rejoin": ("fishing_failsafe_rejoin", "Fishing failsafe - rejoins after two missed routes"),
         "nonvip": ("non_vip_movement_path", "Non-VIP walking speed - slows the recorded paths down"),
+    }
+    REMOTE_POP_BIOMES = {
+        "autopop_glitched": "GLITCHED", "autopop_cyberspace": "CYBERSPACE", "autopop_dreamspace": "DREAMSPACE",
     }
 
     def remote_feature_list(self) -> list[tuple[str, str, bool]]:
@@ -29,7 +32,9 @@ class RemoteMixin:
         out = []
         for name, (key, desc) in self.REMOTE_TOGGLE_FEATURES.items():
             try:
-                state = bool(self.config.get(key, False))
+                biome = self.REMOTE_POP_BIOMES.get(name)
+                state = (self._get_auto_pop_biome_entry(biome).get("enabled", False)
+                         if biome else bool(self.config.get(key, False)))
             except Exception:
                 state = False
             out.append((name, desc, state))
@@ -68,36 +73,29 @@ class RemoteMixin:
             known = ", ".join(sorted(self.REMOTE_TOGGLE_FEATURES))
             return False, f"Unknown feature '{name}'.\nKnown features: {known}"
         key = entry[0]
-        try:
-            current = bool(self.config.get(key, False))
-        except Exception:
-            current = False
+        biome = self.REMOTE_POP_BIOMES.get(wanted)
+        entry = self._get_auto_pop_biome_entry(biome) if biome else {}
+        current = bool(entry.get("enabled", False) if biome else self.config.get(key, False))
         new = (not current) if state is None else bool(state)
-        self.config[key] = new
-        # Go through the panel's own save path: it applies the hot-swaps
-        # (starting/stopping the fishing worker, the potion thread, ...) that a
-        # plain config write would skip.
-        saved = False
+        if key == "fishing_failsafe_rejoin" and new and not self.config.get("auto_reconnect"):
+            return False, "Enable Auto Reconnect before enabling Fishing Failsafe."
+        changes = {key: new}
+        if biome:
+            settings = self.config.get("auto_pop_biomes")
+            settings = dict(settings) if isinstance(settings, dict) else {}
+            settings[biome] = {**entry, "enabled": new}
+            changes = {"auto_pop_biomes": settings}
         hook = getattr(self, "on_remote_save_config", None)
-        if callable(hook):
-            try:
-                hook({key: new})
-                saved = True
-            except Exception:
-                saved = False
-        if not saved:
-            try:
+        try:
+            if callable(hook):
+                hook(changes)
+            else:
                 from .config import save_config as core_save_config
-                core_save_config({key: new})
-            except Exception:
-                pass
-        # Some features are read through a ConfigVar - keep it in step.
-        var = getattr(self, f"{key}_var", None)
-        if var is not None and hasattr(var, "set"):
-            try:
-                var.set(new)
-            except Exception:
-                pass
+                core_save_config(changes)
+                self.config.update(changes)
+        except Exception as exc:
+            self.error_logging(exc, "Could not save a remote feature switch.")
+            return False, f"Could not update {wanted}."
         return True, f"{wanted} is now {'ON' if new else 'OFF'}"
 
     def remote_log_tail(self, count=20):
@@ -197,6 +195,7 @@ class RemoteMixin:
         except Exception:
             pass
         self.remote_worker_running = True
+        self._remote_stop_event = threading.Event()
         self.remote_bot_thread = threading.Thread(target=self._remote_bot_thread_func, daemon=True)
         self.remote_bot_thread.start()
         print("[Remote] Bot thread started.")
@@ -207,6 +206,9 @@ class RemoteMixin:
         try:
             self.remote_worker_running = False
             self._remote_bot_running = False
+            event = getattr(self, "_remote_stop_event", None)
+            if event is not None:
+                event.set()
             if getattr(self, "remote_bot_obj", None):
                 try:
                     import asyncio
@@ -242,11 +244,7 @@ class RemoteMixin:
     def _remote_bot_thread_func(self):
         try:
             token = self.remote_bot_token_var.get().strip()
-            allowed_id = self.remote_allowed_user_id_var.get().strip()
-            try:
-                allowed_id_int = int(allowed_id) if allowed_id else None
-            except Exception:
-                allowed_id_int = None
+            stop_event = self._remote_stop_event
             import asyncio
             import discord
             from discord import app_commands
@@ -314,6 +312,7 @@ class RemoteMixin:
 
             @bot.event
             async def on_ready():
+                self._remote_bot_running = True
                 # Global command sync (setup_hook) can take up to an hour to
                 # propagate. Per-guild sync makes the commands appear
                 # instantly in every server the bot is a member of.
@@ -332,21 +331,21 @@ class RemoteMixin:
                               if guild_count
                               else "no guilds visible yet — if the bot is in your server, re-invite it with the 'applications.commands' scope")
                 success_msg = f"[Remote] Bot online as {bot.user} — slash commands synced, {guild_note} (discord.py {discord.__version__})"
-                print(success_msg)
-                try:
-                    self.append_log(success_msg)
-                except Exception:
-                    pass
+                self.append_log(success_msg)
+
+            @bot.event
+            async def on_disconnect():
+                self._remote_bot_running = False
+
+            @bot.event
+            async def on_resumed():
+                self._remote_bot_running = True
 
             def _check_auth(ctx):
                 user = getattr(ctx, "user", None) or getattr(ctx, "author", None)
                 user_id = getattr(user, "id", None)
-                # Deny-all by default: without a configured owner ID the bot
-                # must not accept commands from ANYONE (it may sit in servers
-                # where every member could otherwise drive the macro).
-                if not allowed_id_int:
-                    return False
-                return user_id == allowed_id_int
+                allowed_id = str(self.config.get("remote_allowed_user_id") or "").strip()
+                return bool(user_id and str(user_id) == allowed_id)
 
             async def _safe_respond(ctx, content, ephemeral=False, embed=None):
                 try:
@@ -366,35 +365,48 @@ class RemoteMixin:
                 embed = discord.Embed(title=title, description=str(text)[:4000], color=color)
                 await _safe_respond(ctx, None, embed=embed, ephemeral=ephemeral)
 
+            async def _submit(ctx, name, action, priority=3, *, coalesce=False, control=False):
+                if not _check_auth(ctx):
+                    await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                    return
+
+                offline = getattr(self, "_offline_watch_active", False)
+                waiting = self.reconnecting_state or offline
+                if control and (not self.detection_running or (name == "stop" and waiting)):
+                    await ctx.response.defer(ephemeral=True)
+                    try:
+                        result = await asyncio.to_thread(action)
+                        if isinstance(result, tuple):
+                            ok, message = result
+                        elif isinstance(result, dict) and result.get("success") is False:
+                            ok, message = False, result.get("error") or "The command could not run."
+                        else:
+                            ok, message = True, "Command accepted."
+                    except Exception as exc:
+                        self.error_logging(exc, f"Remote Control: {name}")
+                        ok, message = False, "The command failed. See the macro log."
+                    await _notice(ctx, "Remote Control", message, 0x00AAFF if ok else 0xFFAA00, ephemeral=True)
+                    return
+
+                ok, message = self._schedule_remote_action(
+                    name, action, priority=priority, coalesce=coalesce, requires_game=not control,
+                )
+                await _notice(ctx, "Command queued" if ok else "Command unavailable", message,
+                              0x00AAFF if ok else 0xFFAA00, ephemeral=True)
+
             @bot.tree.command(name="start", description="Start the macro (biome detection)")
             async def start_macro(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    if getattr(self, "on_remote_start", None):
-                        self.on_remote_start()
-                        embed = discord.Embed(title="Macro Started", description="Biome detection has been started.", color=0x00FF00)
-                        await ctx.response.send_message(embed=embed)
+                if self.detection_running:
+                    if _check_auth(ctx):
+                        await _notice(ctx, "Macro already running", "The macro is already running.", ephemeral=True)
                     else:
-                        await _notice(ctx, "Not ready", "The macro core is not running yet.", 0xFF0000, ephemeral=True)
-                except Exception:
-                    pass
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                    return
+                await _submit(ctx, "start", lambda: self._remote_control("start"), control=True)
 
-            @bot.tree.command(name="stop", description="Stop the macro")
+            @bot.tree.command(name="stop", description="Stop the macro at the next action boundary")
             async def stop_macro(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    if getattr(self, "on_remote_stop", None):
-                        self.on_remote_stop()
-                        embed = discord.Embed(title="Macro Stopped", description="Biome detection has been stopped.", color=0xFF0000)
-                        await ctx.response.send_message(embed=embed)
-                    else:
-                        await _notice(ctx, "Not ready", "The macro core is not running yet.", 0xFF0000, ephemeral=True)
-                except Exception:
-                    pass
+                await _submit(ctx, "stop", lambda: self._remote_control("stop"), priority=0, coalesce=True, control=True)
 
             @bot.tree.command(name="status", description="Show current macro status")
             async def status_macro(ctx: discord.Interaction):
@@ -473,22 +485,18 @@ class RemoteMixin:
                         )
                         await ctx.response.send_message(embed=embed)
                         return
-                    want = None
-                    low = str(state).strip().lower()
-                    if low in ("on", "true", "1", "yes", "enable", "enabled"):
-                        want = True
-                    elif low in ("off", "false", "0", "no", "disable", "disabled"):
-                        want = False
-                    ok, message = self.remote_set_feature(feature, want)
-                    if not ok:
-                        embed = discord.Embed(title="Feature Switch", description=message, color=0xFF0000)
-                    else:
-                        embed = discord.Embed(
-                            title="Feature Switch",
-                            description=message,
-                            color=0x00FF00 if "ON" in message else 0xFFAA00,
-                        )
-                    await ctx.response.send_message(embed=embed)
+                    values = {
+                        "toggle": None, "": None,
+                        "on": True, "true": True, "1": True, "yes": True, "enable": True, "enabled": True,
+                        "off": False, "false": False, "0": False, "no": False, "disable": False, "disabled": False,
+                    }
+                    key = str(feature).strip().lower()
+                    requested = str(state).strip().lower()
+                    if key not in self.REMOTE_TOGGLE_FEATURES or requested not in values:
+                        await _notice(ctx, "Feature switch", "Use /toggle to list features, then choose on, off or toggle.",
+                                      0xFFAA00, ephemeral=True)
+                        return
+                    await _submit(ctx, "toggle", lambda: self.remote_set_feature(key, values[requested]), control=True)
                 except Exception:
                     pass
 
@@ -560,75 +568,31 @@ class RemoteMixin:
                 except Exception:
                     pass
 
-            @bot.tree.command(name="restart_macro", description="Stop and start the macro again")
+            @bot.tree.command(name="restart_macro", description="Stop and start the macro at the next action boundary")
             async def restart_macro(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    embed = discord.Embed(title="Restarting the macro", color=0xFFAA00)
-                    await ctx.response.send_message(embed=embed)
-                    if getattr(self, "on_remote_stop", None):
-                        self.on_remote_stop()
-                    import time as _time
-                    _time.sleep(3.0)
-                    if getattr(self, "on_remote_start", None):
-                        self.on_remote_start()
-                except Exception:
-                    pass
+                await _submit(ctx, "restart", lambda: self._remote_control("restart"), priority=0, coalesce=True, control=True)
 
-            @bot.tree.command(name="close_roblox_and_stop_macro", description="Kill Roblox process AND stop the macro")
+            @bot.tree.command(name="close_roblox_and_stop_macro", description="Stop the macro and close Roblox at the next action boundary")
             async def close_roblox_and_stop_macro(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    embed = discord.Embed(title="🛑 Terminating Roblox", description="Stopping the macro and forcefully killing Roblox processes...", color=0xFF0000)
-                    await ctx.response.send_message(embed=embed)
-                    
-                    self.remote_command_queue.put(("__close_roblox__", ""))
-                    if getattr(self, "on_remote_stop", None):
-                        self.on_remote_stop()
-                except Exception:
-                    pass
+                await _submit(ctx, "close", self._remote_close_roblox, priority=0, coalesce=True, control=True)
 
             @bot.tree.command(name="equip_aura", description="Search for and equip an aura by name")
             async def equip_aura(ctx: discord.Interaction, name: str):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                        
-                    is_blocked = bool(self._macro_busy_reason(include_remote=False)) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked())
-                    if is_blocked:
-                        embed = discord.Embed(title="Action Blocked", description=f"Cannot equip **{name}** while the macro is actively running an un-interruptible mode (e.g., Fishing Mode). Please wait for the macro to finish those action.", color=0xFF0000)
-                        await ctx.response.send_message(embed=embed, ephemeral=True)
-                        return
-                        
-                    self.remote_command_queue.put(("__equip_aura__", str(name)))
-                    embed = discord.Embed(title="Equipping Aura", description=f"Attempting to search and equip **{name}**...", color=0xFFD700)
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    pass
+                await _submit(ctx, "equip_aura", lambda: self.remote_equip_aura(name), priority=2)
 
-            @bot.tree.command(name="rejoin", description="Close Roblox to force rejoin (requires Auto Reconnect enabled)")
+            @bot.tree.command(name="rejoin", description="Rejoin through Auto Reconnect at the next action boundary")
             async def rejoin(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    if not self.config.get("auto_reconnect"):
-                        await _notice(ctx, "Rejoin is not available", "Auto Reconnect is disabled. Enable it in the panel to use /rejoin.", 0xFFAA00, ephemeral=True)
-                        return
-                    self.remote_command_queue.put(("__rejoin__", ""))
-                    embed = discord.Embed(title="Rejoining", description="Closing Roblox and forcing a server rejoin...", color=0x00FF00)
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    pass
+                if _check_auth(ctx) and not self.config.get("auto_reconnect"):
+                    await _notice(ctx, "Rejoin unavailable", "Enable Auto Reconnect first.", 0xFFAA00, ephemeral=True)
+                    return
+                await _submit(ctx, "rejoin", self._remote_request_rejoin, priority=1, coalesce=True)
 
             @bot.tree.command(name="help", description="Helping u out with remote access features")
             async def help_cmd(ctx: discord.Interaction, page: int = 1):
                 try:
+                    if not _check_auth(ctx):
+                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                        return
                     cmds = getattr(self, "_help_command_list", [])
                     per = 6
                     total = (len(cmds) + per - 1) // per if cmds else 1
@@ -662,44 +626,14 @@ class RemoteMixin:
                     pass
 
             @bot.tree.command(name="use", description="Use an item remotely")
-            async def use(ctx: discord.Interaction, item: str, amount: int = 1):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                        
-                    is_blocked = bool(self._macro_busy_reason(include_remote=False)) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked())
-                    if is_blocked:
-                        embed = discord.Embed(title="Action Blocked", description=f"Cannot use items while the macro is actively running an un-interruptible mode (e.g., Fishing Mode). Please wait for the macro to finish those action.", color=0xFF0000)
-                        await ctx.response.send_message(embed=embed, ephemeral=True)
-                        return
-                        
-                    self.remote_command_queue.put((str(item), int(amount)))
-                    embed = discord.Embed(title="Using Item", description=f"Using **{item}** x{amount}...", color=0x00FF00)
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    try:
-                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
-                    except Exception:
-                        pass
+            async def use(ctx: discord.Interaction, item: str, amount: app_commands.Range[int, 1] = 1):
+                await _submit(ctx, "use", lambda: self.remote_use_item(item, amount), priority=1)
 
-            @bot.tree.command(name="check_merchant", description="Use merchant teleporter and check for merchant")
+            @bot.tree.command(name="check_merchant", description="Use the merchant teleporter and check for a merchant")
             async def check_merchant(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    uid = str(time.time()).replace(".", "")
-                    self._remote_check_merchant_results[uid] = None
-                    await _notice(ctx, "Checking the merchant", "Teleporting to the merchant and looking for it...", 0x00AAFF)
-                    self.remote_command_queue.put(("__check_merchant__", uid))
-                except Exception:
-                    try:
-                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
-                    except Exception:
-                        pass
+                await _submit(ctx, "check_merchant", self._remote_check_merchant, coalesce=True)
 
-            @bot.tree.command(name="screenshot", description="Take current ingame screenshot and send to webhooks")
+            @bot.tree.command(name="screenshot", description="Take an in-game screenshot and send it to webhooks")
             @app_commands.describe(target="Type of screenshot to take")
             @app_commands.choices(target=[
                 app_commands.Choice(name="Fullscreen", value="full"),
@@ -707,57 +641,19 @@ class RemoteMixin:
                 app_commands.Choice(name="Aura Storage", value="aura"),
             ])
             async def screenshot(ctx: discord.Interaction, target: str = None):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    t = (target or "").strip().lower()
-                    if not t or t not in ("full", "inventory", "aura"):
-                        t = "full"
-                        
-                    if t != "full":
-                        is_blocked = bool(self._macro_busy_reason(include_remote=False)) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked())
-                        if is_blocked:
-                            embed = discord.Embed(title="Action Blocked", description=f"Cannot take an **{t}** screenshot while the macro is actively running an un-interruptible mode (e.g., Fishing Mode). Please wait for the macro to finish those action, or request a **Fullscreen** screenshot instead.", color=0xFF0000)
-                            await ctx.response.send_message(embed=embed, ephemeral=True)
-                            return
-                            
-                    self.remote_command_queue.put(("__screenshot__", t))
-                    labels = {"full": "full screen", "inventory": "inventory", "aura": "aura"}
-                    embed = discord.Embed(title="Screenshot Requested", description=f"Taking a **{labels.get(t, t)}** screenshot and sending it to your webhooks...", color=0x00AAFF)
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    try:
-                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
-                    except Exception:
-                        pass
+                if target == "inventory":
+                    await _submit(ctx, "screenshot:inventory", lambda: self._remote_storage_screenshot("inventory"), coalesce=True)
+                elif target == "aura":
+                    await _submit(ctx, "screenshot:aura", lambda: self._remote_storage_screenshot("aura"), priority=2, coalesce=True)
+                else:
+                    await _submit(ctx, "screenshot", self.remote_take_and_send_screenshot, priority=0, coalesce=True)
 
-            @bot.tree.command(name="screenshot_all", description="Fullscreen screenshot of EVERY Roblox window (multi-instance only)")
+            @bot.tree.command(name="screenshot_all", description="Screenshot every Roblox window in Multi-Instances mode")
             async def screenshot_all(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    if not bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False)):
-                        embed = discord.Embed(
-                            title="Multi-Instances Disabled",
-                            description="This command requires **Multiple-Instances** mode to be enabled in the macro panel.",
-                            color=0xFF0000,
-                        )
-                        await ctx.response.send_message(embed=embed, ephemeral=True)
-                        return
-                    self.remote_command_queue.put(("__screenshot_all__", ""))
-                    embed = discord.Embed(
-                        title="Screenshot Requested",
-                        description="Taking a **fullscreen** screenshot of every Roblox window and sending it to your webhooks...",
-                        color=0x00AAFF,
-                    )
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    try:
-                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
-                    except Exception:
-                        pass
+                if _check_auth(ctx) and not self.config.get("multiple_instances_enabled"):
+                    await _notice(ctx, "Multi-Instances disabled", "Enable Multiple-Instances to use /screenshot_all.", 0xFFAA00, ephemeral=True)
+                    return
+                await _submit(ctx, "screenshot:all", self._remote_take_all_screenshots, priority=1, coalesce=True)
 
             @bot.tree.command(name="reroll_quest", description="Reroll a selected daily quest")
             @app_commands.describe(quest="Quest to reroll")
@@ -767,19 +663,7 @@ class RemoteMixin:
                 app_commands.Choice(name="Quest 3", value="3"),
             ])
             async def reroll_quest(ctx: discord.Interaction, quest: str):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    quest_value = str(quest)
-                    quest_name = {"1": "Quest 1", "2": "Quest 2", "3": "Quest 3"}.get(quest_value, f"Quest {quest_value}")
-                    self.remote_command_queue.put(("__reroll__", quest_value))
-                    await _notice(ctx, "Rerolling a quest", f"Rerolling **{quest_name}**...", 0x00AAFF)
-                except Exception:
-                    try:
-                        await _notice(ctx, "Failed", "Something went wrong.", 0xFF0000, ephemeral=True)
-                    except Exception:
-                        pass
+                await _submit(ctx, "reroll", lambda: self._remote_reroll_quest(quest), priority=6)
 
             try:
                 self.set_title_threadsafe(f"EndSol Macro {current_ver} (Remote bot starting)")
@@ -789,15 +673,12 @@ class RemoteMixin:
                 self.remote_status_label.config(text="Bot: running")
             except Exception:
                 pass
-            worker = threading.Thread(target=self._remote_queue_worker, daemon=True)
-            worker.start()
             # Resilient connection: transient network errors used to kill the
             # bot thread for good ("the bot turns itself off"). Now it
             # reconnects with a pause until the user turns Remote Access off,
             # or until the error is clearly fatal (bad token / missing intents).
             attempt = 0
             while getattr(self, "remote_worker_running", False):
-                self._remote_bot_running = True
                 try:
                     loop.run_until_complete(bot.start(token))
                     break  # clean stop (close() was called)
@@ -832,7 +713,7 @@ class RemoteMixin:
                         self.error_logging(e, "Remote bot connection lost, will retry")
                     except Exception:
                         pass
-                    time.sleep(wait_s)
+                    stop_event.wait(wait_s)
             self._remote_bot_running = False
         except Exception as e:
             print(f"[Remote] _remote_bot_thread_func crashed: {e}")
@@ -864,591 +745,240 @@ class RemoteMixin:
             except Exception:
                 pass
 
-    def _remote_queue_worker(self):
-        while getattr(self, "remote_worker_running", False):
+    def _schedule_remote_action(self, name, action, *, priority=3, coalesce=False, requires_game=True):
+        if not self.detection_running:
+            return False, "Start the macro first."
+        if (self.reconnecting_state or getattr(self, "_offline_watch_active", False)
+                or getattr(self, "_reconnect_in_progress", False)
+                or getattr(self, "_fishing_rejoin_requested", False) or getattr(self, "_remote_rejoin_requested", False)):
+            return False, "The macro is already waiting for Roblox to reconnect."
+
+        scheduler = self._action_scheduler
+        bot_thread = self.remote_bot_thread
+        owner_id = self.config.get("remote_allowed_user_id")
+        reconnect_generation = getattr(self, "_reconnect_generation", 0)
+
+        def run():
+            if (not self.remote_worker_running or self.remote_bot_thread is not bot_thread
+                    or self.config.get("remote_allowed_user_id") != owner_id or not self.detection_running):
+                return False
+            if name == "rejoin" and getattr(self, "_reconnect_generation", 0) != reconnect_generation:
+                self.append_log("[Remote] Rejoin skipped: Roblox already went through a reconnect.")
+                return False
+            if requires_game and not self._game_ready_for_actions():
+                self.append_log(f"[Remote] {name} skipped: Roblox is not in the game.")
+                return False
+            self._remote_running = True
             try:
-                cmd = None
-                try:
-                    cmd = self.remote_command_queue.get(timeout=1)
-                except Exception:
-                    continue
-                if cmd is None:
-                    continue
-                item_name, amount = cmd[0], cmd[1]
-                if item_name == "__reroll__":
-                    if not self.detection_running or self.reconnecting_state:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
+                result = action()
+                if isinstance(result, tuple):
+                    ok, message = result
+                    self.append_log(f"[Remote] {message}")
+                    return ok
+                if result is not False:
+                    self.append_log(f"[Remote] {name} finished.")
+                return result
+            finally:
+                self._remote_running = False
 
-                    if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False) or getattr(self, "auto_pop_state", False) or getattr(self, "on_auto_merchant_state", False) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked()):
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
+        scheduler.enqueue_action(run, name=f"remote:{name}", priority=priority, coalesce=coalesce)
+        if self.is_fishing_mode_enabled():
+            return True, "Waiting until the catch result is closed or the sale is finished."
+        return True, "Waiting for the current action to finish."
 
-                    def _reroll_action():
-                        try:
-                            self._remote_running = True
-                            try:
-                                self.remote_status_label.config(text=f"Bot: rerolling quest {amount}")
-                            except Exception:
-                                pass
-                            try:
-                                self.perform_quest_reroll(amount)
-                            except Exception:
-                                pass
-                        finally:
-                            self._remote_running = False
-                            try:
-                                self.remote_status_label.config(text="Bot: running")
-                            except Exception:
-                                pass
+    def _remote_control(self, action):
+        callback = getattr(self, f"on_remote_{action}", None)
+        if not callable(callback):
+            return False, "The macro core is not ready."
+        return callback()
 
-                    try:
-                        self._action_scheduler.enqueue_action(_reroll_action, name=f"remote:reroll:{amount}", priority=6)
-                    except Exception:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                    continue
+    def _remote_close_roblox(self):
+        result = self._remote_control("stop")
+        if (isinstance(result, tuple) and not result[0]) or (isinstance(result, dict) and result.get("success") is False):
+            return result
+        self.terminate_roblox_processes()
 
-                if item_name == "__check_merchant__":
-                    uid = (amount or "")
-                    if not self.detection_running or self.reconnecting_state:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, uid))
-                        except Exception:
-                            pass
-                        continue
+    def _remote_request_rejoin(self):
+        if not self.config.get("auto_reconnect"):
+            return False, "Auto Reconnect is disabled."
+        if (self.reconnecting_state or getattr(self, "_reconnect_in_progress", False)
+                or getattr(self, "_offline_watch_active", False)
+                or getattr(self, "_fishing_rejoin_requested", False) or getattr(self, "_remote_rejoin_requested", False)):
+            return False, "Roblox is already reconnecting."
+        if not self._build_reconnect_deep_links(self.config.get("private_server_link")):
+            return False, "Set a private server link before requesting a rejoin."
+        self._remote_rejoin_requested = True
+        return True, "Server rejoin requested."
 
-                    if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False) or getattr(self, "auto_pop_state", False) or getattr(self, "on_auto_merchant_state", False) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked()):
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, uid))
-                        except Exception:
-                            pass
-                        continue
+    def _remote_check_merchant(self):
+        previous = getattr(self, "_fishing_br_sc_override", False)
+        fishing = self._action_scheduler.in_fishing_window()
+        self._fishing_br_sc_override = previous or fishing
+        try:
+            self._merchant_teleporter_impl()
+            if not getattr(self, "_last_merchant_sequence_ran", False):
+                return False, "Merchant teleporter was not used."
+            return True
+        finally:
+            self._fishing_br_sc_override = previous
 
-                    def _check_merchant_action():
-                        try:
-                            self._remote_running = True
-                            try:
-                                self.remote_status_label.config(text="Bot: checking merchant")
-                            except Exception:
-                                pass
-                            try:
-                                snapshot = {}
-                                try:
-                                    snapshot = dict(self.last_merchant_sent) if hasattr(self, "last_merchant_sent") else {}
-                                except Exception:
-                                    snapshot = {}
-                                try:
-                                    if hasattr(self, "_merchant_teleporter_impl"):
-                                        try:
-                                            self._merchant_teleporter_impl()
-                                        except Exception:
-                                            try:
-                                                self.use_merchant_teleporter()
-                                            except Exception:
-                                                pass
-                                    else:
-                                        try:
-                                            self.use_merchant_teleporter()
-                                        except Exception:
-                                            pass
-                                except Exception:
-                                    pass
-                                found = False
-                                try:
-                                    if hasattr(self, "last_merchant_sent"):
-                                        for k, v in (self.last_merchant_sent.items() if isinstance(self.last_merchant_sent, dict) else []):
-                                            if k not in snapshot or snapshot.get(k) != v:
-                                                try:
-                                                    if isinstance(k, tuple) and len(k) > 1 and k[1] == "ocr":
-                                                        found = True
-                                                        break
-                                                except Exception:
-                                                    pass
-                                except Exception:
-                                    found = False
-                                try:
-                                    self._remote_check_merchant_results[uid] = True if found else False
-                                except Exception:
-                                    pass
-                            except Exception:
-                                try:
-                                    self._remote_check_merchant_results[uid] = False
-                                except Exception:
-                                    pass
-                        finally:
-                            self._remote_running = False
-                            try:
-                                self.remote_status_label.config(text="Bot: running")
-                            except Exception:
-                                pass
+    def _remote_calibration_ready(self, *keys):
+        from .coordinates import get_client_rect_screen, valid_client_point
 
-                    try:
-                        self._action_scheduler.enqueue_action(_check_merchant_action, name=f"remote:check_merchant:{uid}", priority=3)
-                    except Exception:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, uid))
-                        except Exception:
-                            pass
-                    continue
+        hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        rect = get_client_rect_screen(hwnd) if hwnd else None
+        missing = next((key for key in keys if not valid_client_point(self.config.get(key), rect)), None)
+        if missing:
+            self.append_log(f"[Remote] Action skipped: calibrate {missing}.")
+            return False
+        return True
 
-                if item_name == "__close_roblox__":
-                    try:
-                        if self.check_roblox_procs():
-                            self.terminate_roblox_processes()
-                    except Exception:
-                        pass
-                    continue
+    def _remote_storage_screenshot(self, target):
+        if not self.get_webhook_list():
+            return False, "Configure a screenshot webhook first."
+        keys = ("inventory_menu", "items_tab", "search_bar") if target == "inventory" else ("aura_menu", "aura_search_bar")
+        if not self._remote_calibration_ready(*keys, "inventory_close_button"):
+            return False
+        if target == "inventory":
+            self.take_inventory_screenshot_now(force=True)
+        else:
+            self.take_aura_screenshot_now(force=True)
 
-                if item_name == "__rejoin__":
-                    if not self.detection_running or self.reconnecting_state:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
+    def _remote_reroll_quest(self, quest):
+        if quest not in ("1", "2", "3") or not self._remote_calibration_ready(
+            "quest_menu", f"quest{quest}_button", "quest_reroll_button", "inventory_close_button",
+        ):
+            return False
+        self.perform_quest_reroll(quest)
 
-                    if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False) or getattr(self, "auto_pop_state", False) or getattr(self, "on_auto_merchant_state", False) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked()):
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
+    def _remote_begin_inventory_action(self, *keys):
+        if not self._remote_calibration_ready(*keys):
+            return False
+        self.activate_roblox_window()
+        time.sleep(0.35)
+        if not self._remote_input_ready():
+            self.append_log("[Remote] Action skipped: Roblox did not take focus.")
+            return False
+        return True
 
-                    def remote_rejoin_action():
-                        try:
-                            self._remote_running = True
-                            try:
-                                self.remote_status_label.config(text="Bot: performing rejoin")
-                            except Exception:
-                                pass
-                            try:
-                                if self.check_roblox_procs():
-                                    try:
-                                        self.terminate_roblox_processes()
-                                    except Exception:
-                                        pass
-                            except Exception:
-                                pass
-                        finally:
-                            self._remote_running = False
-                            try:
-                                self.remote_status_label.config(text="Bot: running")
-                            except Exception:
-                                pass
+    def _remote_input_ready(self):
+        return self.detection_running and not self.reconnecting_state and self.is_roblox_focused()
 
-                    try:
-                        self._action_scheduler.enqueue_action(remote_rejoin_action, name="remote:rejoin", priority=1)
-                    except Exception:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                    continue
-
-                if item_name == "__screenshot__":
-                    if not self.detection_running or self.reconnecting_state:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
-
-                    requested = str(amount or "").lower()
-                    if requested not in ("full", "inventory", "aura"):
-                        requested = "full"
-
-                    if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False) or getattr(self, "auto_pop_state", False) or getattr(self, "on_auto_merchant_state", False) or ((hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked()) and requested != "full"):
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
-
-                    if requested == "full":
-                        def _screenshot_action():
-                            try:
-                                self._remote_running = True
-                                try:
-                                    self.remote_status_label.config(text="Bot: taking screenshot")
-                                except Exception:
-                                    pass
-                                try:
-                                    self.remote_take_and_send_screenshot()
-                                except Exception:
-                                    pass
-                            finally:
-                                self._remote_running = False
-                                try:
-                                    self.remote_status_label.config(text="Bot: running")
-                                except Exception:
-                                    pass
-
-                        try:
-                            self._action_scheduler.enqueue_action(_screenshot_action, name="remote:screenshot", priority=0)
-                        except Exception:
-                            try:
-                                time.sleep(0.35)
-                                self.remote_command_queue.put((item_name, amount))
-                            except Exception:
-                                pass
-                        continue
-
-                    if requested == "inventory":
-                        def _inv_action():
-                            try:
-                                self._remote_running = True
-                                try:
-                                    self.remote_status_label.config(text="Bot: taking inventory screenshot")
-                                except Exception:
-                                    pass
-                                try:
-                                    self.take_inventory_screenshot_now(force=True)
-                                except Exception:
-                                    pass
-                            finally:
-                                self._remote_running = False
-                                try:
-                                    self.remote_status_label.config(text="Bot: running")
-                                except Exception:
-                                    pass
-
-                        try:
-                            self._action_scheduler.enqueue_action(_inv_action, name="remote:screenshot:inventory", priority=3)
-                        except Exception:
-                            try:
-                                time.sleep(0.35)
-                                self.remote_command_queue.put((item_name, amount))
-                            except Exception:
-                                pass
-                        continue
-
-                    if requested == "aura":
-                        def _aura_action():
-                            try:
-                                self._remote_running = True
-                                try:
-                                    self.remote_status_label.config(text="Bot: taking aura screenshot")
-                                except Exception:
-                                    pass
-                                try:
-                                    self.take_aura_screenshot_now(force=True)
-                                except Exception:
-                                    pass
-                            finally:
-                                self._remote_running = False
-                                try:
-                                    self.remote_status_label.config(text="Bot: running")
-                                except Exception:
-                                    pass
-
-                        try:
-                            self._action_scheduler.enqueue_action(_aura_action, name="remote:screenshot:aura", priority=2)
-                        except Exception:
-                            try:
-                                time.sleep(0.35)
-                                self.remote_command_queue.put((item_name, amount))
-                            except Exception:
-                                pass
-                        continue
-                if item_name == "__screenshot_all__":
-                    if not bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False)):
-                        try:
-                            self.send_webhook_status(
-                                "Multi-Instances mode is disabled - /screenshot_all requires it to be enabled.",
-                                color=0xFF0000,
-                            )
-                        except Exception:
-                            pass
-                        continue
-
-                    def _screenshot_all_action():
-                        try:
-                            self._remote_running = True
-                            try:
-                                self.remote_status_label.config(text="Bot: multi-window screenshot")
-                            except Exception:
-                                pass
-                            try:
-                                from . import multi_instance
-                                shots = multi_instance.screenshot_all_window_images()
-                                if not shots:
-                                    self.send_webhook_status(
-                                        "No Roblox windows found for the multi-instance screenshot.",
-                                        color=0xFF0000,
-                                    )
-                                for shot in shots:
-                                    try:
-                                        self.send_screen_screenshot_webhook(shot["path"])
-                                    except Exception:
-                                        pass
-                                    time.sleep(0.4)
-                            except Exception as e:
-                                self.error_logging(e, "Error in multi-instance screenshot")
-                        finally:
-                            self._remote_running = False
-                            try:
-                                self.remote_status_label.config(text="Bot: running")
-                            except Exception:
-                                pass
-
-                    try:
-                        self._action_scheduler.enqueue_action(_screenshot_all_action, name="remote:screenshot:all", priority=1)
-                    except Exception:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                    continue
-
-                if item_name == "__equip_aura__":
-                    aura_name = str(amount)
-                    if not self.detection_running or self.reconnecting_state:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
-
-                    if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False) or getattr(self, "auto_pop_state", False) or getattr(self, "on_auto_merchant_state", False) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked()):
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                        continue
-
-                    def _equip_aura_action():
-                        try:
-                            self._remote_running = True
-                            try:
-                                self.remote_status_label.config(text=f"Bot: equipping {aura_name}")
-                            except Exception:
-                                pass
-                            try:
-                                self.remote_equip_aura(aura_name)
-                            except Exception:
-                                pass
-                        finally:
-                            self._remote_running = False
-                            try:
-                                self.remote_status_label.config(text="Bot: running")
-                            except Exception:
-                                pass
-
-                    try:
-                        self._action_scheduler.enqueue_action(_equip_aura_action, name=f"remote:equip_aura:{aura_name}", priority=2)
-                    except Exception:
-                        try:
-                            time.sleep(0.35)
-                            self.remote_command_queue.put((item_name, amount))
-                        except Exception:
-                            pass
-                    continue
-
-                if not self.detection_running or self.reconnecting_state:
-                    try:
-                        time.sleep(0.35)
-                        self.remote_command_queue.put((item_name, amount))
-                    except Exception:
-                        pass
-                    continue
-
-                if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False) or getattr(self, "auto_pop_state", False) or getattr(self, "on_auto_merchant_state", False) or (hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked()):
-                    try:
-                        time.sleep(0.35)
-                        self.remote_command_queue.put((item_name, amount))
-                    except Exception:
-                        pass
-                    continue
-
-                def _remote_action():
-                    try:
-                        self._remote_running = True
-                        try:
-                            self.remote_status_label.config(text=f"Bot: executing {item_name} x{amount}")
-                        except Exception:
-                            pass
-                        try:
-                            self.remote_use_item(item_name, amount)
-                        except Exception:
-                            pass
-                    finally:
-                        self._remote_running = False
-                        try:
-                            self.remote_status_label.config(text="Bot: running")
-                        except Exception:
-                            pass
-
-                try:
-                    self._action_scheduler.enqueue_action(_remote_action, name=f"remote:{item_name}", priority=1)
-                except Exception:
-                    try:
-                        time.sleep(0.35)
-                        self.remote_command_queue.put((item_name, amount))
-                    except Exception:
-                        pass
-
-            except Exception:
-                time.sleep(0.2)
-                continue
+    def _remote_type_search(self, point, value):
+        self.Global_MouseClick(*point)
+        autoit.send("^{a}")
+        autoit.send(value, 1)
 
     def remote_use_item(self, item_name, amount):
-        if not self.detection_running or self.reconnecting_state:
-            return
-        inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-        for _ in range(4):
-            if not self.detection_running or self.reconnecting_state:
+        item_name = " ".join(str(item_name).split())
+        if not item_name or len(item_name) > 150 or not isinstance(amount, int) or amount < 1:
+            return False, "Enter an item name and an amount of at least 1."
+        keys = ("inventory_menu", "items_tab", "search_bar", "first_item_inventory_slot_pos",
+                "amount_box", "use_button", "inventory_close_button")
+        if not self._remote_begin_inventory_action(*keys):
+            return False
+        menu, items, search, slot, amount_box, use, close = (self.config[key] for key in keys)
+        delay = max(0, int(self.config.get("inventory_click_delay") or 0)) / 1000
+        self.Global_MouseClick(*menu)
+        try:
+            time.sleep(0.4 + delay)
+            if not self._remote_input_ready():
                 return
-            self.activate_roblox_window()
-            time.sleep(0.35)
-        time.sleep(0.57)
-        inventory_menu = self.config.get("inventory_menu", [36, 535])
-        inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
-        items_tab = self.config.get("items_tab", [1272, 329])
-        
-        self.Global_MouseClick(inventory_menu[0], inventory_menu[1])
-        time.sleep(0.22 + inventory_click_delay)
-        
-        self.Global_MouseClick(items_tab[0], items_tab[1])
-        time.sleep(0.23)
-        self.Global_MouseClick(items_tab[0], items_tab[1])
-        time.sleep(0.23)
-        search_bar = self.config.get("search_bar", [855, 358])
-        self.Global_MouseClick(search_bar[0], search_bar[1], click=2)
-        time.sleep(0.23 + inventory_click_delay)
-        try:
-            autoit.send(item_name)
-        except Exception:
-            try:
-                keyboard.write(item_name.lower())
-            except Exception:
-                pass
-        time.sleep(0.22 + inventory_click_delay)
-        first_item_slot = self.config.get("first_item_inventory_slot_pos", [845, 460])
-        self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
-        time.sleep(0.27 + inventory_click_delay)
-        amount_box = self.config.get("amount_box", [954, 429])
-        self.Global_MouseClick(amount_box[0], amount_box[1], click=2)
-        time.sleep(0.09 + inventory_click_delay)
-        try:
-            keyboard.send("ctrl+a")
-            time.sleep(0.06 + inventory_click_delay)
-            keyboard.send("backspace")
-            time.sleep(0.06 + inventory_click_delay)
-        except Exception:
-            try:
-                keyboard.send("backspace")
-                time.sleep(0.06 + inventory_click_delay)
-            except Exception:
-                pass
-        try:
-            autoit.send(str(amount))
-        except Exception:
-            try:
-                keyboard.write(str(amount))
-            except Exception:
-                pass
-        time.sleep(0.12 + inventory_click_delay)
-        use_button = self.config.get("use_button", [995, 498])
-        self.Global_MouseClick(use_button[0], use_button[1])
-        time.sleep(0.25)
-        self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-        time.sleep(0.12)
+            self.Global_MouseClick(*items)
+            time.sleep(0.4 + delay)
+            self._remote_type_search(search, item_name)
+            time.sleep(0.65 + delay)
+            if not self._remote_input_ready():
+                return
+            if not self._ocr_first_slot_matches(item_name):
+                self.append_log("[Remote] Item search could not be confirmed.")
+                return
+            self.Global_MouseClick(*slot)
+            time.sleep(0.35 + delay)
+            self._remote_type_search(amount_box, str(amount))
+            time.sleep(0.2 + delay)
+            if self._remote_input_ready():
+                self.Global_MouseClick(*use)
+                time.sleep(0.35)
+        finally:
+            if self._remote_input_ready():
+                self.Global_MouseClick(*close)
+                time.sleep(0.3)
 
     def remote_equip_aura(self, aura_name):
-        if not self.detection_running or self.reconnecting_state:return
-        inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-        step_delay = 0.67 + inventory_click_delay
-        for _ in range(4):
-            if not self.detection_running or self.reconnecting_state:return
-            self.activate_roblox_window()
-            time.sleep(0.35)
-        time.sleep(0.57)
-        aura_menu = self.config.get("aura_menu", [37, 387])
-        if aura_menu and aura_menu[0] > 0: self.Global_MouseClick(aura_menu[0], aura_menu[1])
-        time.sleep(step_delay)
-        aura_search_bar = self.config.get("aura_search_bar", [834, 364])
-        if aura_search_bar and aura_search_bar[0] > 0: self.Global_MouseClick(aura_search_bar[0], aura_search_bar[1])
-        time.sleep(step_delay)
+        aura_name = " ".join(str(aura_name).split())
+        if not aura_name or len(aura_name) > 150:
+            return False, "Enter an aura name."
+        keys = ("aura_menu", "aura_search_bar", "first_aura_slot_pos", "equip_aura_button", "inventory_close_button")
+        if not self._remote_begin_inventory_action(*keys):
+            return False
+        menu, search, slot, equip, close = (self.config[key] for key in keys)
+        step = 0.67 + max(0, int(self.config.get("inventory_click_delay") or 0)) / 1000
+        self.Global_MouseClick(*menu)
         try:
-            autoit.send(str(aura_name))
-        except Exception:
-            try:
-                keyboard.write(str(aura_name).lower())
-            except Exception:
-                pass
-        time.sleep(step_delay)
-        try:
-            keyboard.send("enter")
-        except Exception:
-            pass
-        time.sleep(step_delay)
-
-        first_aura_slot = self.config.get("first_aura_slot_pos", [819, 420])
-        if first_aura_slot and first_aura_slot[0] > 0:
-            try:
-                import pyautogui
-                pyautogui.moveTo(first_aura_slot[0], first_aura_slot[1])
-                time.sleep(step_delay)
-                # Scroll up to ensure we see the first result
-                try:
-                    autoit.mouse_wheel("up", max(1, int(round(5000 / 120.0))))
-                except Exception:
-                    pass
-                time.sleep(step_delay)
-            except Exception:
-                pass
-            self.Global_MouseClick(first_aura_slot[0], first_aura_slot[1])
-        time.sleep(step_delay)
-        equip_btn = self.config.get("equip_aura_button", [0, 0])
-        if equip_btn and equip_btn[0] > 0:
-            self.Global_MouseClick(equip_btn[0], equip_btn[1])
-        time.sleep(step_delay)
-        inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
-        if inventory_close_button and inventory_close_button[0] > 0:
-            self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
-        time.sleep(0.12)
+            time.sleep(step)
+            if not self._remote_input_ready():
+                return
+            self._remote_type_search(search, aura_name)
+            time.sleep(step)
+            autoit.send("{ENTER}")
+            time.sleep(step)
+            if not self._remote_input_ready():
+                return
+            autoit.mouse_move(*slot, speed=3)
+            time.sleep(step)
+            autoit.mouse_wheel("up", 42)
+            time.sleep(step)
+            self.Global_MouseClick(*slot)
+            time.sleep(step)
+            if self._remote_input_ready():
+                self.Global_MouseClick(*equip)
+                time.sleep(step)
+        finally:
+            if self._remote_input_ready():
+                self.Global_MouseClick(*close)
+                time.sleep(0.3)
 
     def remote_take_and_send_screenshot(self):
-        try:
-            if not self.detection_running or self.reconnecting_state:
-                return
-            for _ in range(4):
-                if not self.detection_running or self.reconnecting_state:
-                    return
-                self.activate_roblox_window()
-                time.sleep(0.35)
-            time.sleep(0.5)
-            try:
-                screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
-                os.makedirs(screenshot_dir, exist_ok=True)
-                filename = os.path.join(screenshot_dir, f"remote_screenshot_{int(time.time())}.png")
-                img = pyautogui.screenshot()
-                img.save(filename)
-                self.send_screen_screenshot_webhook(filename)
-            except Exception as e:
-                self.error_logging(e, "Error taking/sending remote screenshot")
-        except Exception:
-            pass
+        from .config import APPDATA_BASE
+        from .coordinates import get_client_rect_screen
+        from . import multi_instance
+        from PIL import ImageGrab
+
+        if not self.get_webhook_list():
+            return False, "Configure a screenshot webhook first."
+        hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        if not hwnd:
+            return False, "Roblox window unavailable."
+        rect = get_client_rect_screen(hwnd)
+        if rect and win32gui.GetForegroundWindow() == hwnd:
+            x, y, width, height = rect
+            image = ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True)
+        else:
+            image = multi_instance.capture_window_image(hwnd)
+        if image is None:
+            return False, "Roblox window could not be captured."
+        images = APPDATA_BASE / "images"
+        images.mkdir(parents=True, exist_ok=True)
+        path = images / f"remote_screenshot_{time.time_ns()}.png"
+        image.save(path)
+        self._send_remote_screenshots((str(path),))
+
+    def _remote_take_all_screenshots(self):
+        from . import multi_instance
+
+        if not self.config.get("multiple_instances_enabled"):
+            return False, "Multiple-Instances is disabled."
+        if not self.get_webhook_list():
+            return False, "Configure a screenshot webhook first."
+        shots = multi_instance.screenshot_all_window_images()
+        if not shots:
+            return False, "No Roblox windows could be captured."
+        self._send_remote_screenshots(tuple(shot["path"] for shot in shots))
+
+    def _send_remote_screenshots(self, paths):
+        def send():
+            for path in paths:
+                self.send_screen_screenshot_webhook(path)
+
+        threading.Thread(target=send, name="RemoteScreenshots", daemon=True).start()
