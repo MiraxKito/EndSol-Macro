@@ -35,11 +35,12 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         192
       ],
       "chat_tab_ocr_pos": [
-        242,
+        8,
         62,
-        241,
+        475,
         40
       ],
+      "chat_here_tab_pos": [24, 82],
       "chat_close_button": [
         140,
         35
@@ -119,8 +120,8 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         35
       ],
       "glitched_menu_button": [
-        0,
-        0
+        37,
+        674
       ],
       "glitched_settings_button": [
         0,
@@ -201,18 +202,18 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         619
       ],
       "memory_match_grid_region": [
-        0,
-        0,
-        0,
-        0
+        779,
+        322,
+        534,
+        461
       ],
       "memory_match_start_button": [
-        0,
-        0
+        963,
+        608
       ],
       "memory_match_close_button": [
-        0,
-        0
+        956,
+        838
       ],
       "autoroll_status_region": [
         0,

@@ -219,7 +219,7 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label="Use merchant teleporter every x fishes"
-                    description="At a fishing break, verify and use one teleporter, run the configured shop purchases, then return to the fishing spot."
+                    description="Auto-buy. At a fishing break, use one Merchant Teleporter to visit the NPC, check the shop, and buy the items selected on the Merchant page. Then restart the fishing route."
                     checked={fishingMerchantEnabled}
                     onChange={handleFishingMerchantMTPToggle}
                 />
@@ -239,7 +239,7 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label="Check merchant on roblox chat (OCR) every x fishes"
-                    description="At a fishing break, scan chat for a new merchant announcement and send the configured alert."
+                    description="Webhook only. At a fishing break, scan Roblox chat for a new merchant announcement and send a Discord notification."
                     checked={config.fishing_use_merchant_ocr_every_x_fish || false}
                     onChange={handleFishingMerchantOCRToggle}
                 />
@@ -288,7 +288,7 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label="Play Quest Board during fishing mode"
-                    description="Allow the Quest Board loop to run while fishing mode is active."
+                    description="Allow Quest Board checks at fishing breaks. Requires Enable Quest Board in Automated Actions."
                     checked={config.quest_board_play_with_fishing !== false}
                     onChange={(val) => updateConfig("quest_board_play_with_fishing", val)}
                 />

@@ -158,6 +158,7 @@ const RU: Record<string, string> = {
     "Commands (slash commands in Discord)": "Команды (слэш-команды в Discord)",
     "Start the macro": "Запустить макрос",
     "Stop the macro": "Остановить макрос",
+    "Send the last 30 log lines by default": "По умолчанию отправляет последние 30 строк лога",
     "Status, biome, session time, biome counts": "Статус, биом, время сессии, счётчики биомов",
     "Use an item remotely": "Использовать предмет удалённо",
     "Equip an aura by name": "Надеть ауру по названию",

@@ -1,8 +1,10 @@
 from .base_support import *
-from .merchant import merchant_arrivals, merchant_dialogue_name, merchant_point_configured, new_merchant_arrival
+from .merchant import (
+    MERCHANT_ALERT_COOLDOWN, merchant_arrivals, merchant_dialogue_name, merchant_item_name, merchant_option_matches,
+    merchant_point_configured, merchant_shop_matches, new_merchant_arrival,
+)
 import numpy as np
 from PIL import Image
-import io
 
 class ActionsMixin:
     def initialize_paths_and_files(self):
@@ -54,19 +56,16 @@ class ActionsMixin:
         except Exception:
             autoit.send(text)
 
-    def extract_text_winocr(self, region):
+    def extract_text_winocr(self, region, *, screenshot=None, preserve_lines=False):
         try:
-            x, y, width, height = region
-            screenshot = pyautogui.screenshot(region=(x, y, width, height))
+            if screenshot is None:
+                screenshot = pyautogui.screenshot(region=tuple(region))
             pil_image = screenshot.convert("RGB")
 
             ocr_lock = getattr(self, "_easyocr_lock", None)
             if ocr_lock is None:
                 ocr_lock = threading.Lock()
                 self._easyocr_lock = ocr_lock
-
-            buf = io.BytesIO()
-            pil_image.save(buf, format="PNG")
 
             with ocr_lock:
                 try:
@@ -79,12 +78,8 @@ class ActionsMixin:
                         loop.close()
 
                     if result and result.text:
-                        raw = result.text.strip()
-                        final_text = "".join(c if ord(c) < 128 else "" for c in raw).strip()
-                        # No per-call logging: OCR runs on every chat /
-                        # daily-event / auto-roll check - per-call lines
-                        # flooded the log.
-                        return final_text
+                        raw = "\n".join(line.text for line in result.lines) if preserve_lines else result.text
+                        return "".join(c if ord(c) < 128 else "" for c in raw).strip()
                     else:
                         return ""
                 except ImportError:
@@ -143,6 +138,22 @@ class ActionsMixin:
             except Exception: pass
             return False
         except Exception: return False
+
+    def _owned_window_close_visible(self, point):
+        from .coordinates import get_client_rect_screen, valid_client_point
+
+        hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        if not hwnd or win32gui.GetForegroundWindow() != hwnd:
+            return False
+        rect = get_client_rect_screen(hwnd)
+        if not valid_client_point(point, rect):
+            return False
+        x, y = map(int, point)
+        left, top = max(x - 34, rect[0]), max(y - 17, rect[1])
+        right, bottom = min(x + 34, rect[0] + rect[2]), min(y + 17, rect[1] + rect[3])
+        text = self.extract_text_winocr((left, top, right - left, bottom - top), preserve_lines=True)
+        return (any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.I) for line in text.splitlines())
+                and win32gui.GetForegroundWindow() == hwnd)
 
     def _is_fishing_blocked(self) -> bool:
         try:
@@ -2068,6 +2079,20 @@ class ActionsMixin:
                 self.error_logging(e, "Error in merchant_ocr_check_loop")
             time.sleep(1)
 
+    def _notify_merchant_arrival(self, name, screenshot=None, *, source="ocr"):
+        last_sent = getattr(self, "last_merchant_sent", {})
+        self.last_merchant_sent = last_sent
+        now = time.time()
+        key = (name, "ocr")
+        if key in last_sent and now - last_sent[key] < MERCHANT_ALERT_COOLDOWN:
+            return False
+        last_sent[key] = now
+        threading.Thread(
+            target=self.send_merchant_webhook, args=(name,),
+            kwargs={"screenshot": screenshot, "source": source}, daemon=True,
+        ).start()
+        return True
+
     def _scheduled_merchant_ocr_check(self, *, fishing=False):
         opened_chat = False
         chat_is_open = False
@@ -2089,98 +2114,82 @@ class ActionsMixin:
             self._merchant_checking = True
             print("[Merchant OCR] Starting merchant ocr check")
             chat_box_region = self.config.get("chat_box_ocr_pos", [0, 0, 0, 0])
-            if not chat_box_region or len(chat_box_region) < 4: return
-            if chat_box_region[2] <= 0 or chat_box_region[3] <= 0: return
+            chat_ocr_region = self.config.get("chat_tab_ocr_pos", [0, 0, 0, 0])
+            chat_hover = self.config.get("chat_hover_pos", [0, 0])
+            chat_close = self.config.get("chat_close_button", [0, 0])
+            if not all(isinstance(region, (list, tuple)) and len(region) == 4 and min(region[2:]) > 0
+                       for region in (chat_box_region, chat_ocr_region)):
+                return False
+            if not all(merchant_point_configured(point) for point in (chat_hover, chat_close)):
+                return False
 
-            chat_hover = self.config.get("chat_hover_pos", [272, 252])
-            chat_ocr_region = self.config.get("chat_tab_ocr_pos", [341, 83, 210, 40])
-            chat_close = self.config.get("chat_close_button", [174, 40])
+            tab_x, tab_y, tab_width, tab_height = chat_ocr_region
+            left = min(chat_box_region[0], tab_x)
+            tab_strip = (left, tab_y, tab_x + tab_width - left, tab_height)
+            here = self.config.get("chat_here_tab_pos")
+            if not merchant_point_configured(here):
+                here = (left + max(6, tab_height * 2 // 5), tab_y + tab_height // 2)
+            if not (left <= here[0] < tab_x + tab_width and tab_y <= here[1] < tab_y + tab_height):
+                self.append_log("[Merchant OCR] The Here tab point is outside the chat tab strip.")
+                return False
 
-            if not (chat_hover and chat_hover[0] and chat_close and chat_close[0]): return
+            def tabs_visible():
+                for _ in range(2):
+                    if not can_use_chat() or not self.is_roblox_focused():
+                        return False
+                    text = self.extract_text_winocr(tab_strip)
+                    if fuzzy_match_any(text, ("here", "general", "friends", "server message"), threshold=0.8):
+                        return True
+                    if not wait(0.25):
+                        return False
+                return False
 
-            for _ in range(3):
-                self.activate_roblox_window()
-                if not wait(0.15): return False
-
-            sw = pyautogui.size()
-            autoit.mouse_move(sw.width // 2, sw.height // 2, speed=3)
-            if not wait(0.6): return False
-            autoit.mouse_move(chat_hover[0], chat_hover[1], speed=3)
-            if not wait(0.6): return False
-
-            # Check if chat is already open
-            for attempt in range(1, 3):
-                tab_text = self.extract_text_winocr(tuple(chat_ocr_region)).lower()
-                if fuzzy_match_any(tab_text, ["general", "server message"], threshold=0.8):
-                    chat_is_open = True
-                    break
-                if attempt < 2 and not wait(0.35): return False
-
+            self.activate_roblox_window()
+            if not self.is_roblox_focused() or not can_use_chat():
+                return False
+            autoit.mouse_move(*chat_hover, speed=3)
+            if not wait(0.55):
+                return False
+            chat_is_open = tabs_visible()
             if not chat_is_open:
-                if not can_use_chat(): return False
-                autoit.mouse_click("left", chat_close[0], chat_close[1], 1, speed=3)
+                if not can_use_chat() or not self.is_roblox_focused():
+                    return False
+                autoit.mouse_click("left", *chat_close, speed=3)
                 opened_chat = True
-                if not wait(0.8): return False
+                if not wait(0.65) or not self.is_roblox_focused():
+                    return False
+                autoit.mouse_move(*chat_hover, speed=3)
+                if not wait(0.5):
+                    return False
+                chat_is_open = tabs_visible()
 
-                autoit.mouse_move(chat_hover[0], chat_hover[1], speed=3)
-                if not wait(0.5): return False
-
-                for attempt in range(1, 3):
-                    tab_text = self.extract_text_winocr(tuple(chat_ocr_region)).lower()
-                    if fuzzy_match_any(tab_text, ["general", "server message"], threshold=0.8):
-                        chat_is_open = True
-                        break
-                    if attempt < 2 and not wait(0.35): return False
-
-            if not chat_is_open:
-                self.append_log("[Merchant OCR] Could not confirm chat is open. Skipping OCR check.")
-                return
-
-            text = self.extract_text_winocr(tuple(chat_box_region)).lower()
-            if not text: return True
-            
+            if not chat_is_open or not self.is_roblox_focused():
+                self.append_log("[Merchant OCR] Could not confirm chat is open.")
+                return False
+            autoit.mouse_click("left", *here, speed=3)
+            if not wait(0.4) or not self.is_roblox_focused():
+                return False
+            screenshot = pyautogui.screenshot(region=tuple(chat_box_region))
+            text = self.extract_text_winocr(chat_box_region, screenshot=screenshot, preserve_lines=True)
             current = merchant_arrivals(text)
             previous = getattr(self, "_merchant_ocr_arrivals", ())
             found_merchant = new_merchant_arrival(previous, current)
-            if not found_merchant:
-                return True
-            self._merchant_ocr_arrivals = current
-            last_sent = getattr(self, "last_merchant_sent", {})
-            self.last_merchant_sent = last_sent
-            if time.time() - last_sent.get((found_merchant, "ocr"), 0) < 180:
-                return True
-            last_sent[(found_merchant, "ocr")] = time.time()
-
-            print(f"[Merchant OCR] {found_merchant.title()} spawn detected!")
-            self.append_log(f"[Merchant OCR] {found_merchant.title()} spawn detected!")
-            screenshot_path = None
-            try:
-                if self.is_roblox_focused():
-                    x, y, w, h = int(chat_box_region[0]), int(chat_box_region[1]), int(chat_box_region[2]), int(chat_box_region[3])
-                    img = pyautogui.screenshot(region=(x, y, w, h))
-                    screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
-                    os.makedirs(screenshot_dir, exist_ok=True)
-                    screenshot_path = os.path.join(screenshot_dir, f"merchant_ocr_{int(time.time())}.png")
-                    img.save(screenshot_path)
-            except Exception as e:
-                print(f"[Merchant OCR] Failed to take chat screenshot: {e}")
-                screenshot_path = None
-
-            try:
-                if hasattr(self, "send_merchant_webhook"):
-                    threading.Thread(target=self.send_merchant_webhook, args=(found_merchant.title(),), kwargs={"screenshot_path": screenshot_path, "source": "ocr"}, daemon=True).start()
-
-            except Exception as e:
-                print(f"[Merchant OCR] Failed to send webhook: {e}")
+            empty_scans = getattr(self, "_merchant_empty_chat_scans", 0)
+            self._merchant_empty_chat_scans = empty_scans + 1 if not current and len(text.splitlines()) >= 2 else 0
+            if found_merchant:
+                self._merchant_ocr_arrivals = current
+                if self._notify_merchant_arrival(found_merchant, screenshot):
+                    self.append_log(f"[Merchant OCR] {found_merchant} spawn detected.")
+            elif self._merchant_empty_chat_scans >= 2:
+                self._merchant_ocr_arrivals = ()
             return True
 
         except Exception as e:
             self.error_logging(e, "Error in _scheduled_merchant_ocr_check")
         finally:
             try:
-                chat_close = self.config.get("chat_close_button", [174, 40])
-                if opened_chat and chat_is_open and can_use_chat() and chat_close and chat_close[0]:
-                    autoit.mouse_click("left", chat_close[0], chat_close[1], 1, speed=3)
+                if opened_chat and chat_is_open and can_use_chat() and self.is_roblox_focused():
+                    autoit.mouse_click("left", *chat_close, speed=3)
             except Exception:
                 pass
             self._merchant_checking = False
@@ -3048,6 +3057,14 @@ class ActionsMixin:
         self._potion_return_to_station = False
         return True
 
+    def _potion_owns_game(self) -> bool:
+        if getattr(self, "_potion_thread_active", False):
+            return True
+        if self.config.get("potion_occupancy") == "partial" or self.config.get("fishing_mode"):
+            return False
+        control = getattr(self, "enable_potion_crafting_var", None)
+        return bool(self.config.get("enable_potion_crafting") or (control is not None and control.get()))
+
     def _potion_partial_session(self) -> None:
         """Scheduled visit: walk to the station (paths/potion_station.json),
         craft for potion_partial_duration_min, then reset the character to
@@ -3083,10 +3100,12 @@ class ActionsMixin:
                 self.append_log(
                     "[Potion] Scheduled session skipped: paths/potion_station.json not found.")
                 return
+            station_window = None
             self._potion_thread_active = True
             try:
                 if not self._walk_to_potion_station(station, station_meta, _cancelled):
                     return
+                station_window = win32gui.GetForegroundWindow() if self.is_roblox_focused() else None
                 if _cancelled() or self._biome_action_pending():
                     return
                 craft_mode = str(self.config.get("potion_craft_mode", "recording") or "recording")
@@ -3105,24 +3124,25 @@ class ActionsMixin:
                 else:
                     self._potion_simple_session(potion_name, duration=duration,
                                                 cancelled=_cancelled, manage_flag=False)
-                if not _cancelled() and not self._biome_action_pending():
-                    # No walk back needed — a character reset returns to spawn.
-                    self.append_log("[Potion] Resetting character (back to spawn).")
-                    try:
-                        from .fishing import _run_respawn_sequence
-                        _run_respawn_sequence(
-                            sleep_interruptible=self._sleep_with_cancel,
-                            should_continue=lambda: not _cancelled(),
-                            can_run=lambda: True,
-                            activate_roblox_cb=self.activate_roblox_window,
-                        )
-                    except Exception as e:
-                        try:
-                            self.error_logging(e, "potion_partial_reset")
-                        except Exception:
-                            pass
             finally:
-                self._potion_thread_active = False
+                try:
+                    def can_reset():
+                        return (station_window and self.detection_running
+                                and not getattr(self, "reconnecting_state", False)
+                                and win32gui.GetForegroundWindow() == station_window)
+
+                    if can_reset():
+                        from .fishing import _run_respawn_sequence
+                        self.append_log("[Potion] Resetting character after scheduled crafting.")
+                        reset = _run_respawn_sequence(
+                            sleep_interruptible=lambda seconds, _poll=0.05: self._potion_wait(seconds, lambda: not can_reset()),
+                            should_continue=can_reset,
+                            can_run=can_reset,
+                        )
+                        if reset:
+                            self.append_log("[Potion] Reset finished after scheduled crafting.")
+                finally:
+                    self._potion_thread_active = False
                 if self._biome_action_pending() and not _cancelled():
                     self._action_scheduler.enqueue_action(
                         self._potion_partial_session, name="potion:partial_session", priority=4, coalesce=True)
@@ -4828,9 +4848,8 @@ class ActionsMixin:
                     or self.auto_pop_state
                     or self.on_auto_merchant_state
                     or (self.is_fishing_mode_enabled() if ignore_eden else self._is_fishing_blocked())
-                    or self.config.get("enable_potion_crafting")
-                    or ((not ignore_eden and getattr(self, "_eden_running", False)) or getattr(self, "_potion_thread_active", False))
-                    or (getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get())
+                    or self._potion_owns_game()
+                    or (not ignore_eden and getattr(self, "_eden_running", False))
                 )
 
             def _do_sleep(seconds):
@@ -4940,12 +4959,10 @@ class ActionsMixin:
                     return "auto pop running"
                 if self.on_auto_merchant_state:
                     return "merchant running"
+                if self._potion_owns_game():
+                    return "potion crafting"
                 if self._is_fishing_blocked():
                     return "fishing active"
-                if self.config.get("enable_potion_crafting"):
-                    return "potion crafting"
-                if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get():
-                    return "potion crafting"
                 if getattr(self, "_mt_running", False):
                     return "merchant teleporter running"
                 if (getattr(self, "_eden_running", False)
@@ -5118,11 +5135,11 @@ class ActionsMixin:
         except Exception as e:
             self.error_logging(e, "Error in use_br_sc function.")
         finally:
-            if _inventory_opened:
+            if _inventory_opened and not self.reconnecting_state and self.is_roblox_focused():
                 try:
                     _inv_close = self.config.get("inventory_close_button", [1418, 298])
-                    self.Global_MouseClick(_inv_close[0], _inv_close[1])
-                    time.sleep(0.35)
+                    if self._owned_window_close_visible(_inv_close):
+                        autoit.mouse_click("left", *_inv_close, speed=3)
                 except Exception:
                     pass
             self._br_sc_running = False
@@ -5136,8 +5153,52 @@ class ActionsMixin:
             time.sleep(min(0.05, remaining))
         return False
 
+    def _merchant_dialogue_at(self, region, screenshot=None):
+        x, y, width, height = region
+        regions = [(x, y, width, height)]
+        if width >= height * 3:
+            regions.insert(0, (x, y, width * 3 // 5, height))
+        for crop in regions:
+            image = None
+            if screenshot is not None:
+                left, top, w, h = crop
+                image = screenshot.crop((left, top, left + w, top + h))
+            name = merchant_dialogue_name(self.extract_text_winocr(crop, screenshot=image, preserve_lines=True))
+            if name:
+                return name
+        return None
+
+    def _merchant_option_visible(self, point, name_height, option):
+        x, y = point
+        width = max(150, name_height * 18 // 5)
+        height = max(32, name_height * 9 // 10)
+        region = (x - width // 2, y - height // 2, width, height)
+        return merchant_option_matches(self.extract_text_winocr(region, preserve_lines=True), option)
+
+    def _merchant_skip_visible(self, name_region, open_point, screenshot=None):
+        x, y, _, height = name_region
+        left = x - height * 2 // 5
+        top = y + (open_point[1] - y) * 5 // 8
+        width, depth = max(120, height * 11 // 3), max(24, height * 17 // 20)
+        region = (left, top, width, depth)
+        image = screenshot.crop((left, top, left + width, top + depth)) if screenshot is not None else None
+        text = self.extract_text_winocr(region, screenshot=image)
+        return bool(re.search(r"\bclick\s+to\s+[sg]kip\b", text, re.IGNORECASE))
+
+    def _merchant_shop_visible(self, close_point, first_slot, name_height, name, *, exchange=False):
+        close_x, close_y = close_point
+        x = first_slot[0] + name_height
+        width = close_x - name_height - x
+        if width <= 0:
+            return False
+        height = max(24, name_height * 9 // 10)
+        region = (x, close_y - height // 2, width, height)
+        text = self.extract_text_winocr(region, preserve_lines=True)
+        return merchant_shop_matches(text, name, exchange=exchange)
+
     def Merchant_Handler(self):
         shop_open = False
+        shop_is_exchange = False
         try:
             fishing_override = bool(getattr(self, "_fishing_br_sc_override", False))
             def _cancelled():
@@ -5151,8 +5212,8 @@ class ActionsMixin:
                     or self.reconnecting_state
                     or self.auto_pop_state
                     or self._is_fishing_blocked()
-                    or self.config.get("enable_potion_crafting")
-                    or (getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False))
+                    or self._potion_owns_game()
+                    or getattr(self, "_eden_running", False)
                 )
 
             def wait(seconds):
@@ -5164,10 +5225,13 @@ class ActionsMixin:
             self.on_auto_merchant_state = True
             merchant_name_ocr_pos = self.config["merchant_name_ocr_pos"]
             merchant_open_button = self.config["merchant_open_button"]
+            merchant_close_button = self.config.get("merchant_close_button", [1809, 346])
             first_item_slot_pos = self.config.get("first_item_merchant_slot_pos", [954, 696])
             item_name_ocr_pos = self.config["item_name_ocr_pos"]
             merchant_dialogue_box = self.config["merchant_dialogue_box"]
-            if not all(merchant_point_configured(point) for point in (merchant_open_button, first_item_slot_pos, merchant_dialogue_box)):
+            shop_points = (merchant_open_button, merchant_close_button, first_item_slot_pos, merchant_dialogue_box)
+            if (not all(merchant_point_configured(point) for point in shop_points)
+                    or len(merchant_name_ocr_pos) != 4 or min(merchant_name_ocr_pos[2:]) <= 0):
                 self.append_log("[Merchant] Shop calibration is incomplete; skipping shop clicks.")
                 return False
             merchant_extra_slot = int(self.config.get("merchant_extra_slot", "0"))
@@ -5184,18 +5248,64 @@ class ActionsMixin:
             if current_time - self.last_merchant_interaction < merchant_cooldown_time:
                 return False
 
+            webhook_list = getattr(self, "get_webhook_list", None)
+
             def open_dialogue(expected=None):
-                for _ in range(2):
-                    if _cancelled():
+                for attempt in range(1, 3):
+                    if _cancelled() or not self.is_roblox_focused():
                         return None
-                    autoit.send("e")
-                    for _ in range(4):
-                        if not wait(0.45):
+                    if not ensure_english_layout_silent() or not self.is_roblox_focused():
+                        self.append_log("[Merchant] English keyboard layout was not confirmed for E.")
+                        return None
+                    self.append_log(f"[Merchant] Pressing E to open dialogue ({attempt}/2).")
+                    try:
+                        autoit.send("{E down}")
+                        if not wait(0.15):
                             return None
-                        detected = merchant_dialogue_name(self.extract_text_winocr(tuple(merchant_name_ocr_pos)))
+                    finally:
+                        autoit.send("{E up}")
+                    for _ in range(4):
+                        if not wait(0.45) or not self.is_roblox_focused():
+                            return None
+                        detected = self._merchant_dialogue_at(merchant_name_ocr_pos)
                         if detected and (expected is None or detected == expected):
-                            return detected
+                            if (self._merchant_skip_visible(merchant_name_ocr_pos, merchant_open_button)
+                                    or self._merchant_option_visible(merchant_open_button, merchant_name_ocr_pos[3], "open")):
+                                self.append_log(f"[Merchant] Confirmed {detected}'s dialogue.")
+                                return detected
                 return None
+
+            def reach_shop(name, option, button, *, exchange=False):
+                for _ in range(10):
+                    if _cancelled() or not self.is_roblox_focused():
+                        return False
+                    if self._merchant_dialogue_at(merchant_name_ocr_pos) == name:
+                        if self._merchant_option_visible(button, merchant_name_ocr_pos[3], option):
+                            self.Global_MouseClick(*button)
+                            break
+                        if self._merchant_skip_visible(merchant_name_ocr_pos, merchant_open_button):
+                            self.Global_MouseClick(*merchant_dialogue_box)
+                    if not wait(0.45):
+                        return False
+                else:
+                    self.append_log(f"[Merchant] {name}'s {option} button was not confirmed.")
+                    return False
+
+                delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
+                if not wait(0.55 + delay):
+                    return False
+                for _ in range(10):
+                    if _cancelled() or not self.is_roblox_focused():
+                        return False
+                    if self._merchant_shop_visible(
+                        merchant_close_button, first_item_slot_pos, merchant_name_ocr_pos[3], name,
+                        exchange=exchange,
+                    ):
+                        return True
+                    if not wait(0.4):
+                        return False
+                self.append_log(f"[Merchant] {name}'s {option} window was not confirmed.")
+                return False
 
             merchant_name = open_dialogue()
             if merchant_name:
@@ -5205,33 +5315,18 @@ class ActionsMixin:
                     if self.config.get("enable_jester_exchange", False) and j_count >= int(self.config.get("jester_exchange_threshold", 3)):
                         is_jester_exchange = True
 
-                print(f"Opening merchant interface for {merchant_name}")
-
-                # Always open the merchant shop first.  The exchange button is
-                # inside the already-open Jester window; clicking it as the
-                # first action skips the shop entirely and makes the slot OCR
-                # run against the game world.
-                print(f"Opening merchant shop for {merchant_name}")
-                self.Global_MouseClick(*merchant_dialogue_box)
-                if not wait(0.5):
+                if not reach_shop(merchant_name, "open", merchant_open_button):
+                    self._notify_merchant_arrival(merchant_name, source="teleporter")
                     return False
-                self.Global_MouseClick(*merchant_open_button)
                 shop_open = True
                 inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-                if not wait(2.5 + inventory_click_delay):
-                    return False
-
-                screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
-                os.makedirs(screenshot_dir, exist_ok=True)
-
-                item_screenshot = pyautogui.screenshot()
-                screenshot_path = os.path.join(screenshot_dir,
-                                               f"merchant_{merchant_name.lower()}_{int(current_time)}.png")
-                item_screenshot.save(screenshot_path)
-
-                if current_time - self.last_merchant_sent.get((merchant_name, "ocr"), 0) >= 180:
-                    self.last_merchant_sent[(merchant_name, "ocr")] = current_time
-                    threading.Thread(target=self.send_merchant_webhook, args=(merchant_name, screenshot_path), kwargs={"source": "ocr"}, daemon=True).start()
+                screenshot = None
+                if webhook_list and webhook_list() and self.is_roblox_focused():
+                    try:
+                        screenshot = pyautogui.screenshot()
+                    except Exception:
+                        self.append_log("[Merchant] Could not capture the shop screenshot.")
+                self._notify_merchant_arrival(merchant_name, screenshot, source="teleporter")
 
                 if "merchant_counts" not in self.config:
                     self.config["merchant_counts"] = {"Jester": 0, "Mari": 0, "Rin": 0}
@@ -5254,6 +5349,7 @@ class ActionsMixin:
                     # Counts are per UI phase. A shop purchase must not make
                     # an identically named exchange material look already sold.
                     purchased_items = {}
+                    stock_seen = set()
                     return_value = True
                     total_slots = 5 + merchant_extra_slot
                     for slot_index in range(total_slots):
@@ -5264,16 +5360,18 @@ class ActionsMixin:
 
                         x, y = first_item_slot_pos
                         slot_x = x + (slot_index * 193)
-                        autoit.mouse_click("left", slot_x, y, 2)
-                        if not wait(0.15):
+                        self.Global_MouseClick(slot_x, y)
+                        if not wait(0.35 + inventory_click_delay):
                             return
 
                         x, y, w, h = item_name_ocr_pos
                         item_text = self.extract_text_winocr((x, y, w, h)).strip().lower()
 
-                        item_name_seen = " ".join(item_text.split("|", 1)[0].replace("’", "'").split())
+                        item_name_seen = merchant_item_name(item_text)
                         if item_name_seen == "genr a":
                             item_name_seen = "gear a"
+                        if item_name_seen:
+                            stock_seen.add(item_name_seen)
 
                         if exchange_phase:
                             if any(word in item_name_seen for word in ("void", "vold", "coin")):
@@ -5330,6 +5428,9 @@ class ActionsMixin:
                                     purchased_items[item_name] = purchased_count + 1
                                     break
 
+                    if not purchased_items:
+                        stock = ", ".join(sorted(stock_seen))[:220] or "unreadable"
+                        self.append_log(f"[Merchant] {merchant_name}: no configured items matched. Read: {stock}.")
                     return return_value
 
                 # Jester's normal shop is always processed first. Exchange is
@@ -5346,22 +5447,18 @@ class ActionsMixin:
                     # scanning it. This is deliberately a separate phase
                     # from normal item purchases.
                     self.append_log("[Jester Exchange] Shop purchase cycle complete; opening Exchange phase.")
-                    merchant_close_button = self.config.get("merchant_close_button", [1086, 342])
                     self.Global_MouseClick(*merchant_close_button)
                     shop_open = False
                     if not wait(0.67) or not open_dialogue(expected="Jester"):
                         return False
-                    self.Global_MouseClick(*merchant_dialogue_box)
-                    if not wait(0.5):
-                        return False
                     exchange_button = self.config.get("jester_exchange_button", [851, 880])
-                    if not exchange_button or exchange_button[0] <= 0 or exchange_button[1] <= 0:
-                        self.append_log("[Jester Exchange] Exchange button is not calibrated; skipping exchange safely.")
+                    if not merchant_point_configured(exchange_button):
+                        self.append_log("[Jester Exchange] Exchange button is not calibrated.")
                         return False
-                    self.Global_MouseClick(*exchange_button)
+                    if not reach_shop("Jester", "exchange", exchange_button, exchange=True):
+                        return False
                     shop_open = True
-                    if not wait(4.0 + inventory_click_delay):
-                        return
+                    shop_is_exchange = True
                     material_anchor = self.config.get("first_item_merchant_slot_pos", [954, 696])
                     autoit.mouse_move(material_anchor[0], material_anchor[1], speed=0)
                     try:
@@ -5382,7 +5479,6 @@ class ActionsMixin:
                         return False
                     exchange_completed = not self._biome_action_pending()
 
-                merchant_close_button = self.config.get("merchant_close_button", [1086, 342])
                 self.Global_MouseClick(*merchant_close_button)
                 shop_open = False
                 self.last_merchant_interaction = current_time
@@ -5403,9 +5499,13 @@ class ActionsMixin:
                                "Error in Merchant_Handler function \n (If it say valueError: not enough values to unpack (expect 3 got 2) then open both mari and jester setting and click save selection again!)")
             return False
         finally:
-            if shop_open and self.detection_running and not self.reconnecting_state:
+            if shop_open and not self.reconnecting_state and self.is_roblox_focused():
                 try:
-                    self.Global_MouseClick(*self.config.get("merchant_close_button", [1086, 342]))
+                    if self._merchant_shop_visible(
+                        merchant_close_button, first_item_slot_pos, merchant_name_ocr_pos[3], merchant_name,
+                        exchange=shop_is_exchange,
+                    ) and self.is_roblox_focused():
+                        autoit.mouse_click("left", *merchant_close_button, speed=3)
                 except Exception:
                     pass
             self.on_auto_merchant_state = False
@@ -5414,13 +5514,23 @@ class ActionsMixin:
         if not strict and not self.config.get("enable_ocr_failsafe", False):
             return True
         ocr_pos = self.config.get("first_item_slot_ocr_pos", [0, 0, 80, 80])
+        region = None
         try:
-            x, y, w, h = int(ocr_pos[0]), int(ocr_pos[1]), int(ocr_pos[2]), int(ocr_pos[3])
-            text = self.extract_text_winocr((x, y, w, h)).strip().lower()
-        except Exception as e:
+            region = tuple(map(int, ocr_pos[:4]))
+            text = self.extract_text_winocr(region).strip().lower()
+        except Exception:
             text = ""
         if strict:
-            return bool(re.search(r"\b" + re.escape(expected.lower()) + r"\b", " ".join(text.split())))
+            pattern = r"\b" + re.escape(expected.lower()) + r"\b"
+            if re.search(pattern, " ".join(text.split())):
+                return True
+            if expected.lower() == "merchant teleporter" and region and len(region) == 4:
+                x, y, w, h = region
+                if w > 0 and h > 0:
+                    margin = max(8, w // 4)
+                    text = self.extract_text_winocr((x - margin, y, w + 2 * margin, h)).lower()
+                    return bool(re.search(pattern, " ".join(text.split())))
+            return False
         expected_lower = (expected or "").lower()
         if expected_lower and expected_lower in text:
             return True

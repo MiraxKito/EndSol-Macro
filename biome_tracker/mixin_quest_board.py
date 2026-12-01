@@ -30,6 +30,9 @@ import json
 from datetime import datetime, timedelta
 
 import autoit
+import win32gui
+
+from .coordinates import get_client_rect_screen, valid_client_point
 
 
 # Quest type registry. Each group maps to a config preference key stored in
@@ -508,6 +511,9 @@ class QuestBoardMixin:
                 self.error_logging(e, "QuestBoard prelude failed")
             except Exception:
                 pass
+            out["action"] = "aborted"
+            out["detail"] = "prelude failed"
+            return out
 
         # 1. Walk to board + open it
         walk_ok = self._qb_walk_to_board()
@@ -736,7 +742,10 @@ class QuestBoardMixin:
     def _qb_close_board(self) -> None:
         try:
             close_btn = self._qb_get("quest_board_close_button")
-            if close_btn and len(close_btn) == 2:
+            hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+            if (not self.reconnecting_state and hwnd and win32gui.GetForegroundWindow() == hwnd
+                    and valid_client_point(close_btn, get_client_rect_screen(hwnd))
+                    and (self.detection_running or self._owned_window_close_visible(close_btn))):
                 autoit.mouse_click("left", int(close_btn[0]), int(close_btn[1]), 1, speed=3)
                 self._qb_sleep(0.4)
         except Exception:

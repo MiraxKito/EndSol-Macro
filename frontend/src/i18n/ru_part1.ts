@@ -143,6 +143,8 @@ export const RU_P1: Record<string, string> = {
     "Jester Exchange Button": "Кнопка обмена Jester",
     "Purchase Button": "Кнопка покупки",
     "Merchant Name OCR Region": "OCR-область имени мерчанта",
+    "Chat Tab OCR Region (Here or Server Message)": "OCR-область вкладок чата (Here или Server Message)",
+    "Here Tab (near its left edge)": "Вкладка Here (у левого края)",
     "Merchant item extra slot": "Дополнительный слот мерчанта",
     "Extra slot if your mouse missed / cannot reach merchant's 5th slot": "Доп. слот, если мышь не дотягивается до 5-го слота мерчанта",
     "Merchant Calibrations": "Калибровки мерчанта",

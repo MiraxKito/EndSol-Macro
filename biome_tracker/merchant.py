@@ -1,5 +1,6 @@
 import re
 
+MERCHANT_ALERT_COOLDOWN = 15 * 60
 
 _NAMES = {
     "mari": "Mari", "marl": "Mari", "mar1": "Mari", "mori": "Mari",
@@ -12,6 +13,9 @@ _ARRIVAL = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _DIALOGUE = re.compile(r"^\s*(?:\[?merchant\]?\s*:?\s*)?\[?([a-z0-9]+)\]?\s*(?:[!.]*$|:)")
+_ITEM_RARITY = re.compile(
+    r"\s+[il1!]\s+(?:common|uncommon|r[ao]re|epic|unique|legendary|mythic(?:al)?|exotic|divine|special|limited|unclassified)$"
+)
 
 
 def merchant_arrivals(text):
@@ -38,6 +42,28 @@ def merchant_dialogue_name(text):
         if match and match[1] in _NAMES:
             return _NAMES[match[1]]
     return None
+
+
+def merchant_option_matches(text, option):
+    labels = {"open", "shop"} if option == "open" else {option}
+    return any(line.casefold().strip(" \t[]") in labels for line in (text or "").splitlines())
+
+def merchant_item_name(text):
+    name = " ".join(text.split("|", 1)[0].replace("’", "'").casefold().split())
+    return _ITEM_RARITY.sub("", name)
+
+
+def merchant_shop_matches(text, name, *, exchange=False):
+    for line in (text or "").lower().splitlines():
+        line = line.strip()
+        if exchange:
+            if re.fullmatch(r"(?:item|jester'?s)\s+exchange(?:r)?", line):
+                return True
+        else:
+            title = re.fullmatch(r"([a-z0-9]+?)\s*'?s?\s+shop", line)
+            if title and _NAMES.get(title[1]) == name:
+                return True
+    return False
 
 
 def merchant_point_configured(value):

@@ -27,6 +27,7 @@ datas = [
     (str(ROOT / "biome_tracker" / "achievements_fandom.json"), "biome_tracker"),
     (str(ROOT / "biome_tracker" / "npcs_fandom.json"), "biome_tracker"),
     (str(ROOT / "paths"), "paths"),
+    (str(ROOT / "assets" / "biome_icons"), "assets/biome_icons"),
     (str(ROOT / "assets" / "endsol-macro.ico"), "assets"),
 ]
 crafting_routes = ROOT / "crafting_files_do_not_open"

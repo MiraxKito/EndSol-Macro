@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.5"
+current_version = "v1.1.6"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.5-fix"
+current_release_tag = "v1.1.6"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -2571,7 +2571,7 @@ class Api:
             return False
         x, y = point
         text = self._tracker.extract_text_winocr((x - 105, y - 29, 210, 58))
-        return any(re.fullmatch(r"[\W_]*(?:fish|start fishing)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
+        return any(re.fullmatch(r"[\W_]*(?:fi[sg]h|start fishing)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _fishing_result_close_visible(self, point):
         if not self._tracker:
@@ -2579,6 +2579,13 @@ class Api:
         x, y = point
         text = self._tracker.extract_text_winocr((x - 62, y - 24, 124, 48))
         return any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
+
+    def _fishing_exit_button_visible(self, point):
+        if not self._tracker:
+            return False
+        x, y = point
+        text = self._tracker.extract_text_winocr((x - 105, y - 32, 210, 54), preserve_lines=True)
+        return any(re.fullmatch(r"[\W_]*exit[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _on_fishing_failsafe_timeout(self):
         tracker = self._tracker
@@ -2697,9 +2704,15 @@ class Api:
                     from biome_tracker.fishing import run_fishing_loop
                     tracker = self._tracker
                     scheduler = tracker._action_scheduler
+
+                    def game_focused():
+                        hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+                        return bool(hwnd and win32gui.GetForegroundWindow() == hwnd and tracker.is_in_game_now())
+
                     while tracker.detection_running and not self._fishing_stop_event.is_set():
                         handoff = run_fishing_loop(
                             stop_event=self._fishing_stop_event,
+                            session_running_cb=lambda: tracker.detection_running,
                             can_run_cb=self._fishing_can_run,
                             config_provider=self._fishing_config_provider,
                             log_prefix="[FishingMode]",
@@ -2717,7 +2730,12 @@ class Api:
                             run_post_sale_cb=lambda: self._run_fishing_window(after_sale=True),
                             invalid_calibration_cb=self._invalid_fishing_calibration,
                             cast_button_visible_cb=self._fishing_cast_button_visible,
+                            exit_button_visible_cb=self._fishing_exit_button_visible,
+                            shop_close_visible_cb=tracker._owned_window_close_visible,
                             result_close_visible_cb=self._fishing_result_close_visible,
+                            visual_confirmation=True,
+                            is_game_focused_cb=tracker.is_roblox_focused,
+                            cleanup_focused_cb=game_focused,
                             biome_pending_cb=scheduler.biome_action_pending,
                             recovery_pending_cb=self._fishing_recovery_pending,
                         )
@@ -2839,8 +2857,8 @@ class Api:
                     except Exception: pass
             else:
                 multi_instance.stop_idle_loop()
-                self._stop_fishing_worker()
                 self._tracker.stop_detection()
+                self._stop_fishing_worker()
             self._emit_macro_status()
             return
         if enabled:
@@ -2853,8 +2871,8 @@ class Api:
                 try: self._tracker.start_potion_crafting()
                 except Exception: pass
         else:
-            self._stop_fishing_worker()
             self._tracker.stop_detection()
+            self._stop_fishing_worker()
         self._emit_macro_status()
 
     # --- frontend event emitters (JS bridge) ---

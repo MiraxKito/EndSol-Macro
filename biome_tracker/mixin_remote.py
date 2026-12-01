@@ -1,4 +1,9 @@
+from collections import deque
+from io import BytesIO
+
 from .base_support import *
+
+REMOTE_LOG_DEFAULT_LINES = 30
 
 class RemoteMixin:
     # Live state for the panel: True while the Discord gateway is connected.
@@ -98,7 +103,7 @@ class RemoteMixin:
             return False, f"Could not update {wanted}."
         return True, f"{wanted} is now {'ON' if new else 'OFF'}"
 
-    def remote_log_tail(self, count=20):
+    def remote_log_tail(self, count=REMOTE_LOG_DEFAULT_LINES):
         """The last lines of the macro log, newest last."""
         try:
             from .config import APPDATA_BASE
@@ -106,8 +111,7 @@ class RemoteMixin:
             if not os.path.exists(path):
                 return []
             with open(path, "r", encoding="utf-8", errors="ignore") as fh:
-                lines = fh.read().splitlines()
-            return [ln for ln in lines[-count:] if ln.strip()]
+                return list(deque((line.rstrip("\r\n") for line in fh if line.strip()), maxlen=count))
         except Exception:
             try:
                 log = list(getattr(self, "logs", []) or [])
@@ -501,22 +505,25 @@ class RemoteMixin:
                     pass
 
             @bot.tree.command(name="logs", description="Send the last lines of the macro log")
-            async def show_logs(ctx: discord.Interaction, lines: str = "20"):
+            async def show_logs(ctx: discord.Interaction, lines: str = str(REMOTE_LOG_DEFAULT_LINES)):
                 try:
                     if not _check_auth(ctx):
                         await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
                     try:
-                        count = max(1, min(80, int(str(lines).strip() or 20)))
+                        count = max(1, min(80, int(str(lines).strip() or REMOTE_LOG_DEFAULT_LINES)))
                     except (TypeError, ValueError):
-                        count = 20
+                        count = REMOTE_LOG_DEFAULT_LINES
                     tail = self.remote_log_tail(count)
                     embed = discord.Embed(title=f"== Macro Log (last {len(tail)} lines) ==", color=0x5865F2)
                     body = "\n".join(tail) if tail else "The log is empty."
                     if len(body) > 3800:
-                        body = "…\n" + body[-3800:]
-                    embed.description = "```\n" + body + "\n```"
-                    await ctx.response.send_message(embed=embed)
+                        embed.description = "The requested lines are attached."
+                        file = discord.File(BytesIO(body.encode("utf-8")), filename="macro-log.txt")
+                        await ctx.response.send_message(embed=embed, file=file)
+                    else:
+                        embed.description = "```\n" + body + "\n```"
+                        await ctx.response.send_message(embed=embed)
                 except Exception:
                     pass
 

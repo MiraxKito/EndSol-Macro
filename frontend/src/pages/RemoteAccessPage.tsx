@@ -215,7 +215,7 @@ export default function RemoteAccessPage() {
                                     ["/reroll_quest", "Reroll a daily quest"],
                                     ["/rejoin", "Request a server rejoin through Auto Reconnect"],
                                     ["/toggle <feature> [on|off]", "Turn a feature on or off (fishing, idle, potion, aura, ...)"],
-                                    ["/logs [lines]", "Send the last lines of the macro log"],
+                                    ["/logs [lines]", "Send the last 30 log lines by default"],
                                     ["/biome", "Current biome, last aura and biome counts"],
                                     ["/stats", "Today's macro stats"],
                                     ["/restart_macro", "Stop and start the macro again"],

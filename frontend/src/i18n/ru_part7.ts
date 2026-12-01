@@ -508,6 +508,10 @@ export const RU_P7: Record<string, string> = {
         "Auto Pop Buff сохраняет приоритет и прерывает рыбалку. Удалённое управление остаётся включённым.",
     "Auto reconnect to your PS (experimental)": "Авто-реконнект к приватному серверу (экспериментально)",
     "Check merchant on roblox chat (OCR) every x fishes": "Проверять мерчанта в чате Roblox (OCR) каждые x уловов",
+    "Auto-buy. At a fishing break, use one Merchant Teleporter to visit the NPC, check the shop, and buy the items selected on the Merchant page. Then restart the fishing route.":
+        "Автозакупка. В перерыве макрос использует один Merchant Teleporter, проверяет магазин NPC и покупает предметы, выбранные на странице «Мерчант». Затем заново проходит маршрут до места рыбалки.",
+    "Webhook only. At a fishing break, scan Roblox chat for a new merchant announcement and send a Discord notification.":
+        "Только вебхук. В перерыве макрос ищет в чате Roblox новое объявление о мерчанте и отправляет уведомление в Discord.",
     "Fishing actions delay (in miliseconds)": "Задержка действий рыбалки (в мс)",
     "Fishing failsafe (two missed routes)": "Фейлсейф рыбалки (два промаха маршрута)",
     "If fishing is still undetected 60 seconds after each of two consecutive routes, request a rejoin through Auto Reconnect.":
@@ -518,6 +522,8 @@ export const RU_P7: Record<string, string> = {
     "Features that keep running while fishing:": "Функции, продолжающие работать при рыбалке:",
     "Play Memory Match during fishing mode": "Играть в Memory Match в режиме рыбалки",
     "Play Quest Board during fishing mode": "Работать с квестбордом в режиме рыбалки",
+    "Allow Quest Board checks at fishing breaks. Requires Enable Quest Board in Automated Actions.":
+        "Проверяет доску квестов в перерывах рыбалки. Требуется включить «Квестборд» на странице «Автоматические действия».",
     "⚠️ If you set fish path multiplier below 1.0, the macro will automatically default it back to 1.0 :aga:":
         "⚠️ Если задать множитель рыболовного пути ниже 1.0, макрос автоматически вернёт 1.0 :aga:",
     "Edit these in Macro Calibrations > Fishing Calibration": "Измените это в Macro Calibrations > Fishing Calibration",

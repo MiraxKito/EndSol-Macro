@@ -361,7 +361,7 @@ def load_path_for_feature_meta(feature: str) -> tuple[list[dict], dict | None]:
 
     bundled = BUNDLED_PATHS_DIR / default_filename
     default_file = DEFAULT_PATHS_DIR / default_filename
-    if wanted in {"memory_match", "fishing"} or not default_file.is_file():
+    if wanted in {"memory_match", "fishing", "potion_station"} or not default_file.is_file():
         if bundled.is_file():
             default_file = bundled
     if not default_file.exists():

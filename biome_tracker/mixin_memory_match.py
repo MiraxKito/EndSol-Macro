@@ -40,7 +40,7 @@ from datetime import datetime, timedelta
 import autoit
 import win32gui
 from .coordinates import get_client_rect_screen, valid_client_point, valid_client_region
-from .base_support import PREP_MOUSE_EXTRA_DELAY
+from .base_support import PREP_MOUSE_EXTRA_DELAY, ensure_english_layout_silent
 
 try:
     from .config import APPDATA_BASE
@@ -62,7 +62,7 @@ except Exception:  # pragma: no cover - keyboard is a hard dependency of the mac
 # runs before the Close button appears.
 MM_START_DELAY = 4.0            # panel load after Start
 MM_REVEAL_DELAY = 1.4           # click -> smooth park -> wait -> capture
-MM_SECOND_REVEAL_DELAY = 1.0    # 2nd tile capture, before the game resolves
+MM_SECOND_REVEAL_DELAY = 0.65   # 2nd tile can flip back before the next sample
 MM_RESOLVE_TIMEOUT = 8.0        # poll the pair verdict up to this long
 MM_RESOLVE_POLL_INTERVAL = 0.6
 MM_SETTLE_TIMEOUT = 4.0         # unresolved pair: wait for the flip-back
@@ -715,8 +715,7 @@ def _tile_qty_descriptor(img) -> tuple | None:
     Two tiles with the same quantity render nearly identical masks
     (distance ~0.0); a different quantity changes the digit shapes and the
     box width. A tile whose strip mask comes out empty on ONE side is
-    treated as UNKNOWN, not as "different" - the ambiguous case is deferred
-    to the stay-open verification (the game itself is the arbiter).
+    treated as unknown when selecting a pair from memory.
     """
     try:
         arr = np.asarray(img.convert("RGB")).astype(float)
@@ -741,7 +740,7 @@ def _qty_mask_distance(a: tuple | None, b: tuple | None) -> float:
         return 1.0
     try:
         total = sum(abs(pa - pb) for pa, pb in zip(a, b))
-        return total / max(1, len(a) * 255)
+        return total / max(1, len(a))
     except Exception:
         return 1.0
 
@@ -822,7 +821,7 @@ class MemoryMatchMixin:
         Fixed player timings (module constants, decision):
             MM_START_DELAY 4.0 (panel load after Start, s)
             MM_REVEAL_DELAY 0.9 (click -> park -> wait -> capture, s)
-            MM_SECOND_REVEAL_DELAY 0.8 (2nd tile capture before the game resolves, s)
+            MM_SECOND_REVEAL_DELAY 0.65 (2nd tile capture before the game resolves, s)
             MM_RESOLVE_TIMEOUT 6.0 / MM_RESOLVE_POLL_INTERVAL 0.6 (verdict poll)
             MM_SETTLE_TIMEOUT 4.0 (unresolved pair: wait for the flip-back)
             MM_ATTEMPT_GAP 1.0 (pause between attempts, s)
@@ -917,7 +916,51 @@ class MemoryMatchMixin:
         x2, y2 = min(left + width, x + w), min(top + height, y + h)
         if x2 <= x1 or y2 <= y1:
             return ""
-        return str(self.extract_text_winocr((x1, y1, x2 - x1, y2 - y1)) or "")
+        return str(self.extract_text_winocr((x1, y1, x2 - x1, y2 - y1), preserve_lines=True) or "")
+
+    def _mm_panel_state(self, grid, start):
+        x, y, w, h = grid
+        dialog = self._mm_read_controls((x - 80, y - 130, w + 160, h + 240))
+        # The start prompt also mentions remaining chances in its warning.
+        counter = r"(?:(?:attempts|chances|tries)\s+(?:left|remaining)|(?:left|remaining)\s+(?:attempts|chances|tries))"
+        attempts = re.search(rf"^\W*{counter}\s*[:=]?\s*(\d+)\b", dialog, re.I | re.M)
+        if attempts:
+            return "finished" if int(attempts[1]) == 0 else "active"
+        sx, sy = start
+        label = self._mm_read_controls((sx - 95, sy - 20, 190, 40))
+        start_label = r"[\W_]*st[ao]rt\s+memory\s+m[ao]tch[\W_]*"
+        if any(re.fullmatch(start_label, line, re.I) for line in label.splitlines()):
+            return "ready"
+        title = bool(re.search(r"\bmemory\s+m[ao]tch\b", dialog, re.I))
+        if title:
+            if re.search(r"\b(?:available in|next (?:match|game)|cool\s*down|watch (?:an )?ad)\b", dialog, re.I):
+                return "cooldown"
+            if re.search(r"\bst[ao]rt\s+memory\s+m[ao]tch\s*\?", dialog, re.I):
+                return "start_unconfirmed"
+            if not re.search(r"\bready\s*!|^\s*E\s*$", dialog, re.I | re.M):
+                return "unknown"
+        if re.search(r"\b(?:attempts|chances|tries)\s*:", dialog, re.I):
+            return "unknown"
+        return "absent"
+
+    def _mm_dismiss_start_panel(self, grid, start):
+        if self._mm_panel_state(grid, start) not in {"ready", "cooldown", "start_unconfirmed"}:
+            return False
+        menu = self._mm_get("glitched_menu_button")
+        if not self._mm_click(menu) or not self._mm_sleep(0.35):
+            return False
+        return self._mm_click(menu)
+
+    def _mm_interact(self):
+        if not self._mm_input_rect() or not self.detection_running:
+            return False
+        if not ensure_english_layout_silent() or not self._mm_input_rect():
+            return False
+        try:
+            autoit.send("{E down}")
+            return self._mm_sleep(0.15)
+        finally:
+            autoit.send("{E up}")
 
     def play_memory_match(self) -> dict:
         """
@@ -945,6 +988,7 @@ class MemoryMatchMixin:
             result["error"] = "Another Memory Match session is already running"
             return result
         self._mm_session_active = True
+        protect_open_match = False
         try:
             if not self.detection_running or not self._game_ready_for_actions() or self._is_fishing_blocked():
                 result["error"] = "The game is not ready for Memory Match."
@@ -962,87 +1006,109 @@ class MemoryMatchMixin:
                 result["error"] = "Could not focus the calibrated Roblox window."
                 return result
             grid, start_btn, close_btn = controls
-            x, y, w, h = grid
-            dialog = self._mm_read_controls((x - 80, y - 130, w + 160, h + 240))
-            if re.search(r"memory\s+match|(?:attempts|chances|tries)\s*(?:left|remaining|:)", dialog, re.I):
+            state = self._mm_panel_state(grid, start_btn)
+            if state == "cooldown":
+                dismissed = self._mm_dismiss_start_panel(grid, start_btn)
+                result["error"] = "Memory Match is on cooldown." if dismissed else "Memory Match is on cooldown; menu did not close."
+                self._mm_retry_later()
+                return result
+            if state in {"active", "finished", "unknown"}:
                 result["error"] = "A Memory Match dialog is already open."
                 self._mm_retry_later()
+                protect_open_match = state in {"active", "finished"}
                 return result
 
             sleep_interruptible = self._mm_sleep
             should_continue = lambda: bool(self.detection_running)
             can_run = lambda: bool(self._mm_input_rect())
-            if not self._feature_walk_prelude("MemoryMatch"):
-                result["error"] = "Cancelled"
-                return result
-            controls = self._mm_controls()
-            if not controls:
-                result["error"] = "Memory Match calibration no longer matches the Roblox client."
-                return result
-            grid, start_btn, close_btn = controls
+            if state not in {"ready", "start_unconfirmed"}:
+                if not self._feature_walk_prelude("MemoryMatch"):
+                    result["error"] = "Cancelled"
+                    return result
+                controls = self._mm_controls()
+                if not controls:
+                    result["error"] = "Memory Match calibration no longer matches the Roblox client."
+                    return result
+                grid, start_btn, close_btn = controls
 
-            # 4. Walk to board via replayed path
-            events, path_meta = _load_memory_match_path()
-            if events:
-                source = "bundled" if (path_meta or {}).get("bundled") else "custom"
-                self._mm_log(f"[MemoryMatch] Using {source} route ({len(events)} events).")
-            else:
-                # No user-recorded path — fall back to a hardcoded default walk
-                # (VIP / non-VIP aware). The user can record their own path via
-                # the Custom Paths tab for higher accuracy.
-                has_vip = bool(self.config.get("gamepass_vip", False) or
-                                self.config.get("has_gamepass", False) or
-                                self.config.get("vip", False))
-                events = _build_default_memory_match_path(vip=has_vip)
-                self._mm_log(
-                    f"[MemoryMatch] No recorded path; using built-in default walk "
-                    f"(VIP={has_vip})."
-                )
+                # 4. Walk to board via replayed path
+                events, path_meta = _load_memory_match_path()
+                if events:
+                    source = "bundled" if (path_meta or {}).get("bundled") else "custom"
+                    self._mm_log(f"[MemoryMatch] Using {source} route ({len(events)} events).")
+                else:
+                    # No user-recorded path — fall back to a hardcoded default walk
+                    # (VIP / non-VIP aware). The user can record their own path via
+                    # the Custom Paths tab for higher accuracy.
+                    has_vip = bool(self.config.get("gamepass_vip", False) or
+                                    self.config.get("has_gamepass", False) or
+                                    self.config.get("vip", False))
+                    events = _build_default_memory_match_path(vip=has_vip)
+                    self._mm_log(
+                        f"[MemoryMatch] No recorded path; using built-in default walk "
+                        f"(VIP={has_vip})."
+                    )
 
-            # Non-VIP characters walk slower — stretch movement timing the
-            # same way the fishing paths do (non_vip_movement_path x1.22).
-            # Custom paths carry a walk-speed stamp: if the path was recorded
-            # in the current mode it plays back exactly as recorded; only a
-            # mode mismatch stretches/compresses the timing.
-            try:
-                from .fishing import NON_VIP_WALK_SPEED_MULTIPLIER
-                _nv = float(NON_VIP_WALK_SPEED_MULTIPLIER)
-            except Exception:
-                _nv = 1.22
-            non_vip_now = bool(self.config.get("non_vip_movement_path", False))
-            if path_meta is not None:
+                # Non-VIP characters walk slower — stretch movement timing the
+                # same way the fishing paths do (non_vip_movement_path x1.22).
+                # Custom paths carry a walk-speed stamp: if the path was recorded
+                # in the current mode it plays back exactly as recorded; only a
+                # mode mismatch stretches/compresses the timing.
                 try:
-                    from .custom_path_manager import resolve_walk_multiplier
-                    eff = resolve_walk_multiplier(path_meta, non_vip_now)
+                    from .fishing import NON_VIP_WALK_SPEED_MULTIPLIER
+                    _nv = float(NON_VIP_WALK_SPEED_MULTIPLIER)
                 except Exception:
+                    _nv = 1.22
+                non_vip_now = bool(self.config.get("non_vip_movement_path", False))
+                if path_meta is not None:
+                    try:
+                        from .custom_path_manager import resolve_walk_multiplier
+                        eff = resolve_walk_multiplier(path_meta, non_vip_now)
+                    except Exception:
+                        eff = None
+                else:
                     eff = None
-            else:
-                eff = None
-            walk_mult = eff if eff is not None else (_nv if non_vip_now else 1.0)
-            speed = walk_mult * float(self._mm_get("memory_match_playback_multiplier", 1.0))
-            if not _replay_walk_path(events, sleep_interruptible, should_continue, can_run, speed):
-                result["error"] = "Cancelled"
-                return result
+                walk_mult = eff if eff is not None else (_nv if non_vip_now else 1.0)
+                speed = walk_mult * float(self._mm_get("memory_match_playback_multiplier", 1.0))
+                if not _replay_walk_path(events, sleep_interruptible, should_continue, can_run, speed):
+                    result["error"] = "Cancelled"
+                    return result
 
-            # The Memory Match dialog opens with E. Custom walk recordings
-            # often capture the walk only — if the recording contains no E
-            # press, interact once after the walk (same as the default path).
-            if not any(str(e.get("key", "")).lower() == "e" for e in events):
-                self._mm_log("[MemoryMatch] Path has no E press — interacting (E) to open the game.")
-                try:
-                    autoit.send("e")
-                except Exception:
-                    pass
+                # The Memory Match dialog opens with E. Custom walk recordings
+                # often capture the walk only — if the recording contains no E
+                # press, interact once after the walk (same as the default path).
+                if not any(str(e.get("key", "")).lower() == "e" for e in events):
+                    self._mm_log("[MemoryMatch] Path has no E press — interacting (E) to open the game.")
+                    if not self._mm_interact():
+                        result["error"] = "Could not interact with Memory Match."
+                        return result
 
             # 5. Wait for UI to appear, snapshot the empty board, click "Start"
             if not sleep_interruptible(1.2):
                 result["error"] = "Cancelled"
                 return result
-            sx, sy = map(int, start_btn)
-            label = self._mm_read_controls((sx - 100, sy - 25, 200, 50))
-            if not any(re.fullmatch(r"[\W_]*start(?:\s+(?:game|match))?[\W_]*", line, re.I)
-                       for line in label.splitlines()):
-                result["error"] = "Memory Match Start button was not confirmed."
+            for attempt in range(3):
+                state = self._mm_panel_state(grid, start_btn)
+                if state in {"ready", "cooldown", "active", "finished"}:
+                    break
+                if attempt == 0 and state == "absent" and not self._mm_interact():
+                    result["error"] = "Could not interact with Memory Match."
+                    return result
+                if attempt < 2 and not sleep_interruptible(0.45):
+                    result["error"] = "Cancelled"
+                    return result
+            if state != "ready":
+                if state == "cooldown":
+                    dismissed = self._mm_dismiss_start_panel(grid, start_btn)
+                    result["error"] = "Memory Match is on cooldown." if dismissed else "Memory Match is on cooldown; menu did not close."
+                elif state in {"active", "finished"}:
+                    result["error"] = "A Memory Match dialog is already open."
+                    protect_open_match = True
+                else:
+                    result["error"] = ("Memory Match panel did not open." if state == "absent"
+                                       else "Memory Match Start button was not confirmed.")
+                    if state == "start_unconfirmed":
+                        self._mm_dismiss_start_panel(grid, start_btn)
                 self._mm_retry_later()
                 return result
             _tmpdir0 = self._mm_get("memory_match_screenshot_dir") or _mm_data_dir()
@@ -1056,8 +1122,10 @@ class MemoryMatchMixin:
             _baseline = os.path.join(_tmpdir0, "grid_baseline.png")
             if not _capture_tile_screenshot(*grid, _baseline) or not self._mm_click(start_btn):
                 result["error"] = "Could not safely start Memory Match."
+                self._mm_dismiss_start_panel(grid, start_btn)
                 self._mm_retry_later()
                 return result
+            protect_open_match = True
             # The panel needs time to load after Start: the tiles flip in
             # one by one. Fixed delay first, then the render probe.
             if not sleep_interruptible(MM_START_DELAY):
@@ -1071,32 +1139,31 @@ class MemoryMatchMixin:
             except Exception:
                 board_timeout = 20.0
             tiles_ready = self._mm_wait_for_tiles(grid, baseline_path=_baseline, timeout=board_timeout)
+            if not tiles_ready and self._mm_input_rect() and self._mm_panel_state(grid, start_btn) == "active":
+                tiles_ready = self._mm_wait_for_tiles(grid, baseline_path=_baseline, timeout=8.0)
             if not tiles_ready:
                 result["error"] = "Memory Match board was not confirmed."
+                if self.detection_running and self._mm_input_rect():
+                    protect_open_match = not self._mm_dismiss_start_panel(grid, start_btn)
                 self._mm_retry_later()
                 return result
             self._mm_set("memory_match_last_played", datetime.now().isoformat())
             play_res = self._mm_play_grid(grid)
             result["matches"] = play_res.get("matches", 0)
             result["turns_used"] = play_res.get("turns_used", 0)
-            result["ok"] = True
+            finished = result["turns_used"] >= 10 or result["matches"] >= 10
+            result["ok"] = finished
             # Feed the persistent daily stats (mixin_extras).
             try:
                 self._daily_bump("mm_pairs", int(result.get("matches", 0) or 0))
             except Exception:
                 pass
-            self._mm_log(
-                f"[MemoryMatch] Session finished: {result['matches']} pairs "
-                f"in {result['turns_used']} turns."
-            )
+            if not finished:
+                result["error"] = "Memory Match did not finish."
+                return result
 
-            if result["turns_used"] >= 10 or result["matches"] >= 10:
-                if sleep_interruptible(MM_END_REVEAL_DELAY):
-                    cx, cy = map(int, close_btn)
-                    close_label = self._mm_read_controls((cx - 75, cy - 25, 150, 50))
-                    if any(re.fullmatch(r"[\W_]*(?:close|x)[\W_]*", line, re.I)
-                           for line in close_label.splitlines()):
-                        self._mm_click(close_btn)
+            if sleep_interruptible(MM_END_REVEAL_DELAY):
+                protect_open_match = not self._mm_close_finished_match(close_btn)
         except Exception as e:
             try:
                 self.error_logging(e, "play_memory_match error")
@@ -1104,14 +1171,42 @@ class MemoryMatchMixin:
                 pass
             result["error"] = str(e)
         finally:
-            self._mm_session_active = False
-            self._mm_input_hwnd = None
-            self._mm_input_frame = None
+            try:
+                if protect_open_match:
+                    self._mm_wait_for_match_end(grid, start_btn, close_btn)
+            finally:
+                self._mm_session_active = False
+                self._mm_input_hwnd = None
+                self._mm_input_frame = None
         return result
 
     def _mm_retry_later(self):
-        retry_dt = datetime.now() - timedelta(hours=11, minutes=30)
-        self._mm_set("memory_match_last_played", retry_dt.isoformat())
+        self._mm_retry_at = time.monotonic() + 30 * 60
+
+    def _mm_close_finished_match(self, close):
+        x, y = map(int, close)
+        label = self._mm_read_controls((x - 75, y - 25, 150, 50))
+        return (any(re.fullmatch(r"[\W_]*(?:close|x)[\W_]*", line, re.I) for line in label.splitlines())
+                and self._mm_click(close))
+
+    def _mm_wait_for_match_end(self, grid, start, close):
+        if not self.detection_running or getattr(self, "reconnecting_state", False):
+            return
+        self._mm_log("[MemoryMatch] Waiting for the open match to end before running other game actions.")
+        clear_reads = 0
+        while self.detection_running and not getattr(self, "reconnecting_state", False):
+            if self._mm_input_rect():
+                state = self._mm_panel_state(grid, start)
+                if state == "finished" and self._mm_close_finished_match(close):
+                    return
+                clear_reads = clear_reads + 1 if state in {"absent", "cooldown", "ready", "start_unconfirmed"} else 0
+                if clear_reads >= 3:
+                    return
+            else:
+                clear_reads = 0
+                if not win32gui.IsWindow(self._mm_input_hwnd):
+                    return
+            time.sleep(0.5)
 
     def _mm_log(self, message: str):
         try:
@@ -1544,6 +1639,7 @@ class MemoryMatchMixin:
 
         # ---- session state ----
         tile_state: dict[tuple[int, int], dict] = {}
+        explored: set[tuple[int, int]] = set()
         # Identity groups: cells whose (item art, quantity) compare as the
         # same tile. The game allows 1 or 2 pairs of one item type, so a
         # group may hold 2 or 4 cells - any two of them form a valid pair.
@@ -1566,11 +1662,11 @@ class MemoryMatchMixin:
         def _click_cell(c, r):
             target = next((t for t in cells if t[2] == c and t[3] == r), None)
             if not target:
-                return
+                return False
             try:
-                self._mm_click(target[:2])
+                return self._mm_click(target[:2])
             except Exception:
-                pass
+                return False
 
         def _park_mouse():
             try:
@@ -1685,10 +1781,6 @@ class MemoryMatchMixin:
                                  and _icon_distance(state["micon"], alt["micon"]) <= mono_tol)
                     unstable = not (same_icon or same_mono)
                     alt_green = float(alt.get("green") or 0.0)
-                    if not unstable:
-                        for k in ("icon", "center", "qty_sig", "sig", "green", "covered", "micon"):
-                            state["alt_" + k] = alt[k]
-                        break
                     if (alt_green >= green_threshold and state["readable"]
                             and float(state.get("green") or 0.0) < green_threshold):
                         # the game scored this tile's pair BETWEEN the
@@ -1700,8 +1792,13 @@ class MemoryMatchMixin:
                         # pair instead of a phantom "already solved" tile.
                         state["green"] = alt_green
                         break
+                    # The second tile can flip back between captures.
+                    if alt["covered"] or (alt["icon"] is None and alt["micon"] is None):
+                        break
                     for k in ("icon", "center", "qty_sig", "sig", "green", "covered", "micon"):
                         state["alt_" + k] = alt[k]
+                    if not unstable:
+                        break
                     for k in ("icon", "center", "qty_sig", "sig", "green", "covered", "micon"):
                         state[k] = alt[k]
                     state["readable"] = ((state["icon"] is not None or state["micon"] is not None)
@@ -1711,33 +1808,18 @@ class MemoryMatchMixin:
             return state
 
         def _reveal_cell(c, r, second: bool = False) -> dict | None:
-            """Click a tile, move the mouse away SMOOTHLY, wait out the
-            reveal load (the capture happens 0.8-1s after the click with the
-            cursor parked outside the grid), then read it.
-
-            The FIRST tile of an attempt stays open until the second flip,
-            so it is read after the full reveal delay and captured TWICE
-            (two samples give the identity comparison a noise margin), with
-            one re-click when it still reads covered.
-
-            The SECOND tile is different: the game checks the pair right
-            after it opens and flips a mismatched pair back, so it is
-            captured quickly (MM_SECOND_REVEAL_DELAY) and never re-clicked.
-            Returns None when the macro was stopped."""
             delay = second_reveal_delay if second else reveal_delay
-            _click_cell(c, r)
+            if not _click_cell(c, r):
+                return None
+            explored.add((c, r))
             _park_mouse()
             if not self._mm_sleep(delay):
                 return None
-            # BOTH tiles are captured twice (main + alt ~0.4s later): a
-            # mid-flip frame yields a garbage identity that never matches
-            # anything and silently kills the whole memory (real-board log
-            # every turn explored, memory never paired). The
-            # min-distance over the two samples absorbs one bad frame.
-            state = _capture_cell(c, r, samples=2)
+            state = _capture_cell(c, r, retry_delay=0.2 if second else 0.45, samples=2)
             state["pos"] = (c, r)
             if not second and not state["readable"] and state.get("covered"):
-                _click_cell(c, r)
+                if not _click_cell(c, r):
+                    return None
                 _park_mouse()
                 if not self._mm_sleep(delay):
                     return None
@@ -1787,13 +1869,7 @@ class MemoryMatchMixin:
                 return best, center_tol
             return None, None
 
-        def _tiles_same(a, b) -> bool:
-            """Same tile = same item art AND same quantity, decided from
-            IMAGES only (the panel background changes constantly, so raw
-            pixels are never compared). When the quantity mask is missing on
-            every sample combination the case is UNKNOWN - the pair is
-            attempted and the game's own verdict (green vs flip-back)
-            decides."""
+        def _tiles_same(a, b, *, require_quantity=False) -> bool:
             if not a or not b:
                 return False
             d, tol_now = _identity_distance(a, b)
@@ -1807,9 +1883,9 @@ class MemoryMatchMixin:
                         qd = _qty_mask_distance(va, vb)
                         if best_q is None or qd < best_q:
                             best_q = qd
-            if best_q is not None and best_q > qty_tol:
-                return False  # same art, different quantity rendering
-            return True
+            if best_q is None:
+                return not require_quantity
+            return best_q <= qty_tol
 
         def _remember(pos, state):
             """Store a revealed tile in memory and in its identity group."""
@@ -1847,7 +1923,7 @@ class MemoryMatchMixin:
                 d, _tol = _identity_distance(state, st)
                 if d is None:
                     continue
-                if _tiles_same(state, st) and d < best_dist:
+                if _tiles_same(state, st, require_quantity=True) and d < best_dist:
                     best_pos = pos
                     best_dist = d
             return best_pos
@@ -1861,7 +1937,7 @@ class MemoryMatchMixin:
                     pos_b, st_b = entries[j]
                     if frozenset((pos_a, pos_b)) in failed_pairs:
                         continue
-                    if _tiles_same(st_a, st_b):
+                    if _tiles_same(st_a, st_b, require_quantity=True):
                         return (pos_a, pos_b)
             return None
 
@@ -2058,39 +2134,10 @@ class MemoryMatchMixin:
             if ga is not None and gb is not None and ga is gb and st_b_mem is not None:
                 ga["cells"].remove(pos_b)
                 groups.append({"rep": st_b_mem, "cells": [pos_b]})
-            self._mm_log(
-                f"[MemoryMatch] Turn {turn}: {pos_a}+{pos_b} flipped back — tiles kept in memory.")
-
-        def _recovery_pair() -> tuple | None:
-            """Last resort when every tile is known but no pair passed the
-            strict check (small signature noise): the closest candidate by
-            the icon identity distance, quantity must agree, and a pair that
-            already failed once is NEVER retried - re-testing a known-false
-            pair wastes a whole attempt."""
-            best = None
-            best_d = 1e9
-            entries = [(pos, st) for pos, st in tile_state.items() if pos not in matched]
-            for i in range(len(entries)):
-                pos_a, st_a = entries[i]
-                for j in range(i + 1, len(entries)):
-                    pos_b, st_b = entries[j]
-                    if frozenset((pos_a, pos_b)) in failed_pairs:
-                        continue
-                    d, d_tol = _identity_distance(st_a, st_b)
-                    if d is None:
-                        continue
-                    qsa, qsb = st_a.get("qty_sig"), st_b.get("qty_sig")
-                    if qsa is not None and qsb is not None and _qty_mask_distance(qsa, qsb) > qty_tol:
-                        continue
-                    if d <= d_tol and d < best_d:
-                        best_d = d
-                        best = (pos_a, pos_b)
-            return best
+            self._mm_log(f"[MemoryMatch] Turn {turn}: {pos_a}+{pos_b} flipped back.")
 
         def _unknown_cells():
-            unknowns = [t for t in cells if (t[2], t[3]) not in tile_state and (t[2], t[3]) not in matched]
-            unknowns.sort(key=lambda t: (t[3], t[2]))  # top-to-bottom, left-to-right
-            return unknowns
+            return [t for t in cells if t[2:] not in explored]
 
         # The board is fully covered right now - build the REAL per-cell
         # covered references from the post-Start board (stability-verified).
@@ -2137,12 +2184,10 @@ class MemoryMatchMixin:
                         f"[MemoryMatch] Tile {pos_a} is already solved (green) - skipped.")
                     continue
                 unreadable_streak = 0
-                d_fresh, tol_fresh = _identity_distance(st_a, tile_state.get(pos_a) or {})
-                if d_fresh is not None and d_fresh > tol_fresh * 1.6:
+                if not _tiles_same(st_a, tile_state[pos_b]):
                     # The tile shows something else than remembered - refresh
                     # the memory and salvage this attempt with the fresh read.
-                    self._mm_log(
-                        f"[MemoryMatch] Tile {pos_a} differs from memory (dist {d_fresh:.2f}) - memory updated.")
+                    self._mm_log(f"[MemoryMatch] Tile {pos_a} differs from memory - memory updated.")
                     _forget(pos_a)
                     _remember(pos_a, st_a)
                     partner = _partner_from_memory(st_a, exclude=(pos_a,))
@@ -2191,9 +2236,7 @@ class MemoryMatchMixin:
                             "(green) - skipped.")
                         continue
                     _remember((c1, r1), s1)
-                    if not s1["readable"]:
-                        # The first flip never opened - do NOT spend the second
-                        # flip of this attempt; retry other cells instead.
+                    if not s1["readable"] and (s1["covered"] or s1["sig"] is None):
                         unreadable_streak += 1
                         self._mm_log(
                             f"[MemoryMatch] Cell ({c1},{r1}) unreadable "
@@ -2281,42 +2324,9 @@ class MemoryMatchMixin:
                         _resolve_attempt((c1, r1), pos_b, "explore", turn=attempt + 1, st_a=s1, st_b=s2)
                         attempt += 1
                     else:
-                        # Exactly one unknown left, no partner: the second
-                        # flip is a guess - the memory cell closest to s1.
-                        guess = None
-                        best_d = 1e9
-                        for pos, st in tile_state.items():
-                            if pos in matched or pos == (c1, r1):
-                                continue
-                            if frozenset((pos, (c1, r1))) in failed_pairs:
-                                continue
-                            d, _tol = _identity_distance(s1, st)
-                            if d is not None and d < best_d:
-                                best_d = d
-                                guess = pos
-                        if guess is None:
-                            break
-                        st_g = _reveal_cell(*guess, second=True)
-                        if st_g is None:
-                            break
-                        _remember(guess, st_g)
-                        _resolve_attempt((c1, r1), guess, "guess", turn=attempt + 1, st_a=s1, st_b=st_g)
-                        attempt += 1
+                        break
                 else:
-                    # 4) All tiles known, no strict pair - noise recovery.
-                    recovery = _recovery_pair()
-                    if not recovery:
-                        break
-                    pos_a, pos_b = recovery
-                    st_a = _reveal_cell(*pos_a)
-                    if st_a is None:
-                        break
-                    st_b = _reveal_cell(*pos_b, second=True)
-                    if st_b is None:
-                        break
-                    _remember(pos_b, st_b)
-                    _resolve_attempt(pos_a, pos_b, "recovery", turn=attempt + 1, st_a=st_a, st_b=st_b)
-                    attempt += 1
+                    break
             if not self._mm_sleep(attempt_gap):
                 break
 
@@ -2333,6 +2343,9 @@ class MemoryMatchMixin:
             while getattr(self, "detection_running", False):
                 try:
                     if not self.mm_is_enabled():
+                        time.sleep(10)
+                        continue
+                    if time.monotonic() < getattr(self, "_mm_retry_at", 0):
                         time.sleep(10)
                         continue
                     if not self.mm_cooldown_ready():
@@ -2396,7 +2409,7 @@ class MemoryMatchMixin:
             # Re-check the cooldown at EXECUTION time: by the time a queued
             # action gets its turn, a previous session may have already set
             # memory_match_last_played (queued duplicates, manual runs).
-            if not self.mm_cooldown_ready():
+            if not self.mm_cooldown_ready() or time.monotonic() < getattr(self, "_mm_retry_at", 0):
                 return
             # ...and re-check the busy flags: a direct-run sequence (Eden,
             # potion crafting, obby, merchant teleporter, auto-pop...) may

@@ -1,6 +1,7 @@
 import { useConfig, type AppConfig } from "../contexts/ConfigContext";
 import { useState, useEffect } from "react";
 import { BUILTIN_CALIBRATION_PRESETS } from "../data/calibrationPresets";
+import { useT } from "../i18n";
 
 type CalibrationField = {
     key: string;
@@ -30,7 +31,8 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
             { key: "collections_button", label: "Collection Menu" },
             { key: "exit_collections_button", label: "Exit Collection" },
             { key: "chat_hover_pos", label: "Roblox Chat Box" },
-            { key: "chat_tab_ocr_pos", label: "Chat Tab OCR Region (either 'General' or 'Server Message')", isRegion: true },
+            { key: "chat_tab_ocr_pos", label: "Chat Tab OCR Region (Here or Server Message)", isRegion: true },
+            { key: "chat_here_tab_pos", label: "Here Tab (near its left edge)" },
             { key: "chat_close_button", label: "Roblox Chat Icon (to close chat box)" },
             { key: "chat_box_ocr_pos", label: "Chat Box OCR Region (to reads text inside Roblox chat)", isRegion: true },
 
@@ -174,9 +176,11 @@ const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
     { page: "Fishing", feature: "Fishing Mode Core Loop", calibrations: ["Fishing Calibration"] },
     { page: "Fishing", feature: "Fishing Auto Sell", calibrations: ["Fishing Calibration"] },
     { page: "Fishing", feature: "Fishing Auto Merchant Every X Fish", calibrations: ["Inventory Click Calibration", "Merchant Calibrations"] },
+    { page: "Fishing", feature: "Fishing Merchant Chat OCR", calibrations: ["Movements Calibration"] },
     { page: "Fishing", feature: "Fishing BR/SC Every X Fish", calibrations: ["Inventory Click Calibration"] },
 
     { page: "Merchant", feature: "Auto Merchant Teleporter", calibrations: ["Inventory Click Calibration", "Merchant Calibrations"] },
+    { page: "Merchant", feature: "Merchant Chat OCR", calibrations: ["Movements Calibration"] },
     { page: "Merchant", feature: "Auto Merchant in Limbo", calibrations: ["Inventory Click Calibration", "Merchant Calibrations"] },
 
     { page: "Misc", feature: "Biome Randomizer (BR)", calibrations: ["Inventory Click Calibration"] },
@@ -301,6 +305,7 @@ function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
 }
 
 export default function CalibrationPage() {
+    const t = useT();
     const { config, setConfig, saveConfig, error } = useConfig();
     const [expandedSection, setExpandedSection] = useState<string | null>(null);
     const [showRequirements, setShowRequirements] = useState(false);
@@ -688,7 +693,7 @@ export default function CalibrationPage() {
                                     {group.fields.map((field) => (
                                         <CoordInput
                                             key={field.key}
-                                            label={field.label}
+                                            label={t(field.label)}
                                             value={config[field.key]}
                                             onChange={(val) => updateConfig(field.key, val)}
                                             isRegion={field.isRegion}

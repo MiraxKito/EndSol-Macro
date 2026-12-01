@@ -787,9 +787,8 @@ class DetectionMixin:
         # the wrong characters. If no English layout is installed on the
         # machine we abort before any background threads spin up, so the
         # user sees a clear explanation instead of silent misclicks.
-        kb_result = switch_to_english_layout()
-        if not kb_result.get("english_available"):
-            err = kb_result.get("error") or "no English layout installed"
+        if not is_english_layout_active() and not find_english_hkl():
+            err = "No English keyboard layout installed"
             try:
                 messagebox.showerror(
                     "EndSol Macro — Keyboard Layout Required",
@@ -809,15 +808,6 @@ class DetectionMixin:
             except Exception:
                 pass
             return
-        if not kb_result.get("ok") and not kb_result.get("already_english"):
-            # English layout exists but we couldn't activate it. Don't block
-            # the user entirely, but log a loud warning so they can see it.
-            err = kb_result.get("error") or "ActivateKeyboardLayout failed"
-            try:
-                self.append_log(f"[WARN] Could not switch to English keyboard layout: {err}")
-            except Exception:
-                print(f"[start_detection] KB switch warning: {err}")
-
         self.start_time = now
         self.current_session = 0
         self.has_started_once = True
@@ -848,6 +838,9 @@ class DetectionMixin:
         # active calibration was made in fullscreen (the bundled preset).
         if self.config.get("auto_roblox_fullscreen", False) or self._calibration_requires_fullscreen():
             self._force_roblox_fullscreen()
+        self.activate_roblox_window()
+        if self.is_roblox_focused() and not ensure_english_layout_silent():
+            self.append_log("[WARN] Could not switch Roblox to an English keyboard layout.")
 
         if not self.session_window_start:
             self.session_window_start = now
@@ -4260,6 +4253,25 @@ class DetectionMixin:
             self.error_logging(e, "Error taking rare biome screenshot")
             return None
 
+    def _dispatch_biome_webhook(self, biome, message_type, phase, screenshot_path=None):
+        if not hasattr(self, "_biome_webhook_sends"):
+            self._biome_webhook_sends = {}
+        pending = self._biome_webhook_sends.get(biome)
+        done = threading.Event()
+        self._biome_webhook_sends[biome] = done
+
+        def send():
+            try:
+                if pending is not None:
+                    pending.wait()
+                self.send_webhook(biome, message_type, phase, screenshot_path=screenshot_path)
+            except Exception as error:
+                self.error_logging(error, f"Could not send {biome} - {phase} webhook")
+            finally:
+                done.set()
+
+        threading.Thread(target=send, daemon=True).start()
+
     def handle_biome_detection(self, biome, last_biome=None):
         try:
             biome = canonical_biome_name(biome)
@@ -4277,13 +4289,24 @@ class DetectionMixin:
             self.append_log(f"Detected Biome: {biome_display_name(biome)}")
 
             self.current_biome = biome
-            self._queue_biome_actions(biome)
+            notifier = self.config.get("biome_notifier", {})
             if last_biome and last_biome != biome and last_biome != "NORMAL":
-                prev_message_type = self.config.get("biome_notifier", {}).get(last_biome, "None")
+                prev_message_type = notifier.get(last_biome, "None")
                 if prev_message_type != "None":
-                    threading.Thread(target=self.send_webhook,
-                                     args=(last_biome, prev_message_type, "end"), daemon=True).start()
+                    self._dispatch_biome_webhook(last_biome, prev_message_type, "end")
 
+            if biome != "NORMAL":
+                message_type = notifier.get(biome, "None")
+                if biome in rare_biomes:
+                    message_type = "Ping"
+                elif biome in admin_biomes:
+                    message_type = "Message"
+                screenshot_path = None
+                if rare and self.config.get("rare_biome_screenshot", False):
+                    screenshot_path = self._biome_screenshot(biome)
+                self._dispatch_biome_webhook(biome, message_type, "start", screenshot_path)
+
+            self._queue_biome_actions(biome)
             self.last_sent[biome] = now
             # Disable Auto-Roll In Biome: keep the in-game Auto-Roll toggle
             # OFF in selected biomes, ON everywhere else.
@@ -4323,26 +4346,11 @@ class DetectionMixin:
                         kwargs={"color": 0xffcc00}, daemon=True,
                     ).start()
 
-            message_type = self.config["biome_notifier"].get(biome, "None")
-
-            if biome in rare_biomes:
-                message_type = "Ping"
-            elif biome in admin_biomes:
-                # Developer/admin biomes use their dedicated custom embed,
-                # but do not inherit the rare-biome @everyone behavior.
-                message_type = "Message"
-
             if biome != "NORMAL":
-                screenshot_path = None
-                if rare and self.config.get("rare_biome_screenshot", False):
-                    screenshot_path = self._biome_screenshot(biome)
-
                 try:
                     self._daily_bump("biomes")
                 except Exception:
                     pass
-                threading.Thread(target=self.send_webhook, args=(biome, message_type, "start"),
-                                 kwargs={"screenshot_path": screenshot_path}, daemon=True).start()
 
             if previous_rare and not rare:
                 try:
@@ -4473,7 +4481,7 @@ class DetectionMixin:
         try:
             if (not self.reconnecting_state
                 and not (self.config.get("enable_idle_mode", False))
-                and not (getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get())
+                and not self._potion_owns_game()
                 and getattr(self, "periodical_aura_var", None) and self.periodical_aura_var.get()):
                 try:
                     interval_min = float(self.periodical_aura_interval_var.get())
@@ -4487,7 +4495,7 @@ class DetectionMixin:
         try:
             if (not self.reconnecting_state
                 and not (self.config.get("enable_idle_mode", False))
-                and not (getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get())
+                and not self._potion_owns_game()
                 and getattr(self, "periodical_inventory_var", None) and self.periodical_inventory_var.get()):
                 try:
                     interval_min = float(self.periodical_inventory_interval_var.get())
@@ -4588,7 +4596,7 @@ class DetectionMixin:
             return
         if not self._game_ready_for_actions():
             return
-        if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get():
+        if self._potion_owns_game():
             return
         if hasattr(self, "_is_fishing_blocked") and self._is_fishing_blocked():
             return
@@ -4654,7 +4662,8 @@ class DetectionMixin:
         try:
             if self.config.get("enable_idle_mode", False):
                 return
-            if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get(): return
+            if self._potion_owns_game():
+                return
             self._action_scheduler.enqueue_action(self._merchant_teleporter_impl, name="merchant_tele", priority=5)
         except Exception:
             try:
@@ -4672,9 +4681,9 @@ class DetectionMixin:
             return
         if self.is_fishing_mode_enabled() and not fishing:
             return
-        if getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False):
+        if getattr(self, "_eden_running", False) or self._potion_owns_game():
             return
-        if self.config.get("enable_potion_crafting") or not self._game_ready_for_actions():
+        if not self._game_ready_for_actions():
             return
         if time.time() - (getattr(self, "last_merchant_interaction", 0) or 0) < 300:
             return
@@ -4685,15 +4694,17 @@ class DetectionMixin:
 
         def cancelled():
             return (not self.detection_running or self.reconnecting_state
-                    or self.auto_pop_state or self.on_auto_merchant_state)
+                    or self.auto_pop_state or self.on_auto_merchant_state or not self.is_roblox_focused())
 
         def wait(seconds):
             return self._merchant_wait(seconds, cancelled)
 
         try:
-            if cancelled() or self._biome_action_pending():
+            if not self.detection_running or self.reconnecting_state or self._biome_action_pending():
                 return
             self.activate_roblox_window()
+            if cancelled():
+                return
             delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
             menu = self.config.get("inventory_menu", [36, 535])
             items = self.config.get("items_tab", [1272, 329])
@@ -4751,9 +4762,10 @@ class DetectionMixin:
         except Exception as e:
             self.error_logging(e, "Error in use_merchant_teleporter function.")
         finally:
-            if inventory_open and not cancelled():
+            if inventory_open and not self.reconnecting_state and self.is_roblox_focused():
                 try:
-                    self.Global_MouseClick(*inventory_close)
+                    if self._owned_window_close_visible(inventory_close):
+                        autoit.mouse_click("left", *inventory_close, speed=3)
                 except Exception:
                     pass
             self._mt_running = False

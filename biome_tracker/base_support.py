@@ -20,7 +20,7 @@ import json, requests, time, os, threading, re, webbrowser, random, keyboard, ps
 import autoit
 import pyautogui
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.5")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.6")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -34,7 +34,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.5-fix")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.6")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -284,12 +284,6 @@ _ENGLISH_LCIDS = {
     0x4809,  # English (Singapore)
 }
 
-# Win32 constants for ActivateKeyboardLayout
-_KLF_SETFORPROCESS = 0x00000100
-_HKL_NEXT = 1
-_HKL_PREV = 0
-
-
 def _hkl_to_lcid(hkl):
     """Extract the language identifier from an HKL handle."""
     if not hkl:
@@ -357,24 +351,26 @@ def switch_to_english_layout() -> dict:
             result["english_available"] = True
             return result
 
-        target = find_english_hkl()
-        if not target:
+        if not find_english_hkl():
             result["error"] = "No English keyboard layout installed on this system"
             return result
         result["english_available"] = True
 
-        # Switch layout for the foreground window's thread, with the
-        # KLF_SETFORPROCESS flag so the change sticks for the whole process
         hwnd = ctypes.windll.user32.GetForegroundWindow()
-        tid = ctypes.windll.user32.GetWindowThreadProcessId(hwnd, None) if hwnd else ctypes.windll.kernel32.GetCurrentThreadId()
-        ok = ctypes.windll.user32.ActivateKeyboardLayout(target, _KLF_SETFORPROCESS)
-        if not ok:
-            # Try without KLF flag as a fallback
-            ok = ctypes.windll.user32.ActivateKeyboardLayout(target, 0)
-        if ok:
-            result["ok"] = True
-        else:
-            result["error"] = "ActivateKeyboardLayout returned NULL"
+        layout_count = ctypes.windll.user32.GetKeyboardLayoutList(0, None)
+        for _ in range(max(1, layout_count - 1)):
+            if not hwnd or win32gui.GetForegroundWindow() != hwnd:
+                break
+            keyboard.press_and_release("left alt+left shift")
+            deadline = time.monotonic() + 0.35
+            while win32gui.GetForegroundWindow() == hwnd:
+                if is_english_layout_active():
+                    result["ok"] = True
+                    return result
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.02)
+        result["error"] = "Alt+Shift did not switch the foreground window to English"
     except Exception as e:
         result["error"] = str(e)
     return result

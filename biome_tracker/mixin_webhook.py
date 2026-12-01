@@ -1,6 +1,6 @@
 from .base_support import *
-from .biome_icons import MACRO_FOOTER_ICON_URL
-from contextlib import ExitStack
+from .biome_icons import BIOME_ICON_FILES, MACRO_FOOTER_ICON_URL, biome_icon_url
+from pathlib import Path
 
 CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
 # SINGULARITY and THE RADIANT FOREST are rare biomes but keep their webhook
@@ -906,6 +906,43 @@ class WebhookMixin:
                 pass
         return {"description": description, "color": embed_color, "content": content}
 
+    def _post_alert_embed(self, url, content, embed, label, attachments=()):
+        with_files = dict(embed)
+        files = {}
+        for field, filename, image in attachments:
+            if isinstance(image, bytes):
+                data = image
+            elif image:
+                try:
+                    with open(image, "rb") as file:
+                        data = file.read()
+                except OSError:
+                    self.append_log(f"Could not attach {field} for {label}")
+                    continue
+            else:
+                continue
+            if data:
+                key = f"file{len(files)}"
+                files[key] = (filename, data, "image/png")
+                with_files[field] = {"url": f"attachment://{filename}"}
+
+        payload = {"content": content, "embeds": [embed]}
+        if files:
+            multipart = {**payload, "embeds": [with_files]}
+            response = safe_post(url, data={"payload_json": json.dumps(multipart)}, files=files, timeout=15)
+            if response is not None and response.status_code in {400, 413, 415}:
+                self.append_log(f"Attachment rejected for {label} (HTTP {response.status_code}); sending without files.")
+                response = safe_post(url, json=payload, timeout=10)
+        else:
+            response = safe_post(url, json=payload, timeout=10)
+
+        if response is None:
+            self.append_log(f"Delivery unconfirmed for {label}")
+        elif 200 <= response.status_code < 300:
+            self.append_log(f"Sent {label} to webhook")
+        else:
+            self.append_log(f"Webhook rejected for {label}: HTTP {response.status_code}")
+
     def send_webhook(self, biome, message_type, event_type, screenshot_path=None):
         biome = canonical_biome_name(biome)
         if biome not in self.biome_data:
@@ -943,53 +980,32 @@ class WebhookMixin:
             },
             "timestamp": current_utc_time
         }
-        # Try to download the thumbnail locally and attach it to the webhook
-        # instead of relying on Discord fetching an external URL. This
-        # guarantees the icon shows up in Discord even if the upstream CDN
-        # (e.g. raw.githubusercontent.com) is slow, blocked, or rate-limited.
-        thumbnail_attachment_path = None
+        attachments = []
         if event_type == "start":
             thumb_url = biome_info.get("thumbnail_url", "")
-            thumbnail_attachment_path = self._mm_download_thumbnail(thumb_url, biome)
-            if thumbnail_attachment_path and os.path.exists(thumbnail_attachment_path):
-                embed["thumbnail"] = {"url": f"attachment://{os.path.basename(thumbnail_attachment_path)}"}
-            elif thumb_url:
+            if isinstance(thumb_url, str) and thumb_url.startswith(("https://", "http://")):
                 embed["thumbnail"] = {"url": thumb_url}
+            filename = BIOME_ICON_FILES.get(biome)
+            if filename and (not thumb_url or thumb_url == biome_icon_url(biome)):
+                path = Path(__file__).resolve().parent.parent / "assets" / "biome_icons" / filename
+                if path.is_file():
+                    attachments.append(("thumbnail", "biome.png", path))
+        if screenshot_path:
+            attachments.append(("image", "biome-screenshot.png", screenshot_path))
 
         for webhook_url in urls:
             try:
-                with ExitStack() as stack:
-                    embed_copy = dict(embed)
-                    files = {}
-                    if thumbnail_attachment_path and os.path.isfile(thumbnail_attachment_path):
-                        handle = stack.enter_context(open(thumbnail_attachment_path, "rb"))
-                        files["file0"] = (os.path.basename(thumbnail_attachment_path), handle, "image/png")
-                    if screenshot_path and os.path.isfile(screenshot_path):
-                        handle = stack.enter_context(open(screenshot_path, "rb"))
-                        filename = os.path.basename(screenshot_path)
-                        files[f"file{len(files)}"] = (filename, handle, "image/png")
-                        embed_copy["image"] = {"url": f"attachment://{filename}"}
-                    payload = {"content": content, "embeds": [embed_copy]}
-                    if files:
-                        response = safe_post(webhook_url, data={"payload_json": json.dumps(payload)}, files=files, timeout=15)
-                    else:
-                        response = safe_post(webhook_url, json=payload, timeout=10)
-                if response is None:
-                    self.append_log(f"Delivery unconfirmed for {biome} - {event_type}")
-                elif 200 <= response.status_code < 300:
-                    self.append_log(f"Sent {message_type} for {biome} - {event_type} to webhook")
-                else:
-                    self.append_log(f"Webhook rejected for {biome} - {event_type}: HTTP {response.status_code}")
-            except (OSError, requests.exceptions.RequestException) as error:
-                self.append_log(f"Failed to send webhook for {biome} - {event_type}: {type(error).__name__}")
+                self._post_alert_embed(webhook_url, content, embed, f"{biome} - {event_type}", attachments)
+            except requests.exceptions.RequestException as error:
+                self.append_log(f"Failed to send {biome} - {event_type}: {type(error).__name__}")
 
-    def send_merchant_webhook(self, merchant_name, screenshot_path=None, source='ocr'):
+    def send_merchant_webhook(self, merchant_name, screenshot_path=None, source="ocr", *, screenshot=None):
         urls = self.get_webhook_list()
         if not urls:
             self.append_log("Webhook URL is missing/not included in the config")
             return
         merchant_thumbnails = {
-            "Mari": "https://i.postimg.cc/RZh2pw0j/mari.png ",
+            "Mari": "https://i.postimg.cc/RZh2pw0j/mari.png",
             "Jester": "https://i.postimg.cc/7PBVsdTq/jester.png",
             "Rin": "https://i.postimg.cc/j5n9B6Km/rin.png"
         }
@@ -1013,12 +1029,12 @@ class WebhookMixin:
         else:
             ping_id = ""
             ping_enabled = False
-        content = f"<@{ping_id}>" if (source in ('logs', 'ocr') and ping_enabled and ping_id) else ""
-        ps_link = self.config.get("private_server_link", "").replace("\n", "")
+        content = f"<@{ping_id}>" if (source in ("logs", "ocr", "teleporter") and ping_enabled and ping_id) else ""
+        ps_link = str(self.config.get("private_server_link") or "").strip().replace("\n", "")
         icon_url = MACRO_FOOTER_ICON_URL
         current_utc_time = discord_timestamp()
         embed = {
-            "description": f"> ## {merchant_name} has arrived!\n> ### [Join Server]({ps_link})",
+            "description": f"> ## {merchant_name} has arrived!" + (f"\n> ### [Join Server]({ps_link})" if ps_link else ""),
             "color": 11753 if merchant_name == "Mari" else (16752955 if merchant_name == "Rin" else 8595632),
             "thumbnail": {"url": merchant_thumbnails.get(merchant_name, "")},
             "timestamp": current_utc_time,
@@ -1030,44 +1046,21 @@ class WebhookMixin:
                 "icon_url": icon_url
             }
         }
-        try:
-            if screenshot_path and os.path.exists(screenshot_path):
-                for webhook_url in urls:
-                    embed["image"] = {"url": f"attachment://{os.path.basename(screenshot_path)}"}
-                    with open(screenshot_path, "rb") as image_file:
-                        files = {"file": (os.path.basename(screenshot_path), image_file, "image/png")}
-                        response = safe_post(
-                            webhook_url,
-                            data={
-                                "payload_json": json.dumps({
-                                    "content": content,
-                                    "embeds": [embed]
-                                })
-                            },
-                            files=files
-                        )
-                        try:
-                            if response is None:
-                                self.append_log(f"Delivery unconfirmed for {merchant_name} webhook")
-                            else:
-                                response.raise_for_status()
-                                self.append_log(f"Webhook sent successfully for {merchant_name}: {response.status_code}")
-                        except requests.exceptions.RequestException as e:
-                            self.append_log(f"Failed to send merchant webhook: {e}")
-            else:
-                payload = {"content": content, "embeds": [embed]}
-                for webhook_url in urls:
-                    try:
-                        response = safe_post(webhook_url, json=payload)
-                        if response is None:
-                            self.append_log(f"Delivery unconfirmed for {merchant_name} webhook")
-                        else:
-                            response.raise_for_status()
-                            self.append_log(f"Webhook sent successfully for {merchant_name}: {response.status_code}")
-                    except requests.exceptions.RequestException as e:
-                        self.append_log(f"Failed to send merchant webhook: {e}")
-        except requests.exceptions.RequestException as e:
-            self.append_log(f"Failed to send merchant webhook: {e}")
+        image = screenshot_path
+        if screenshot is not None:
+            try:
+                from io import BytesIO
+                buffer = BytesIO()
+                screenshot.save(buffer, format="PNG")
+                image = buffer.getvalue()
+            except (OSError, ValueError):
+                self.append_log(f"Could not encode the {merchant_name} screenshot")
+        attachments = [("image", "merchant.png", image)] if image else []
+        for webhook_url in urls:
+            try:
+                self._post_alert_embed(webhook_url, content, embed, f"{merchant_name} webhook ({source})", attachments)
+            except requests.exceptions.RequestException as error:
+                self.append_log(f"Failed to send {merchant_name} webhook: {type(error).__name__}")
 
     def _resolve_aura_info_for_webhook(self, aura_name):
         """Normalized aura lookup + Fandom hydration, shared by
@@ -1484,39 +1477,3 @@ class WebhookMixin:
                     self.append_log(f"Failed to send Eden OCR webhook: {e}")
         except Exception as e:
             self.error_logging(e, "Error in send_eden_ocr_webhook")
-
-    def _mm_download_thumbnail(self, thumb_url: str, biome: str) -> str | None:
-        """
-        Download a biome thumbnail from a URL and save it locally.
-        Returns the local file path on success, None on failure.
-
-        The icon is attached to the webhook as a file, so the picture never
-        depends on Discord being able to reach the host. If the primary
-        CDN is unreachable the public mirrors of the same file are tried
-        before giving up.
-        """
-        if not thumb_url or not isinstance(thumb_url, str):
-            return None
-        from biome_tracker.base_support import safe_get
-        from biome_tracker.biome_icons import icon_url_mirrors
-        last_error = None
-        for candidate in icon_url_mirrors(thumb_url):
-            try:
-                response = safe_get(candidate, timeout=10)
-                if not response or not response.ok:
-                    last_error = f"HTTP {getattr(response, 'status_code', '?')}"
-                    continue
-                import tempfile
-                import os
-                ext = os.path.splitext(candidate.split("?")[0])[1]
-                if not ext or len(ext) > 5:
-                    ext = ".png"
-                with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
-                    tmp.write(response.content)
-                    return tmp.name
-            except Exception as e:
-                last_error = e
-                continue
-        if last_error:
-            self.append_log(f"Failed to download thumbnail for {biome}: {last_error}")
-        return None
