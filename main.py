@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.6"
+current_version = "v1.1.6-hotfix"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.6"
+current_release_tag = "v1.1.6-hotfix"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -26,6 +26,7 @@ AURA_LIST_FIELDS = frozenset({
 })
 
 import traceback
+from copy import deepcopy
 import json
 import threading
 from typing import Optional, Any
@@ -48,7 +49,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import socket
 import tempfile
 from pathlib import Path
-from biome_tracker.config import APPDATA_BASE
+from biome_tracker.config import APPDATA_BASE, normalize_webhook_join_restrictions, parse_webhook_urls
 from biome_tracker.coordinates import (apply_calibrations, get_client_rect_screen, record_calibration,
                                        enable_dpi_awareness, preset_reference_rect, normalize_calibration_values,
                                        valid_client_point, valid_client_region)
@@ -209,11 +210,12 @@ def validate_calibration_values(values, allow_incomplete: bool = True):
             continue
         coords = [int(v) for v in value]
         if len(coords) == 2:
-            if not (0 <= coords[0] <= 20000 and 0 <= coords[1] <= 20000):
+            if not (-20000 <= coords[0] <= 20000 and -20000 <= coords[1] <= 20000):
                 errors.append(f"{key}: coordinates out of range")
                 continue
         else:
-            if coords[2] <= 0 or coords[3] <= 0 or coords[0] + coords[2] > 20000 or coords[1] + coords[3] > 20000:
+            if coords != [0, 0, 0, 0] and (min(coords[0:2]) < -20000 or coords[2] <= 0 or coords[3] <= 0
+                                            or coords[0] + coords[2] > 20000 or coords[1] + coords[3] > 20000):
                 errors.append(f"{key}: invalid region size")
                 continue
         clean[key] = coords
@@ -1561,9 +1563,12 @@ class Api:
         can never ping anyone (sim drops are not real game drops)."""
         try:
             from biome_tracker.base_support import safe_post
+            from biome_tracker.mixin_webhook import webhook_enabled
             url = str(webhook_url or "").strip()
             if not url.startswith("http"):
                 return {"success": False, "error": "no webhook url"}
+            if not webhook_enabled(self.get_config(), url):
+                return {"success": False, "error": "Webhook is disabled"}
             payload = {
                 "username": "EndSol Sim",
                 "content": "",
@@ -1604,23 +1609,11 @@ class Api:
             defaults = get_default_config()
         except Exception:
             defaults = {}
-        # Remember which webhook keys the source file actually carried so
-        # an old singular webhook_url is not clobbered by the empty default
-        # webhook_urls (and vice versa) during the defaults merge.
-        had_url = "webhook_url" in cfg
-        had_urls = "webhook_urls" in cfg
-        merged = dict(defaults) if isinstance(defaults, dict) else {}
-        merged.update(cfg)
-        if had_url and not had_urls:
-            merged["webhook_urls"] = merged.get("webhook_url")
-        if had_urls and not had_url:
-            merged["webhook_url"] = merged.get("webhook_urls")
         try:
             from biome_tracker.config import _backfill_and_normalize
-            merged = _backfill_and_normalize(merged)
+            return _backfill_and_normalize(deepcopy(cfg))
         except Exception:
-            pass
-        return merged
+            return {**defaults, **cfg}
 
     def _profiles_dir(self):
         d = APPDATA_BASE / "profiles"
@@ -1714,22 +1707,24 @@ class Api:
         if self._tracker and isinstance(getattr(self._tracker, "config", None), dict):
             prev_anti_afk = bool(self._tracker.config.get("anti_afk", False))
 
-        previous_cache_mb = normalize_sol_book_cache_mb(self.get_config().get("sol_book_media_cache_mb"))
-        cfg = dict(config_data) if isinstance(config_data, dict) else dict(self.get_config())
+        current = self.get_config()
+        previous_cache_mb = normalize_sol_book_cache_mb(current.get("sol_book_media_cache_mb"))
+        cfg = dict(config_data) if isinstance(config_data, dict) else dict(current)
+        for key in ("biome_counts", "merchant_counts", "session_time", "session_window_start", "macro_last_start"):
+            if key in current:
+                cfg[key] = current[key]
         cfg["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(cfg.get("sol_book_media_cache_mb"))
         cfg["panel_effect_quality"] = normalize_panel_effect_quality(cfg.get("panel_effect_quality"))
 
-        raw_urls = cfg.get("webhook_url") or cfg.get("webhook_urls") or []
-        if isinstance(raw_urls, str):
-            try:
-                parsed_urls = json.loads(raw_urls) if raw_urls.strip().startswith("[") else [raw_urls]
-            except Exception:
-                parsed_urls = [raw_urls]
-        else:
-            parsed_urls = raw_urls if isinstance(raw_urls, list) else []
-        parsed_urls = [str(url).strip() for url in parsed_urls if str(url).strip()]
+        if self._tracker:
+            cfg.update(self._calibration_payload())
+
+        parsed_urls = parse_webhook_urls(cfg.get("webhook_url", cfg.get("webhook_urls")))
         cfg["webhook_url"] = parsed_urls
         cfg["webhook_urls"] = parsed_urls
+        for key in ("webhook_rare_join_only_urls", "webhook_disabled_urls"):
+            if key in cfg:
+                cfg[key] = normalize_webhook_join_restrictions(cfg[key])
 
         # normalize auto pop biomes with whatever biome list we have
         biome_names = []
@@ -1790,7 +1785,7 @@ class Api:
                 return {"success": False, "error": "No file selected"}
 
             path = result[0] if isinstance(result, (list, tuple)) else result
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8-sig") as f:
                 imported = json.loads(f.read())
             if not isinstance(imported, dict):
                 return {"success": False, "error": "Invalid config file: must be a JSON object"}
@@ -1806,18 +1801,7 @@ class Api:
                     self._tracker.config = {}
                 self._tracker.config.update(imported)
                 if 'webhook_url' in imported or 'webhook_urls' in imported:
-                    # Normalize to a list - old exports stored a bare string,
-                    # and get_webhook_list() would then fall back to config
-                    # while tracker.webhook_urls kept the wrong type.
-                    raw_urls = imported.get('webhook_url') or imported.get('webhook_urls') or []
-                    if isinstance(raw_urls, str):
-                        try:
-                            raw_urls = json.loads(raw_urls) if raw_urls.strip().startswith('[') else [raw_urls]
-                        except Exception:
-                            raw_urls = [raw_urls]
-                    if not isinstance(raw_urls, list):
-                        raw_urls = []
-                    self._tracker.webhook_urls = [str(u).strip() for u in raw_urls if str(u).strip()]
+                    self._tracker.webhook_urls = parse_webhook_urls(imported.get("webhook_url"))
                 try:
                     if hasattr(self._tracker, "refresh_active_webhook_channels"):
                         self._tracker.refresh_active_webhook_channels(force=True)
@@ -2168,30 +2152,34 @@ class Api:
         
         modules = {}
         det = t.detection_running
+        idle = _cfg_bool(cfg, "enable_idle_mode")
+        scheduled = det and not idle
+        fishing_active = det and self._is_fishing_mode_enabled()
+        webhooks_enabled = bool(t.get_webhook_list())
         
         categories = {
             "Core Features": {
                 "Biome Detection": {"active": det, "enabled": True},
                 "Aura Detection": {"active": det and _cfg_bool(cfg, "enable_aura_detection"), "enabled": _cfg_bool(cfg, "enable_aura_detection")},
-                "Macro Idle Mode": {"active": _cfg_bool(cfg, "enable_idle_mode"), "enabled": _cfg_bool(cfg, "enable_idle_mode")},
+                "Macro Idle Mode": {"active": det and idle, "enabled": idle},
                 "Anti-AFK": {"active": det and _cfg_bool(cfg, "anti_afk", True), "enabled": _cfg_bool(cfg, "anti_afk", True)},
                 "Auto Reconnect": {"active": det and _cfg_bool(cfg, "auto_reconnect"), "enabled": _cfg_bool(cfg, "auto_reconnect")},
                 "OCR Failsafe": {"active": det and _cfg_bool(cfg, "enable_ocr_failsafe"), "enabled": _cfg_bool(cfg, "enable_ocr_failsafe")},
                 "Remote Control (Discord)": {"active": bool(getattr(t, "_remote_bot_running", False)), "enabled": _cfg_bool(cfg, "remote_access_enabled")},
-                "Discord Webhooks": {"active": det and bool(getattr(t, "webhook_urls", [])), "enabled": bool(getattr(t, "webhook_urls", []))},
+                "Discord Webhooks": {"active": det and webhooks_enabled, "enabled": webhooks_enabled},
                 "Auto Start on Idle": {"active": det and _cfg_bool(cfg, "auto_start_on_idle"), "enabled": _cfg_bool(cfg, "auto_start_on_idle")},
-                "Auto Roll In Biome": {"active": det and _cfg_bool(cfg, "auto_roll_biome_enabled"), "enabled": _cfg_bool(cfg, "auto_roll_biome_enabled")},
-                "Rare Biome Confirmation Popup": {"active": det and _cfg_bool(cfg, "rare_biome_confirmation_popup"), "enabled": _cfg_bool(cfg, "rare_biome_confirmation_popup")},
+                "Auto Roll In Biome": {"active": scheduled and _cfg_bool(cfg, "auto_roll_biome_enabled"), "enabled": _cfg_bool(cfg, "auto_roll_biome_enabled")},
+                "Rare Biome Confirmation Popup": {"active": scheduled and _cfg_bool(cfg, "rare_biome_confirmation_popup"), "enabled": _cfg_bool(cfg, "rare_biome_confirmation_popup")},
             },
             "Fishing": {
-                "Fishing Mode": {"active": det and self._is_fishing_mode_enabled(), "enabled": _cfg_bool(cfg, "fishing_mode")},
-                "Fishing Selling": {"active": _cfg_bool(cfg, "fishing_enable_selling") and _cfg_bool(cfg, "fishing_mode"), "enabled": _cfg_bool(cfg, "fishing_enable_selling")},
-                "Fishing Failsafe (rejoin)": {"active": _cfg_bool(cfg, "fishing_failsafe_rejoin") and _cfg_bool(cfg, "fishing_mode"), "enabled": _cfg_bool(cfg, "fishing_failsafe_rejoin")},
+                "Fishing Mode": {"active": fishing_active, "enabled": _cfg_bool(cfg, "fishing_mode")},
+                "Fishing Selling": {"active": fishing_active and _cfg_bool(cfg, "fishing_enable_selling"), "enabled": _cfg_bool(cfg, "fishing_enable_selling")},
+                "Fishing Failsafe (rejoin)": {"active": fishing_active and _cfg_bool(cfg, "fishing_failsafe_rejoin") and _cfg_bool(cfg, "auto_reconnect"), "enabled": _cfg_bool(cfg, "fishing_failsafe_rejoin")},
                 # Consolidated: merchant runs (plain + OCR) and BR/SC biome-item
                 # sequences are sub-options of the fishing loop, not standalone
                 # modules - they previously flooded the module list.
                 "Fishing Merchant / Biome Items": {
-                    "active": det and _cfg_bool(cfg, "fishing_mode") and (
+                    "active": fishing_active and (
                         _cfg_bool(cfg, "fishing_use_merchant_every_x_fish")
                         or _cfg_bool(cfg, "fishing_use_merchant_ocr_every_x_fish")
                         or _cfg_bool(cfg, "fishing_use_br_sc_every_x_fish")
@@ -2210,9 +2198,9 @@ class Api:
                 "Main Window Pin": {"active": _cfg_bool(cfg, "multiple_instances_enabled") and bool(cfg.get("multi_instance_main_pid", 0)), "enabled": _cfg_bool(cfg, "multiple_instances_enabled")},
             },
             "Mini-Games & Quests": {
-                "Memory Match": {"active": det and _cfg_bool(cfg, "memory_match_enabled"), "enabled": _cfg_bool(cfg, "memory_match_enabled")},
-                "Quest Board": {"active": det and _cfg_bool(cfg, "quest_board_enabled"), "enabled": _cfg_bool(cfg, "quest_board_enabled")},
-                "Daily Check-In": {"active": det and _cfg_bool(cfg, "collect_daily_event_checkin"), "enabled": _cfg_bool(cfg, "collect_daily_event_checkin")},
+                "Memory Match": {"active": scheduled and _cfg_bool(cfg, "memory_match_enabled"), "enabled": _cfg_bool(cfg, "memory_match_enabled")},
+                "Quest Board": {"active": scheduled and _cfg_bool(cfg, "quest_board_enabled"), "enabled": _cfg_bool(cfg, "quest_board_enabled")},
+                "Daily Check-In": {"active": scheduled and _cfg_bool(cfg, "collect_daily_event_checkin"), "enabled": _cfg_bool(cfg, "collect_daily_event_checkin")},
             },
             "Pathing & Movement": {
                 "Eden Path": {"active": bool(getattr(t, "_eden_running", False)), "enabled": _cfg_bool(cfg, "go_to_eden_spawn")},
@@ -2221,7 +2209,7 @@ class Api:
                 "Basic Obby": {"active": bool(getattr(t, "_obby_running", False)), "enabled": _cfg_bool(cfg, "enable_obby_path") or _cfg_bool(cfg, "enable_auto_obby")},
                 "Reset on Rare Biomes": {"active": det and _cfg_bool(cfg, "reset_on_rare"), "enabled": _cfg_bool(cfg, "reset_on_rare")},
                 "Teleport Back to Limbo": {"active": det and _cfg_bool(cfg, "teleport_back_to_limbo"), "enabled": _cfg_bool(cfg, "teleport_back_to_limbo")},
-                "Auto Roblox Fullscreen": {"active": det and _cfg_bool(cfg, "auto_roblox_fullscreen"), "enabled": _cfg_bool(cfg, "auto_roblox_fullscreen")},
+                "Auto Roblox Fullscreen": {"active": scheduled and _cfg_bool(cfg, "auto_roblox_fullscreen"), "enabled": _cfg_bool(cfg, "auto_roblox_fullscreen")},
                 "Auto Chat Close": {"active": det and _cfg_bool(cfg, "auto_chat_close"), "enabled": _cfg_bool(cfg, "auto_chat_close")},
             },
             "Item Usage & Buffs": {
@@ -2260,8 +2248,8 @@ class Api:
                 modules[mod_name] = mod_data
                 
         incompatibilities = []
-        if _cfg_bool(cfg, "enable_idle_mode"):
-            incompatibilities.append("Idle Mode is ON: Most automated actions are paused infinitely.")
+        if idle:
+            incompatibilities.append("Idle Mode pauses scheduled game actions until you turn it off.")
 
         if _cfg_bool(cfg, "multiple_instances_enabled"):
             incompatibilities.extend([
@@ -2273,7 +2261,7 @@ class Api:
             incompatibilities.append("Conflict: Both Eden Path and Fishing Mode are enabled. Fishing will take priority unless blocked.")
 
         if _cfg_bool(cfg, "enable_potion_crafting") and _cfg_bool(cfg, "fishing_mode"):
-            incompatibilities.append("Potion Crafting is enabled: It has the highest priority take over from Fishing Mode and cancels any automated actions.")
+            incompatibilities.append("Fishing takes priority over Potion Crafting while Fishing Mode is active.")
 
         return {
             "modules": modules,
@@ -2415,18 +2403,14 @@ class Api:
         except Exception as exc:
             return {"success": False, "reason": f"Reset failed: {exc}"}
 
-    # Keys that survive a full reset: they are connection data (accounts and
-    # endpoints), not preferences — retyping them after every reset would be
-    # pure friction.
-    _RESET_PRESERVED_KEYS = ("webhook_url", "webhook_urls", "remote_bot_token", "remote_allowed_user_id")
+    # Keep connection data and the link restrictions attached to its webhooks.
+    _RESET_PRESERVED_KEYS = ("webhook_url", "webhook_urls", "webhook_rare_join_only_urls", "webhook_disabled_urls", "multi_instance_webhook_url",
+                             "remote_bot_token", "remote_allowed_user_id")
 
     def reset_config_to_defaults(self):
         """Reset the ACTIVE config to app defaults.
 
-        Writes an empty disk config and lets load_config rebuild the full
-        default set (same code path as a first launch), so calibration
-        positions, toggles, paths — everything goes back to stock. A
-        single backup of the previous config is kept next to it.
+        Keep one backup and replace the active config before reloading it.
         """
         tracker = getattr(self, "_tracker", None)
         if tracker is None or not isinstance(getattr(tracker, "config", None), dict):
@@ -2444,10 +2428,8 @@ class Api:
                 backup_path = path.with_name("config.backup-latest.json")
                 core_config._write_config(backup_path, old, keep_last_good=False)
                 backup = str(backup_path)
-            # Empty disk config -> load_config() rebuilds pure defaults.
-            # _write_config replaces the file directly (save_config MERGES,
-            # which would keep every old value).
-            core_config._write_config(path, {})
+            from biome_tracker.defaults import get_default_config
+            core_config._write_config(path, get_default_config())
             fresh = tracker.load_config() or {}
             for key in self._RESET_PRESERVED_KEYS:
                 if old.get(key):
@@ -2529,7 +2511,12 @@ class Api:
     def _fishing_config_provider(self):
         t = self._tracker
         if t and isinstance(getattr(t, "config", None), dict):
-            return dict(t.config)
+            cfg = dict(t.config)
+            if not cfg.get("_calibration_meta"):
+                return cfg
+            hwnd = t._preferred_main_hwnd(t._find_roblox_hwnds())
+            rect = get_client_rect_screen(hwnd) if hwnd else None
+            return apply_calibrations(cfg, rect) if rect else cfg
         return load_config()
 
     def _run_fishing_window(self, *, after_sale=False):
@@ -2570,15 +2557,35 @@ class Api:
         if not self._tracker:
             return False
         x, y = point
-        text = self._tracker.extract_text_winocr((x - 105, y - 29, 210, 58))
+        text = self._tracker.extract_text_winocr((x - 105, y - 29, 210, 58), preserve_lines=True)
         return any(re.fullmatch(r"[\W_]*(?:fi[sg]h|start fishing)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _fishing_result_close_visible(self, point):
         if not self._tracker:
             return False
         x, y = point
-        text = self._tracker.extract_text_winocr((x - 62, y - 24, 124, 48))
+        text = self._tracker.extract_text_winocr((x - 62, y - 24, 124, 48), preserve_lines=True)
         return any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
+
+    def _fishing_sell_confirmation_visible(self, point):
+        tracker = self._tracker
+        if not tracker:
+            return False
+        hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+        if not hwnd or win32gui.GetForegroundWindow() != hwnd:
+            return False
+        rect = get_client_rect_screen(hwnd)
+        if not valid_client_point(point, rect):
+            return False
+        x, y = point
+        left, top = max(x - 100, rect[0]), max(y - 20, rect[1])
+        right, bottom = min(x + 100, rect[0] + rect[2]), min(y + 20, rect[1] + rect[3])
+        text = tracker.extract_text_winocr((left, top, right - left, bottom - top), preserve_lines=True)
+        for line in text.casefold().splitlines():
+            label = re.sub(r"[^a-z]+", " ", line).strip()
+            if re.fullmatch(r"confirm(?: sale| sell(?: all)?)?|yes(?: sell(?: all)?)?|sell(?: all)?", label):
+                return win32gui.GetForegroundWindow() == hwnd
+        return False
 
     def _fishing_exit_button_visible(self, point):
         if not self._tracker:
@@ -2698,6 +2705,7 @@ class Api:
             if self._fishing_thread and self._fishing_thread.is_alive():
                 return
             self._fishing_stop_event.clear()
+            self._fishing_runtime_state["fishing_first_route_started"] = False
 
             def _run_fishing():
                 try:
@@ -2732,6 +2740,7 @@ class Api:
                             cast_button_visible_cb=self._fishing_cast_button_visible,
                             exit_button_visible_cb=self._fishing_exit_button_visible,
                             shop_close_visible_cb=tracker._owned_window_close_visible,
+                            sell_confirmation_visible_cb=self._fishing_sell_confirmation_visible,
                             result_close_visible_cb=self._fishing_result_close_visible,
                             visual_confirmation=True,
                             is_game_focused_cb=tracker.is_roblox_focused,
@@ -3131,7 +3140,7 @@ class Api:
         return False
 
     def preview_biome_webhook(self, biome, event_type, custom_title=None,
-                              custom_description=None, color_override=None):
+                              custom_description=None, color_override=None, webhook_index=0):
         """Build the exact biome webhook message for the customization preview.
 
         Uses the same builder as the real send path, so the preview matches
@@ -3157,6 +3166,8 @@ class Api:
                 message_type = "Ping"
             elif category_norm == "admin":
                 message_type = "Message"
+            urls = self._tracker.get_webhook_list()
+            index = webhook_index if isinstance(webhook_index, int) and 0 <= webhook_index < len(urls) else 0
             built = self._tracker.build_biome_webhook_description(
                 biome,
                 "start" if event_type == "start" else "end",
@@ -3164,6 +3175,7 @@ class Api:
                 custom_title=custom_title,
                 custom_desc=custom_description,
                 color_override=color_override,
+                webhook_url=urls[index] if urls else None,
             )
             return _json.dumps(built)
         except Exception as e:
@@ -3452,7 +3464,7 @@ class Api:
             return {"ok": False, "error": "No tracker"}
         region = self._tracker.config.get("potion_auto_state_region") or []
         rgb = None
-        if len(region) == 4 and all(float(v) > 0 for v in region):
+        if valid_client_region(region, self._calibration_client_rect()):
             rgb = self._tracker._potion_region_mean_rgb(region)
         state = self._tracker._potion_auto_state() if rgb is not None else None
         return {"ok": True, "state": state, "color": rgb}
@@ -3490,31 +3502,38 @@ class Api:
              self._tracker.align_camera()
 
     def emit_calibration_result(self, data):
-         if isinstance(data, dict) and self._tracker and self._pending_calibration_key:
-             try:
-                 keys = ("x", "y", "w", "h") if self._pending_calibration_mode == "region" else ("x", "y")
-                 value = data.get("value")
-                 if not isinstance(value, (list, tuple)):
-                     value = [data.get(k) for k in keys]
-                 if all(isinstance(v, (int, float)) for v in value):
-                     # The normalized metadata is what makes a calibration
-                    # survive a different resolution, scale or window mode.
-                    record_calibration(self._tracker.config, self._pending_calibration_key, list(value))
+        if not isinstance(data, dict):
+            return
+        if self._tracker and self._pending_calibration_key:
+            try:
+                key = data.get("key") or self._pending_calibration_key
+                if key != self._pending_calibration_key:
+                    return
+                fields = ("x", "y", "w", "h") if self._pending_calibration_mode == "region" else ("x", "y")
+                value = data.get("value")
+                if not isinstance(value, (list, tuple)):
+                    value = [data.get(field) for field in fields]
+                clean, errors = validate_calibration_values({key: value})
+                if errors or len(value) != len(fields):
+                    return
+                if not key.startswith("egg_click_failsafe_"):
+                    record_calibration(self._tracker.config, key, clean[key], self._calibration_client_rect())
                     save_config(self._tracker.config)
-             except Exception as e:
-                 print(f"[Calibration] Failed to persist result: {e}")
-         if self._window:
-             js_data = json.dumps(data)
-             self._window.evaluate_js(
-                 f"if(window.onCalibrationResult) window.onCalibrationResult({js_data});"
-                 f"if(window.onCalibrationResultMisc) window.onCalibrationResultMisc({js_data});"
-             )
+            except Exception as e:
+                print(f"[Calibration] Failed to persist result: {e}")
+                return
+        if self._window:
+            js_data = json.dumps(data)
+            self._window.evaluate_js(
+                f"if(window.onCalibrationResult) window.onCalibrationResult({js_data});"
+                f"if(window.onCalibrationResultMisc) window.onCalibrationResultMisc({js_data});"
+            )
 
     def get_client_rect(self):
         """The Roblox client area on screen — the anchor every calibration
         value is measured against."""
         try:
-            rect = get_client_rect_screen()
+            rect = self._calibration_client_rect()
             return {"success": True, "client_rect": list(rect) if rect else None}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -3550,6 +3569,23 @@ class Api:
         if isinstance(cfg.get("_calibration_meta"), dict):
             payload["_calibration_meta"] = cfg["_calibration_meta"]
         return payload
+
+    def _calibration_client_rect(self):
+        tracker = self._tracker
+        if tracker:
+            hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+            return get_client_rect_screen(hwnd) if hwnd else None
+        return get_client_rect_screen()
+
+    def save_calibration_value(self, key, value):
+        if not self._tracker or not isinstance(key, str) or key.startswith("_") or key not in self._calibration_payload():
+            return {"success": False, "error": "Unknown calibration."}
+        clean, errors = validate_calibration_values({key: value})
+        if errors:
+            return {"success": False, "error": errors[0]}
+        record_calibration(self._tracker.config, key, clean[key], self._calibration_client_rect())
+        save_config(self._tracker.config)
+        return {"success": True}
 
     def list_calibrations(self):
         """List portable profiles with their target display metadata.
@@ -3669,7 +3705,7 @@ class Api:
                 return {"success": False, "error": "Enable fish selling to run a recording after the sale."}
             sched.enqueue_action(
                 lambda: tracker._run_custom_path(path_id),
-                name=f"custom_path_{path_id}", priority=8, coalesce=True)
+                name=f"custom_path_manual:{path_id}", priority=8, coalesce=True)
             return {"success": True, "after_sale": fishing}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -3685,12 +3721,10 @@ class Api:
                 events = [ev for ev in events if not str(ev.get("type", "")).startswith("mouse")]
             if not events:
                 return {"success": False, "error": "Recording contains only mouse actions — nothing to save for a walk path."}
-            # Stamp the walk-speed mode that was active while recording, so
-            # playback compensates when the Non-VIP setting differs.
             rect = getattr(self._tracker, "_record_client_rect", None)
             path_id = save_recording_as_custom(
                 events, name, feature,
-                recorded_nonvip=self.get_config().get("non_vip_movement_path", False),
+                recorded_nonvip=getattr(self._tracker, "_record_nonvip", None),
                 client_rect=list(rect) if rect else None,
             )
             return {"success": True, "path_id": path_id}
@@ -3705,7 +3739,11 @@ class Api:
             if not clean:
                 return {"success": False, "error": "Enter a calibration name."}
             path = self._calibrations_dir() / f"{clean}.json"
-            rect = get_client_rect_screen()
+            rect = self._calibration_client_rect()
+            values = self._calibration_payload()
+            if rect:
+                apply_calibrations(values, rect)
+                values.pop("_calibration_runtime_rect", None)
             payload = {
                 "name": clean,
                 "saved_at": datetime.now(timezone.utc).isoformat(),
@@ -3713,7 +3751,7 @@ class Api:
                 "scale": self.get_config().get("calibration_preset_scale", ""),
                 "mode": self.get_config().get("calibration_preset_mode", ""),
                 "client_rect": list(rect) if rect else None,
-                "calibrations": self._calibration_payload(),
+                "calibrations": values,
             }
             _write_config(path, payload, keep_last_good=False)
             return {"success": True, "name": clean, "path": str(path)}
@@ -3752,7 +3790,10 @@ class Api:
             # The file carries the display it was made on, so the person who
             # imports it can tell whether the coordinates fit their setup and
             # the macro can re-project them onto their own client area.
-            rect = get_client_rect_screen()
+            rect = self._calibration_client_rect()
+            if rect:
+                apply_calibrations(payload, rect)
+                payload.pop("_calibration_runtime_rect", None)
             meta = {
                 "format": "EndSolMacroCalibration",
                 "version": 2,
@@ -3787,22 +3828,20 @@ class Api:
             projected = {}
             existing = cfg.get("_calibration_meta")
             meta_map = dict(existing) if isinstance(existing, dict) else {}
+            for key in valid:
+                meta_map.pop(key, None)
             if reference:
                 try:
-                    new_meta, projected = normalize_calibration_values(valid, reference)
+                    rect = self._calibration_client_rect()
+                    new_meta, projected = normalize_calibration_values(valid, reference, rect or reference)
+                    if not rect:
+                        projected = {}
                     meta_map.update(new_meta)
                 except Exception:
                     projected = {}
-            else:
-                # Raw pixels replace the old calibration — the old metadata
-                # has to go with it.
-                for key in valid:
-                    meta_map.pop(key, None)
             cfg["_calibration_meta"] = meta_map
-            cfg.update(projected or valid)
-            # The file knows the window mode it was made in. Keeping it lets
-            # the window guard restore the right mode (fullscreen vs windowed)
-            # instead of forcing the default fullscreen onto a windowed setup.
+            cfg.update(valid)
+            cfg.update(projected)
             imported_mode = str(payload.get("mode", "") or "").strip()
             if imported_mode:
                 cfg["calibration_preset_mode"] = imported_mode
@@ -3846,19 +3885,20 @@ class Api:
             meta_map = dict(cfg.get("_calibration_meta") or {}) if isinstance(cfg.get("_calibration_meta"), dict) else {}
             reference = preset_reference_rect(preset)
             projected = {}
+            for key in valid:
+                meta_map.pop(key, None)
             if reference:
                 try:
-                    new_meta, projected = normalize_calibration_values(valid, reference)
+                    rect = self._calibration_client_rect()
+                    new_meta, projected = normalize_calibration_values(valid, reference, rect or reference)
+                    if not rect:
+                        projected = {}
                     meta_map.update(new_meta)
                 except Exception:
                     projected = {}
-            else:
-                # No reference: the raw pixels replace the old calibration, so
-                # the old metadata has to go with it.
-                for key in valid:
-                    meta_map.pop(key, None)
             cfg["_calibration_meta"] = meta_map
-            cfg.update(projected or valid)
+            cfg.update(valid)
+            cfg.update(projected)
             cfg["calibration_preset_resolution"] = str(preset.get("resolution", "") or "")
             cfg["calibration_preset_scale"] = str(preset.get("scale", "") or "")
             cfg["calibration_preset_mode"] = str(preset.get("mode", "") or "")

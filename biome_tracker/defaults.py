@@ -39,6 +39,8 @@ def normalize_panel_effect_quality(value):
 DEFAULT_CONFIG: dict = {
     # ── Webhook / Private server (user must fill) ────────────────────
     "webhook_urls": [],                 # list[str] — Discord webhook URLs
+    "webhook_rare_join_only_urls": [],
+    "webhook_disabled_urls": [],
     "webhook_url": [],                  # legacy alias; preserved for old configs
     "private_server_link": "",          # str — Sol's RNG private server invite
     "roblox_username": "",              # str — main account username (filter)
@@ -97,8 +99,8 @@ DEFAULT_CONFIG: dict = {
     "eden_contract_extra2_button": [0, 0],
     "auto_roll_biome_enabled": False,
     "auto_roll_biome_list": [],
-    "autoroll_status_region": [689, 976, 133, 29],
-    "autoroll_toggle_button": [761, 986],
+    "autoroll_status_region": [0, 0, 0, 0],
+    "autoroll_toggle_button": [0, 0],
     "eden_contract_interval": "3",
 
     # ── Multi-instance monitor (alerts from secondary Roblox windows) ──
@@ -140,6 +142,7 @@ DEFAULT_CONFIG: dict = {
     "fishing_movement_aura_name": "",
     "fishing_failsafe_rejoin": False,
     "fishing_enable_selling": False,
+    "fishing_reverse": False,
     "merchant_teleporter": False,
     "mt_duration": "1",
     # ── Egg collect ──────────────────────────────────────────────────
@@ -199,8 +202,8 @@ DEFAULT_CONFIG: dict = {
     "collections_button": [35, 463],
     "exit_collections_button": [386, 126],
     "chat_hover_pos": [70, 192],
-    "chat_tab_ocr_pos": [8, 62, 475, 40],
-    "chat_here_tab_pos": [0, 0],
+    "chat_tab_ocr_pos": [242, 62, 241, 40],
+    "chat_here_tab_pos": [24, 82],
     "chat_close_button": [140, 35],
     "chat_box_ocr_pos": [8, 101, 474, 269],
     "rare_biome_record_keybind": "shift + F8",
@@ -226,9 +229,9 @@ DEFAULT_CONFIG: dict = {
     "memory_match_enabled": False,
     "memory_match_play_on_fishing": True,
     "memory_match_cell_padding": 4,
-    "memory_match_grid_region": [779, 322, 534, 461],
-    "memory_match_start_button": [963, 608],
-    "memory_match_close_button": [956, 838],
+    "memory_match_grid_region": [779, 326, 534, 434],
+    "memory_match_start_button": [963, 596],
+    "memory_match_close_button": [956, 812],
     "memory_match_playback_multiplier": 1.0,
     "memory_match_last_played": "",
 
@@ -388,15 +391,16 @@ DEFAULT_CONFIG: dict = {
     "autobuy_set_to_max_button": [1000, 446],
     "jester_exchange_set_to_max_button": [1220, 445],
     "first_item_merchant_slot_pos": [952, 719],
+    "second_item_merchant_slot_pos": [0, 0],
     "merchant_close_button": [1809, 346],
     # ── Inventory / items calibrations ────────────────────────────────
     "search_bar": [828, 369],
     "first_item_inventory_slot_pos": [846, 480],
     "amount_box": [566, 577],
     "use_button": [687, 581],
-    "glitched_menu_button": [37, 674],
-    "glitched_settings_button": [951, 584],
-    "glitched_buff_enable_button": [927, 654],
+    "glitched_menu_button": [37, 658],
+    "glitched_settings_button": [0, 0],
+    "glitched_buff_enable_button": [0, 0],
     # ── Quests (daily quest claim + reroll + Quest Board controls) ────
     "claim_quest_button": [618, 770],
     "quest_menu": [38, 624],
@@ -448,8 +452,8 @@ DEFAULT_CONFIG: dict = {
     # The game asks to confirm "add everything" - this is the button that
     # closes that panel again (0 = not calibrated, the macro skips the click).
     "potion_add_cancel_button": [822, 639],
-    "potion_add_wait": "1.0",
-    "potion_craft_wait": "4.0",
+    "potion_add_wait": "0.9",
+    "potion_craft_wait": "3.5",
     "potion_auto_target_state": "on",          # "on" | "on_craft"
     "potion_auto_state_region": [368, 803, 129, 36],
     "potion_partial_interval_min": "60",       # minutes between scheduled sessions

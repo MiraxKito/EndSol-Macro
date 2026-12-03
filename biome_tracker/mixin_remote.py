@@ -12,7 +12,7 @@ class RemoteMixin:
     # name -> (config key, what it does), for the /toggle command
     REMOTE_TOGGLE_FEATURES = {
         "fishing": ("fishing_mode", "Fishing mode - the macro fishes instead of the normal features"),
-        "idle": ("enable_idle_mode", "Idle mode - stays in the background, only acts on rare biomes"),
+        "idle": ("enable_idle_mode", "Idle mode - pause scheduled game actions"),
         "potion": ("enable_potion_crafting", "Potion crafting - crafts potions on a schedule"),
         "reconnect": ("auto_reconnect", "Auto reconnect - rejoins the server after a disconnect"),
         "aura": ("enable_aura_detection", "Aura detection - announces every rolled aura"),
@@ -22,7 +22,7 @@ class RemoteMixin:
         "autopop_cyberspace": ("auto_pop_cyberspace", "Auto-pop the buffs in Cyberspace"),
         "autopop_dreamspace": ("auto_pop_dreamspace", "Auto-pop the buffs in Dreamspace"),
         "buff_glitched": ("enable_buff_glitched", "Use the luck buffs in Glitched"),
-        "roll": ("auto_roll_biome_enabled", "Auto-roll - rolls on its own in the chosen biomes"),
+        "roll": ("auto_roll_biome_enabled", "Pause Auto-Roll in the selected biomes"),
         "failsafe": ("enable_ocr_failsafe", "OCR failsafe - recovers when the game gets stuck"),
         "idle_start": ("auto_start_on_idle", "Auto start - starts the macro after a long idle"),
         "fishing_rejoin": ("fishing_failsafe_rejoin", "Fishing failsafe - rejoins after two missed routes"),

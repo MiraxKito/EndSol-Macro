@@ -1,5 +1,6 @@
 # PyInstaller one-file build for EndSol Macro.
 # Build on Windows with: python -m PyInstaller --clean --noconfirm EndSolMacro.spec
+from importlib.metadata import distribution
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
@@ -19,7 +20,6 @@ hiddenimports += collect_submodules("webview")
 
 datas = [
     (str(frontend_dist), "dist"),
-    (str(ROOT / "biome_tracker" / "auras_cache.json"), "biome_tracker"),
     (str(ROOT / "biome_tracker" / "biomes_fandom.json"), "biome_tracker"),
     (str(ROOT / "biome_tracker" / "auras_fandom.json"), "biome_tracker"),
     (str(ROOT / "biome_tracker" / "items_fandom.json"), "biome_tracker"),
@@ -52,6 +52,13 @@ a = Analysis(
     excludes=["tkinter.test"],
     noarchive=False,
 )
+# OpenCV's hook also picks up FFmpeg DLLs left by other OpenCV wheels.
+opencv_files = {file.name.lower() for file in distribution("opencv-python-headless").files or ()}
+a.binaries = [
+    (name, source, kind) for name, source, kind in a.binaries
+    if not Path(name).name.lower().startswith("opencv_videoio_ffmpeg")
+    or Path(name).name.lower() in opencv_files
+]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

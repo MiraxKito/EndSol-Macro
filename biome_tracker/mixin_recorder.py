@@ -10,31 +10,51 @@ import mouse
 from .coordinates import get_client_rect_screen, valid_client_point
 
 class RecorderMixin:
+    _record_lock = threading.Lock()
+
+    def _drag_roblox_camera(self, point, wait, delay):
+        hwnd = win32gui.GetForegroundWindow()
+        rect = get_client_rect_screen(hwnd) if hwnd and self.is_roblox_focused() else None
+        if not rect:
+            return False
+        if valid_client_point(point, rect):
+            start_x, start_y = point
+        else:
+            start_x, start_y = rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
+        end_y = min(start_y + max(1, round(rect[3] * 75 / 1080)), rect[1] + rect[3] - 1)
+        autoit.mouse_move(start_x, start_y, 0)
+        autoit.mouse_down("right")
+        try:
+            if wait(delay) is False or win32gui.GetForegroundWindow() != hwnd:
+                return False
+            autoit.mouse_move(start_x, end_y, 0)
+            return wait(delay) is not False
+        finally:
+            autoit.mouse_up("right")
+
     # ── Camera alignment ─────────────────────────────────────────────
     def align_camera(self):
         def _align():
+            self.activate_roblox_window()
+            hwnd = win32gui.GetForegroundWindow()
+            rect = get_client_rect_screen(hwnd) if hwnd and self.is_roblox_focused() else None
+            if not rect:
+                return
             print("[Camera] Aligning camera...")
             collections_btn = self.config.get("collections_button", [0, 0])
             exit_collections_btn = self.config.get("exit_collections_button", [0, 0])
 
-            if collections_btn[0] > 0:
+            if valid_client_point(collections_btn, rect):
                 autoit.mouse_click("left", collections_btn[0], collections_btn[1])
                 time.sleep(0.3)
 
-            if exit_collections_btn[0] > 0:
+            if valid_client_point(exit_collections_btn, rect):
                 autoit.mouse_click("left", exit_collections_btn[0], exit_collections_btn[1])
                 time.sleep(0.3)
 
-            start_x = exit_collections_btn[0] if exit_collections_btn[0] > 0 else 500
-            start_y = exit_collections_btn[1] if exit_collections_btn[1] > 0 else 500
-            autoit.mouse_move(start_x, start_y)
-            autoit.mouse_down("right")
-            time.sleep(0.1)
-            autoit.mouse_move(start_x, start_y + 75)
-            time.sleep(0.1)
-            autoit.mouse_up("right")
-            time.sleep(0.2)
-            print("[Camera] Alignment finished.")
+            if self._drag_roblox_camera(exit_collections_btn, time.sleep, 0.1):
+                time.sleep(0.2)
+                print("[Camera] Alignment finished.")
 
         threading.Thread(target=_align, daemon=True).start()
 
@@ -51,6 +71,8 @@ class RecorderMixin:
         self._is_recording = True
         self._recorded_events = []
         self._record_start_time = time.time()
+        self._record_keys = {}
+        self._record_nonvip = bool(self.config.get("non_vip_movement_path", False)) if custom else None
         # Ignore the Start button event and the short hand-off back to Roblox.
         # Without this, the recorder window's own click becomes the first
         # crafting event and shifts the entire recipe.
@@ -70,15 +92,28 @@ class RecorderMixin:
             self._record_client_rect = rect
         return rect == self._record_client_rect
 
-    def _on_mouse_event(self, event):
+    def _record_event_time(self, event):
         if not getattr(self, "_is_recording", False):
-            return
-        if time.monotonic() < getattr(self, "_record_armed_at", 0.0):
-            return
-        custom = getattr(self, "_custom_recording", False)
-        if custom and not self._custom_recording_in_client():
-            return
-        t = time.time() - self._record_start_time
+            return None
+        if self._custom_recording:
+            t = event.time - self._record_start_time
+            if t < 0:
+                return None
+            if self._custom_recording_in_client():
+                return t
+            self._release_recorded_keys(t)
+            return None
+        if time.monotonic() >= self._record_armed_at:
+            return time.time() - self._record_start_time
+        return None
+
+    def _on_mouse_event(self, event):
+        with self._record_lock:
+            t = self._record_event_time(event)
+            if t is not None:
+                self._record_mouse_event(event, t)
+
+    def _record_mouse_event(self, event, t):
         path_evt = {"type": "", "x": 0, "y": 0, "button": "", "key": "", "delta": 0, "t": t}
         valid = False
         if isinstance(event, mouse.MoveEvent):
@@ -87,14 +122,14 @@ class RecorderMixin:
             path_evt["y"] = event.y
             valid = True
         elif isinstance(event, mouse.ButtonEvent):
-            path_evt["type"] = "mouse_down" if event.event_type == "down" else "mouse_up"
+            path_evt["type"] = "mouse_up" if event.event_type == "up" else "mouse_down"
             path_evt["button"] = str(event.button).lower()
             valid = True
         elif isinstance(event, mouse.WheelEvent):
             path_evt["type"] = "mouse_wheel"
             path_evt["delta"] = int(event.delta)
             valid = True
-        if valid and custom:
+        if valid and self._custom_recording:
             point = (path_evt["x"], path_evt["y"]) if isinstance(event, mouse.MoveEvent) else tuple(win32gui.GetCursorPos())
             if not valid_client_point(point, self._record_client_rect):
                 return
@@ -103,20 +138,37 @@ class RecorderMixin:
             self._recorded_events.append(path_evt)
 
     def _on_keyboard_event(self, event):
-        if not getattr(self, "_is_recording", False):
-            return
-        if time.monotonic() < getattr(self, "_record_armed_at", 0.0):
-            return
-        if getattr(self, "_custom_recording", False) and not self._custom_recording_in_client():
-            return
-        t = time.time() - self._record_start_time
-        key_name = str(event.name).lower()
-        if key_name in ("f1", "f2", "f3", "f4"):
-            return
+        with self._record_lock:
+            t = self._record_event_time(event)
+            if t is None:
+                return
+            key = str(event.name or "").lower()
+            down = event.event_type == "down"
+            code = event.scan_code or key
+            if self._custom_recording and not down:
+                held = self._record_keys.pop(code, None)
+                if held is None:
+                    return
+                key, down_at = held
+                t = max(t, down_at)
+            elif not key or key in ("f1", "f2", "f3", "f4"):
+                return
+            elif self._custom_recording:
+                if code in self._record_keys:
+                    return
+                self._record_keys[code] = (key, t)
+            self._append_recorded_key(key, down, t)
+
+    def _append_recorded_key(self, key, down, t):
         self._recorded_events.append({
-            "type": "key_down" if event.event_type == "down" else "key_up",
-            "x": 0, "y": 0, "button": "", "key": key_name, "delta": 0, "t": t,
+            "type": "key_down" if down else "key_up",
+            "x": 0, "y": 0, "button": "", "key": key, "delta": 0, "t": t,
         })
+
+    def _release_recorded_keys(self, t):
+        for key, down_at in self._record_keys.values():
+            self._append_recorded_key(key, False, max(t, down_at))
+        self._record_keys.clear()
 
     def stop_recording_path(self, filename, save_dir="recorded_files", save=True):
         """
@@ -130,7 +182,11 @@ class RecorderMixin:
         if not getattr(self, "_is_recording", False):
             return "Not recording."
 
-        self._is_recording = False
+        with self._record_lock:
+            self._is_recording = False
+            if self._custom_recording:
+                self._release_recorded_keys(time.time() - self._record_start_time)
+                self._recorded_events.sort(key=lambda event: event["t"])
         try:
             mouse.unhook(self._on_mouse_event)
         except Exception:

@@ -56,7 +56,7 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 - **Remote control** — Discord bot integration: check status and control the macro from your phone.
 - **Status page** — feature schedule, per-module states and runtime diagnostics.
 
-- **Window state auto-repair** — the macro keeps the Roblox window focused and sized per the calibration: minimized / shrunk / wrong-mode windows are fixed before important actions and periodically during any action.
+- **Window state auto-repair** — a Windowed calibration maximizes the main Roblox window through Windows when it opens small or minimized. For Fullscreen calibrations, enable Roblox auto-fullscreen if you want the macro to enter fullscreen.
 
 ## Installation
 
@@ -66,7 +66,7 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 2. Run it — everything is packed into one file. User data lives in `%LOCALAPPDATA%\EndSolMacro`.
 3. Follow the in-panel instructions:
    - set up your Discord webhook and private server link,
-   - set up your calibrations (if you are not on 1920x1080px, 100% scale and fullscreen),
+   - choose the 1920×1080, 100% Fullscreen or Windowed calibration preset, or calibrate for your setup,
    - press **F1** to start (or **F2** to stop).
 
 ### From source
@@ -91,9 +91,18 @@ See [BUILD_EXE.md](BUILD_EXE.md) for build details.
 ## ⚠️ Important notes
 
 - Windows OCR is used to read game text — run Windows in your display language and keep the game in **English**.
-- Calibrate at **1920×1080, 100% scaling** for the shipped calibration profiles to work out of the box.
+- The built-in presets are for **1920×1080, 100% scaling**. Choose **Windowed** for a maximized Roblox window with the Windows taskbar visible.
 - Use of automation may violate Roblox ToS — use at your own risk on your own account.
 - Never share your `config.json`: it contains your Discord webhook URL and bot token.
+
+## Simple Potion Crafting
+
+1. In **Macro Calibrations → Potion Crafting**, set the Items tab, search field, first result, Auto button, Auto Button State Region, recipe, Add Everything, confirmation Cancel, and Craft points. Drag the Auto region over the button fill.
+2. Open **Potion Crafting**, turn on **Simple crafting mode**, and enter the potion’s in-game name. Pick **Auto-add** or **Auto-add + Auto Craft**. Use **Check current state** with the crafting panel open to verify the Auto calibration.
+3. Use **Full** to craft continuously at the station. Use **Scheduled** to walk to Stella, craft for the configured duration, and reset to spawn. To use your own route, assign it to **Potion Crafting Station** in Custom Functions.
+4. Enable **Auto Craft** and start the macro. Optional **Potion Switching** uses potion names in Simple mode and saved recipes in Recording mode.
+
+Open **Crafting delays** to tune the pauses after Add, Cancel, and Craft. New configs start at 0.9 seconds after Add or Cancel and 3.5 seconds after Craft. If the crafting window reacts slowly, try 1.2–1.5 seconds and 4–5 seconds respectively.
 
 ## 🤝 Community calibrations
 

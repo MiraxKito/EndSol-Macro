@@ -1,6 +1,7 @@
 import { useConfig } from "../contexts/ConfigContext";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { isTrackedBiome } from "../data/biomes";
+import { useT } from "../i18n";
 
 const CUSTOM_MESSAGE_LIMIT = 300;
 const sanitizeCustomMessage = (value: string) => value
@@ -69,9 +70,14 @@ function checkBiomeThumbnail(url: string): ThumbnailCheck {
 
 export default function CustomizationPage() {
     const { config, saveConfig } = useConfig();
+    const t = useT();
     const [biomes, setBiomes] = useState<Record<string, BiomeData>>({});
     const [rareCustom, setRareCustom] = useState<Record<string, RareCustom>>({});
     const [selectedBiome, setSelectedBiome] = useState<string>("");
+    const [previewWebhook, setPreviewWebhook] = useState(0);
+    const webhookCount = new Set((Array.isArray(config?.webhook_url) ? config.webhook_url : [])
+        .filter(url => typeof url === "string").map(url => url.trim()).filter(Boolean)).size;
+    const previewWebhookIndex = previewWebhook < webhookCount ? previewWebhook : 0;
     const previewMode = "start";
     const [sendingTest, setSendingTest] = useState(false);
     const [testResult, setTestResult] = useState<{ success: boolean; error?: string } | null>(null);
@@ -260,7 +266,7 @@ export default function CustomizationPage() {
         let cancelled = false;
         const timer = setTimeout(async () => {
             try {
-                const res = await api.preview_biome_webhook(selectedBiome, phase, title, description, colorOverride);
+                const res = await api.preview_biome_webhook(selectedBiome, phase, title, description, colorOverride, previewWebhookIndex);
                 if (cancelled) return;
                 const parsed = typeof res === "string" ? JSON.parse(res) : res;
                 if (parsed && !parsed.error) setPreview(parsed);
@@ -269,7 +275,7 @@ export default function CustomizationPage() {
             }
         }, 200);
         return () => { cancelled = true; clearTimeout(timer); };
-    }, [config, selectedBiome, previewMode, customMessages, biomes]);
+    }, [config, selectedBiome, previewMode, customMessages, biomes, previewWebhookIndex]);
 
     if (!config) return <div>Loading...</div>;
     const currentBiomeData = biomes[selectedBiome] || { color: "#ffffff", thumbnail_url: "" };
@@ -364,6 +370,16 @@ export default function CustomizationPage() {
 
             <div style={{ display: "flex", flexDirection: "column", gap: "16px", marginTop: "10px", minHeight: "0", maxWidth: "560px", margin: "0 auto", paddingBottom: "30px" }}>
 
+                {webhookCount > 1 && (
+                    <label className="form-label">
+                        {t("Preview webhook")}
+                        <select className="form-input" value={previewWebhookIndex} onChange={event => setPreviewWebhook(Number(event.target.value))}>
+                            {Array.from({ length: webhookCount }, (_, index) => (
+                                <option key={index} value={index}>{t("Webhook URL")} {index + 1}</option>
+                            ))}
+                        </select>
+                    </label>
+                )}
                 {/* TOP: Discord Simulator */}
                 <div
                     style={{

@@ -393,7 +393,7 @@ class QuestBoardMixin:
             last_check: datetime = datetime.min
             while getattr(self, "detection_running", False):
                 try:
-                    if not self.qb_is_enabled():
+                    if self._qb_get("enable_idle_mode", False) or not self.qb_is_enabled():
                         time.sleep(10)
                         continue
                     try:
@@ -420,15 +420,15 @@ class QuestBoardMixin:
                         break
                     # Schedule the processing via action scheduler
                     try:
-                        self._action_scheduler.enqueue_action(
+                        if self._action_scheduler.enqueue_action(
                             self._qb_process_via_scheduler,
                             name="quest_board:process",
                             priority=4,
                             coalesce=True,
-                        )
+                        ):
+                            last_check = datetime.now()
                     except Exception:
                         pass
-                    last_check = datetime.now()
                 except Exception as e:
                     try:
                         self.error_logging(e, "quest_board_loop error")
@@ -485,7 +485,6 @@ class QuestBoardMixin:
         accept_btn = self._qb_get("quest_board_accept_button")
         claim_btn = self._qb_get("quest_board_claim_button")
         dismiss_btn = self._qb_get("quest_board_dismiss_button")
-        left_arrow = self._qb_get("quest_board_left_arrow")
         right_arrow = self._qb_get("quest_board_right_arrow")
 
         if not ocr_region or len(ocr_region) != 4:
@@ -523,6 +522,7 @@ class QuestBoardMixin:
             return out
 
         active_count = 0
+        previous_quest = ""
 
         try:
             # 2. Process each of 5 slots
@@ -532,9 +532,17 @@ class QuestBoardMixin:
                 if self._biome_action_pending():
                     out["action"] = "biome"
                     break
+                if slot_idx:
+                    self._qb_click_arrow(right_arrow)
+                    if not self._qb_sleep(0.6):
+                        break
 
                 # OCR the quest name
                 quest_name = self._qb_ocr_quest_name(ocr_region)
+                if quest_name and quest_name == previous_quest:
+                    self.append_log(f"[QuestBoard] The same quest is still shown after navigation: {quest_name!r}.")
+                    break
+                previous_quest = quest_name
                 if not quest_name:
                     # Can't read quest — skip this slot (visible in the log so
                     # an empty/misplaced OCR calibration region is detectable)
@@ -542,9 +550,6 @@ class QuestBoardMixin:
                         self.append_log(f"[QuestBoard] Slot {slot_idx + 1}: OCR read nothing — skipped")
                     except Exception:
                         pass
-                    self._qb_click_arrow(right_arrow)
-                    if not self._qb_sleep(0.6):
-                        break
                     continue
 
                 # Visible diagnostic: what the OCR actually read for this slot
@@ -567,9 +572,6 @@ class QuestBoardMixin:
                         pass
                     if not self._qb_sleep(0.8):
                         break
-                    self._qb_click_arrow(right_arrow)
-                    if not self._qb_sleep(0.6):
-                        break
                     continue
 
                 # Decide accept/dismiss from per-type user preferences and
@@ -586,9 +588,6 @@ class QuestBoardMixin:
                     except Exception:
                         pass
                     if not self._qb_sleep(0.8):
-                        break
-                    self._qb_click_arrow(right_arrow)
-                    if not self._qb_sleep(0.6):
                         break
                     continue
 
@@ -612,11 +611,6 @@ class QuestBoardMixin:
                         self.append_log(f"[QuestBoard] Accept skipped (3 active slots): {quest_name}")
                     except Exception:
                         pass
-
-                # Move to next slot
-                self._qb_click_arrow(right_arrow)
-                if not self._qb_sleep(0.6):
-                    break
 
         finally:
             # 3. Close board

@@ -1,31 +1,31 @@
 import { useState, useEffect, useRef } from "react";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useConfig } from "../contexts/ConfigContext";
+import { useT } from "../i18n";
 
 export default function PotionCraftPage() {
-    // The shared config is the source of truth. The page used to keep its own
-    // snapshot, which was taken when the page opened — a setting that changed
-    // somewhere else in the meantime was then written back as it was before.
     const { config, saveConfig: saveSharedConfig } = useConfig();
-    // State
+    const t = useT();
+    const configRef = useRef(config);
+    useEffect(() => { configRef.current = config; }, [config]);
     const [enableCrafting, setEnableCrafting] = useState(false);
     const [selectedPotion, setSelectedPotion] = useState("");
     const [potionFiles, setPotionFiles] = useState<string[]>([]);
 
-    // Switching Logic
     const [enableSwitching, setEnableSwitching] = useState(false);
     const [switchInterval, setSwitchInterval] = useState(60);
     const [potion1, setPotion1] = useState("");
     const [potion2, setPotion2] = useState("");
     const [potion3, setPotion3] = useState("");
 
-    // Simple mode / occupancy / Auto-state management
     const [craftMode, setCraftMode] = useState("recording");
     const [potionName, setPotionName] = useState("");
     const [occupancy, setOccupancy] = useState("full");
     const [partialInterval, setPartialInterval] = useState(60);
     const [partialDuration, setPartialDuration] = useState(10);
     const [autoTarget, setAutoTarget] = useState("on");
+    const [addDelay, setAddDelay] = useState("0.9");
+    const [craftDelay, setCraftDelay] = useState("3.5");
     const [autoStateInfo, setAutoStateInfo] = useState<string>("");
     const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -34,9 +34,6 @@ export default function PotionCraftPage() {
         loadConfig();
     }, []);
 
-    // The backend changes the config on its own now and then (the macro
-    // writes its counters, the remote bot flips a switch). The page follows
-    // those changes instead of showing a stale copy.
     useEffect(() => {
         const handler = () => { loadConfig(); };
         window.addEventListener("endsol:refresh", handler);
@@ -76,6 +73,8 @@ export default function PotionCraftPage() {
                     setPartialInterval(Number(cfg.potion_partial_interval_min ?? 60));
                     setPartialDuration(Number(cfg.potion_partial_duration_min ?? 10));
                     setAutoTarget(cfg.potion_auto_target_state === "on_craft" ? "on_craft" : "on");
+                    setAddDelay(String(cfg.potion_add_wait ?? "0.9"));
+                    setCraftDelay(String(cfg.potion_craft_wait ?? "3.5"));
                 }
             }
         } catch (e) {
@@ -87,15 +86,23 @@ export default function PotionCraftPage() {
     const saveConfig = (key: string, value: any) => {
         saveQueueRef.current = saveQueueRef.current
             .then(async () => {
-                const base: any = config ?? await window.pywebview?.api?.get_config?.();
-                await saveSharedConfig({ ...(base || {}), [key]: value } as any);
+                const base = configRef.current ?? await window.pywebview?.api?.get_config?.();
+                const updated = { ...(base || {}), [key]: value };
+                configRef.current = updated;
+                await saveSharedConfig(updated);
             })
             .catch((e) => {
                 console.error("Failed to save config:", e);
             });
     };
 
-    // Generic handler to update state and save config
+    const saveDelay = (key: string, value: string, minimum: number, fallback: string, setValue: (value: string) => void) => {
+        const delay = Number(value);
+        const saved = value.trim() && Number.isFinite(delay) ? String(Math.max(minimum, delay)) : fallback;
+        setValue(saved);
+        saveConfig(key, saved);
+    };
+
     const handleNumberChange = (val: string) => {
         const num = parseInt(val) || 0;
         setSwitchInterval(num);
@@ -163,14 +170,14 @@ export default function PotionCraftPage() {
                     <div className="card-icon">🧪</div>
                     <div>
                         <h3>Auto Craft</h3>
-                        <p>Automatically craft potions using recorded recipes</p>
+                        <p>{t("Craft by potion name or replay a recorded recipe.")}</p>
                     </div>
                 </div>
 
                 <div style={{ marginBottom: "15px" }}>
                     <ToggleSwitch
                         label="Enable Auto Craft"
-                        description="Run selected recipe on a loop when macro is running (THIS WILL CANCEL ALL OTHERS MACRO ACTIONS FOR POTION CRAFTING)"
+                        description={t("Full mode reserves the game for crafting. Scheduled mode crafts in timed sessions.")}
                         checked={enableCrafting}
                         onChange={(v) => {
                             if (v && craftMode === "simple" && !potionName.trim()) {
@@ -189,7 +196,7 @@ export default function PotionCraftPage() {
 
                 <ToggleSwitch
                     label="Simple crafting mode"
-                    description="ON: craft with the calibrated Add Everything + Craft buttons — they are identical for every potion, so only the potion name (for the crafting search bar) is needed. OFF: replay a recorded recipe file."
+                    description={t("Select a potion by name and use the calibrated crafting buttons.")}
                     checked={craftMode === "simple"}
                     onChange={(v) => {
                         const mode = v ? "simple" : "recording";
@@ -208,9 +215,6 @@ export default function PotionCraftPage() {
                             onChange={(e) => setPotionName(e.target.value)}
                             onBlur={() => saveConfig("potion_simple_name", potionName)}
                         />
-                        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 6 }}>
-                            The macro types this name into the crafting search bar and selects the potion — no recipe file required.
-                        </p>
                     </div>
                 ) : (
                     <div className="form-group" style={{ marginTop: "12px" }}>
@@ -257,13 +261,6 @@ export default function PotionCraftPage() {
                         </div>
                     </div>
                 )}
-                {occupancy === "partial" && (
-                    <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: -6 }}>
-                        Requires a walk path to the station: paths/potion_station.json (to Stella) or a custom path assigned to
-                        "Potion Crafting Station" in Custom Paths. Without a path file the session is skipped. After crafting
-                        the character is reset (back to spawn).
-                    </p>
-                )}
 
                 {craftMode === "recording" && (
                 <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "12px" }}>
@@ -278,14 +275,7 @@ export default function PotionCraftPage() {
 
                 {craftMode === "simple" && (
                     <div style={{ border: "1px solid var(--border-color)", borderRadius: 6, padding: "12px", marginBottom: "12px" }}>
-                        <label className="form-label">Auto button management (cycle: auto-add → auto-add + auto craft → off)</label>
-                        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 4 }}>
-                            The macro reads the Auto button state from its calibrated region (green = auto-add,
-                            dark turquoise = auto-add + auto craft, dark = off) and only clicks the missing steps
-                            towards the target state — it never clicks blindly, so your Auto setting cannot be
-                            toggled off by accident. Auto works on ONE selected potion at a time; the macro
-                            re-checks it after every potion selection.
-                        </p>
+                        <label className="form-label">{t("Auto button target")}</label>
                         <select
                             className="form-input"
                             style={{ marginTop: 8 }}
@@ -303,12 +293,23 @@ export default function PotionCraftPage() {
                         {autoStateInfo && (
                             <p style={{ fontSize: "0.8rem", color: "var(--text-bright)", marginTop: 8 }}>{autoStateInfo}</p>
                         )}
-                        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 8 }}>
-                            State detection works out of the box: the macro reads the button colors from the calibrated
-                            region and matches them against the standard crafting Auto button colors (green = auto-add,
-                            dark turquoise = auto-add + auto craft, dark = off). The button region itself is calibrated on
-                            the Calibration page → Potion Crafting → Auto Button State Region.
-                        </p>
+                        <details style={{ marginTop: 10 }}>
+                            <summary>{t("Crafting delays")}</summary>
+                            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
+                                <label>
+                                    <span className="form-label">{t("Add / Cancel delay (s)")}</span>
+                                    <input className="form-input" type="number" min="0.3" step="0.1" value={addDelay}
+                                        onChange={(e) => setAddDelay(e.target.value)}
+                                        onBlur={() => saveDelay("potion_add_wait", addDelay, 0.3, "0.9", setAddDelay)} />
+                                </label>
+                                <label>
+                                    <span className="form-label">{t("Craft delay (s)")}</span>
+                                    <input className="form-input" type="number" min="1" step="0.1" value={craftDelay}
+                                        onChange={(e) => setCraftDelay(e.target.value)}
+                                        onBlur={() => saveDelay("potion_craft_wait", craftDelay, 1, "3.5", setCraftDelay)} />
+                                </label>
+                            </div>
+                        </details>
                     </div>
                 )}
 
@@ -336,12 +337,6 @@ export default function PotionCraftPage() {
                     onChange={(v) => { setEnableSwitching(v); saveConfig("enable_potion_switching", v); }}
                 />
 
-                {craftMode === "simple" && enableSwitching && (
-                    <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginTop: 6 }}>
-                        Simple crafting mode is ON: enter potion NAMES below — the macro searches each one
-                        in the crafting list and crafts it with Add Everything + Craft, then moves to the next name.
-                    </p>
-                )}
 
                 {enableSwitching && <>
                 <div className="form-group" style={{ marginTop: "15px" }}>

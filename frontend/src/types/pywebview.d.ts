@@ -23,14 +23,16 @@ interface PyWebViewApi {
   get_macro_logs(): Promise<{ lines: string[] }>;
   send_webhook_status(message: string, color: number): Promise<void>;
   send_webhook(biome: string, message_type: string, event_type: "start" | "end", screenshot_path?: string): Promise<void>;
-  preview_biome_webhook(biome: string, event_type: "start" | "end", custom_title?: string, custom_description?: string, color_override?: string): Promise<string>;
+  preview_biome_webhook(biome: string, event_type: "start" | "end", custom_title?: string, custom_description?: string, color_override?: string, webhook_index?: number): Promise<string>;
   apply_update(url: string, version: string): Promise<void>;
   check_obby_path_exists(): Promise<boolean>;
   open_appdata(): Promise<{ success: boolean; error?: string }>;
+  open_url?(url: string): Promise<void>;
   check_winocr_status(): Promise<{ installed: boolean; version: string | null }>;
   create_calibration_window(key: string, mode: "point" | "region"): Promise<void>;
   take_calibration_screenshot(): Promise<[string, number, number]>;
   emit_calibration_result(data: Record<string, unknown>): Promise<void>;
+  save_calibration_value(key: string, value: number[]): Promise<{ success: boolean; error?: string }>;
   close_window(): Promise<void>;
   minimize_window(): Promise<void>;
   toggle_maximize(): Promise<void>;

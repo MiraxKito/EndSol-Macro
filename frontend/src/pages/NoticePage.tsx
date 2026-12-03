@@ -12,28 +12,67 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.6-hotfix - OCR and functions polishing</h3><p>EndSol Macro Discord server is here. Join to get faster answers and update notfifications</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li>The header links to the EndSol Discord community.</li>
+        <li><b>Reverse Fishing:</b> visit the fish shop before the first catch of a session.</li>
+        <li><b>Webhooks:</b> pause destinations without deleting them, add several Discord ping IDs, and show Join Server only for rare biomes where needed.</li>
+        <li><b>Potion Crafting:</b> adjust Simple mode's crafting delays from the panel.</li>
+        <li><b>Calibrations:</b> added a 1920×1080, 100% Windowed preset for a maximized Roblox window.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Fishing:</b> checks the bar calibration before casting and waits for the catch result to clear before restarting the route.</li>
+        <li><b>Fish selling:</b> stop trying to sell when the shop shows no confirmation and return to fishing.</li>
+        <li><b>Quest Board:</b> close the board if the next slot shows the same quest.</li>
+        <li><b>Keyboard layout:</b> fishing waits for English input without repeatedly toggling Shift Lock. The macro checks the layout before using a Merchant Teleporter.</li>
+        <li><b>Chat:</b> merchant and Eden checks both select Here before reading messages.</li>
+        <li><b>Merchant logs:</b> routine chat scans no longer fill the session log.</li>
+        <li><b>Idle Mode:</b> automatic game actions pause while Idle Mode is on.</li>
+        <li><b>Roblox window:</b> Windowed calibrations maximize the main window after reconnect. Fullscreen follows the auto-fullscreen setting.</li>
+        <li><b>Config recovery:</b> recover settings and counters from the last working config after a damaged save.</li>
+        <li><b>Calibrations:</b> updated the default Memory Match and chat points and fixed saving custom points.</li>
+        <li><b>Custom Functions:</b> short steps and held keys play back more accurately, including on the Eden route.</li>
+        <li><b>Concerts:</b> Monstruo appears once in the biome data.</li>
+      </ul></div>
+    </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.6 — Fishing, merchant shops and Custom Functions</h3></div></div>
-      <div className="changelog-item"><ul>
-        <li><b>Fishing:</b> updated the default route. Queued actions wait for a closed catch result or a completed sale. Stop reels in the line while waiting for a bite. Auto Reconnect can rejoin after two routes fail to start fishing.</li>
-        <li><b>Merchant Teleporter:</b> waits for the dialogue and the shop before scanning stock, then sends a screenshot of the open shop. Jester Exchange recognizes item names alongside prices.</li>
-        <li><b>Merchant chat alerts:</b> the macro selects the Here tab and skips repeat announcements. Fishing settings explain which option sends alerts and which buys items.</li>
-        <li><b>Memory Match:</b> updated the default path and calibrations and fixed recognition of the start prompt. The solver explores fresh tiles and revisits a tile only when it finds a match. Cooldown prompts close before the next action, and active matches stay open.</li>
-        <li><b>Potion crafting:</b> updated the default path to Stella. Scheduled crafting returns the character to spawn before other actions begin.</li>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Custom Functions:</b> record keyboard and optional mouse actions, disable saved overrides, and set the order of scheduled recordings. Fishing can run opted-in recordings after a completed sale.</li>
-        <li><b>Biome actions:</b> configured resets and potions wait for the current operation to finish. Fishing resumes with a fresh route.</li>
-        <li><b>Discord alerts:</b> biome alerts send in order, avoid duplicates on slow connections, and can still arrive when Discord rejects an attachment.</li>
-        <li><b>Remote Control:</b> commands wait for a safe point during fishing. Fullscreen screenshots keep fishing at the same spot. <code>/logs</code> returns 30 lines by default.</li>
-        <li><b>Connection recovery:</b> failed offline rejoins retry with longer delays to avoid repeated client restarts.</li>
-        <li><b>Keyboard layout:</b> the macro checks that Roblox switches to English before running a fishing route.</li>
-        <li><b>Music player:</b> drag tracks to reorder Starred and the Playlist independently. Add each track from Sol's Book once. Seeking and pause work in cached tracks.</li>
-        <li><b>Sol's Book and webhooks:</b> refreshed aura and biome data, added Aftermath videos and NPC portraits, and made the media cache limit adjustable in Other Features. Images load independently of videos.</li>
-        <li><b>Sol's Sim:</b> see the game clock below the biome name. The Seven Radiant Moons light up as you roll their auras, and Halloween biomes and auras have left the roll pool.</li>
+        <li><b>Fishing:</b> Stop reels in the line while waiting for a bite. Auto Reconnect can rejoin after two routes fail to start fishing.</li>
+        <li><b>Music player:</b> drag tracks to reorder Starred and the Playlist independently.</li>
+        <li><b>Sol's Book:</b> added Aftermath videos and NPC portraits, and made the media cache limit adjustable in Other Features.</li>
+        <li><b>Sol's Sim:</b> see the game clock below the biome name. The Seven Radiant Moons light up as you roll their auras.</li>
         <li><b>Concerts:</b> track Ado concerts in Stats and configure Discord alerts and Auto Pop for each one. The macro can pick up newly published biomes from the wiki while it runs.</li>
-        <li><b>Panel:</b> Ado’s Takeover adds blue ribbons and a rose. Choose lighter or static effects on slower devices. The theme picker fits the header, and settings search covers more options.</li>
+        <li><b>Panel:</b> Ado’s Takeover adds blue ribbons and a rose. Choose lighter or static effects on slower devices.</li>
+        <li><b>Support:</b> the Donations page links to the developer's Roblox profile for Robux transfers.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>⚙️ Changed</h4><ul>
+        <li><b>Routes:</b> updated the default paths for fishing, Memory Match and Stella, plus the default Memory Match calibrations.</li>
+        <li><b>Fishing settings:</b> the merchant options explain which one sends alerts and which buys items.</li>
+        <li><b>Remote Control:</b> <code>/logs</code> returns 30 lines by default.</li>
+        <li><b>Keyboard layout:</b> the macro checks that Roblox switches to English before running a fishing route.</li>
+        <li><b>Music player:</b> the add button in Sol's Book is hidden for tracks already in the player.</li>
+        <li><b>Sol's Book and webhooks:</b> refreshed aura and biome data.</li>
+        <li><b>Sol's Sim:</b> Halloween biomes and auras have left the roll pool.</li>
+        <li><b>Panel:</b> settings search covers more options.</li>
         <li><b>Calibrations:</b> the latest backup replaces the previous one.</li>
         <li><b>Daily Check-In:</b> the setting shows its toggle and description.</li>
-        <li><b>Support:</b> the Donations page links to the developer's Roblox profile for Robux transfers.</li>
-        <li><b>Logs:</b> biome changes are logged once, and successful Anti-AFK jumps are silent.</li>
+        <li><b>Logs:</b> successful Anti-AFK jumps are silent.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Fishing:</b> queued actions wait for a closed catch result or a completed sale.</li>
+        <li><b>Merchant Teleporter:</b> waits for the dialogue and the shop before scanning stock, then sends a screenshot of the open shop. Jester Exchange recognizes item names alongside prices.</li>
+        <li><b>Merchant chat alerts:</b> the macro selects the Here tab and skips repeat announcements.</li>
+        <li><b>Memory Match:</b> the start prompt is recognized. The solver explores fresh tiles and revisits a tile only when it finds a match. Cooldown prompts close before the next action, and active matches stay open.</li>
+        <li><b>Potion crafting:</b> scheduled crafting returns the character to spawn before other actions begin.</li>
+        <li><b>Biome actions:</b> configured resets and potions wait for the current operation to finish. Fishing resumes with a fresh route.</li>
+        <li><b>Discord alerts:</b> biome alerts send in order, avoid duplicates on slow connections, and can still arrive when Discord rejects an attachment.</li>
+        <li><b>Remote Control:</b> commands wait for a safe point during fishing. Fullscreen screenshots keep fishing at the same spot.</li>
+        <li><b>Connection recovery:</b> failed offline rejoins retry with longer delays to avoid repeated client restarts.</li>
+        <li><b>Music player:</b> seeking and pause work in cached tracks.</li>
+        <li><b>Sol's Book:</b> images load independently of videos.</li>
+        <li><b>Panel:</b> the theme picker fits the header.</li>
+        <li><b>Logs:</b> biome changes are logged once.</li>
       </ul></div>
     </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.4 — Connection status, a calmer offline wait, cleaner wiki pages</h3><p>The panel shows whether the internet is alive, the macro waits out an outage instead of shutting down, and the wiki reads like the wiki</p></div></div>

@@ -74,6 +74,10 @@ def _valid_rect(rect: tuple[int, int, int, int] | None) -> bool:
     return bool(rect and rect[2] > 0 and rect[3] > 0)
 
 
+def is_unset_calibration(value) -> bool:
+    return isinstance(value, (list, tuple)) and len(value) in (2, 4) and all(part == 0 for part in value)
+
+
 def valid_client_point(point, rect) -> bool:
     if not rect or not isinstance(point, (list, tuple)) or len(point) != 2:
         return False
@@ -86,19 +90,40 @@ def valid_client_point(point, rect) -> bool:
 
 
 def valid_client_region(region, rect, *, minimum=(1, 1)) -> bool:
+    if not rect:
+        return False
     try:
         x, y, width, height = map(int, region)
+        left, top, client_width, client_height = rect
         return (width >= minimum[0] and height >= minimum[1]
-                and valid_client_point((x, y), rect)
-                and valid_client_point((x + width - 1, y + height - 1), rect))
+                and left <= x and x + width <= left + client_width
+                and top <= y and y + height <= top + client_height)
     except (TypeError, ValueError, OverflowError):
         return False
+
+
+def screenshot_region(region):
+    import pyautogui
+
+    x, y, width, height = map(int, region)
+    screen_width, screen_height = pyautogui.size()
+    if os.name == "nt" and (x < 0 or y < 0 or x + width > screen_width or y + height > screen_height):
+        from PIL import ImageGrab
+
+        return ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True)
+    return pyautogui.screenshot(region=(x, y, width, height))
 
 
 def capture_calibration(value: list[int] | tuple[int, ...], rect: tuple[int, int, int, int] | None = None) -> dict[str, Any] | None:
     """Convert physical screen coordinates into client-relative normalized data."""
     rect = rect or get_client_rect_screen()
-    if not _valid_rect(rect) or len(value) < 2:
+    if len(value) == 2:
+        valid = valid_client_point(value, rect)
+    elif len(value) == 4:
+        valid = valid_client_region(value, rect)
+    else:
+        return None
+    if not valid:
         return None
     x0, y0, width, height = rect
     x, y = float(value[0]), float(value[1])
@@ -140,6 +165,8 @@ def apply_calibrations(config: dict[str, Any], rect: tuple[int, int, int, int] |
         return config
     rect = rect or get_client_rect_screen()
     for key, meta in list(meta_map.items()):
+        if is_unset_calibration(config.get(key)):
+            continue
         resolved = resolve_calibration(meta, rect)
         if resolved is not None:
             config[key] = resolved
@@ -150,11 +177,12 @@ def apply_calibrations(config: dict[str, Any], rect: tuple[int, int, int, int] |
 def record_calibration(config: dict[str, Any], key: str, value: list[int] | tuple[int, ...], rect: tuple[int, int, int, int] | None = None) -> None:
     """Persist normalized calibration metadata without discarding legacy values."""
     meta = capture_calibration(value, rect)
-    if meta is None:
-        return
     meta_map = config.setdefault(CALIBRATION_META_KEY, {})
     if isinstance(meta_map, dict):
-        meta_map[str(key)] = meta
+        if meta is None:
+            meta_map.pop(str(key), None)
+        else:
+            meta_map[str(key)] = meta
     config[str(key)] = list(map(int, value))
     apply_calibrations(config, rect)
 
@@ -262,6 +290,8 @@ def _runtime_value(value: Any, region: bool = False) -> Any:
         return value
     try:
         key_value = tuple(int(v) for v in value)
+        if is_unset_calibration(key_value):
+            return value
         rect = _cached_runtime_rect()
         cache_key = (key_value, bool(region), rect)
         if cache_key in _RUNTIME_VALUE_CACHE:

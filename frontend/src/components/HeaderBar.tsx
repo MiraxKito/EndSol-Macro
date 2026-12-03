@@ -30,6 +30,8 @@ const themes = [
     { id: "lavender", label: "Lavender" },
 ];
 
+const communityUrl = "https://discord.gg/JxWAVRY8Xj";
+
 export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, adoThemeAvailable, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
     const [themeOpen, setThemeOpen] = useState(false);
@@ -202,6 +204,24 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                 >
                     📌
                 </button>
+                <a
+                    className="pin-btn header-discord"
+                    href={communityUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={t("EndSol Discord community")}
+                    aria-label={t("EndSol Discord community")}
+                    onClick={(event) => {
+                        const api = window.pywebview?.api;
+                        if (!api?.open_url || (window as any).isSafeMode) return;
+                        event.preventDefault();
+                        void api.open_url(communityUrl);
+                    }}
+                >
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M20.32 4.37a19.8 19.8 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.45.87-.62 1.26a18.27 18.27 0 0 0-5.49 0c-.17-.4-.41-.88-.63-1.26a.08.08 0 0 0-.08-.04 19.74 19.74 0 0 0-4.89 1.52.07.07 0 0 0-.03.03C.5 9.05-.35 13.59.07 18.08l.03.05a19.9 19.9 0 0 0 6 3.03.08.08 0 0 0 .08-.03c.46-.62.87-1.28 1.22-1.98a.08.08 0 0 0-.04-.1 13.1 13.1 0 0 1-1.88-.9.08.08 0 0 1-.01-.13l.37-.29a.07.07 0 0 1 .08-.01c3.93 1.79 8.19 1.79 12.08 0a.08.08 0 0 1 .08.01l.38.29a.08.08 0 0 1-.01.13c-.6.35-1.23.65-1.88.9a.08.08 0 0 0-.04.1c.36.69.77 1.35 1.22 1.98a.08.08 0 0 0 .08.03 19.84 19.84 0 0 0 6.01-3.03l.03-.05c.5-5.19-.84-9.69-3.54-13.68a.06.06 0 0 0-.03-.03ZM8.02 15.35c-1.18 0-2.16-1.08-2.16-2.4s.96-2.4 2.16-2.4c1.21 0 2.18 1.09 2.16 2.4 0 1.32-.96 2.4-2.16 2.4Zm7.97 0c-1.18 0-2.16-1.08-2.16-2.4s.96-2.4 2.16-2.4c1.21 0 2.18 1.09 2.16 2.4 0 1.32-.95 2.4-2.16 2.4Z" />
+                    </svg>
+                </a>
             </div>
 
             <div className="header-right">

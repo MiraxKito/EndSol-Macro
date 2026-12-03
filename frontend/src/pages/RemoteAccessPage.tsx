@@ -161,24 +161,6 @@ export default function RemoteAccessPage() {
                             {botMsg && <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{botMsg}</span>}
                         </div>
 
-                        <div>
-                            <a
-                                href="https://www.youtube.com/watch?v=dZzQytUMlCE"
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{
-                                    color: "royalblue",
-                                    textDecoration: "underline",
-                                    cursor: "pointer",
-                                    fontSize: "13px",
-                                }}
-                            >
-                                {t("Setup tutorial")}
-                            </a>
-                            <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
-                                {t("That video is the old Coteab Macro tutorial - it is not by the EndSol author and it does not show the current version of the macro.")}
-                            </div>
-                        </div>
                     </div>
                 )}
             </div>

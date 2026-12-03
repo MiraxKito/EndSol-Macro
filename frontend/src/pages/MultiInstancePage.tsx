@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import { useT } from "../i18n";
 import ToggleSwitch from "../components/ToggleSwitch";
+import { moveWebhookJoinRestriction, updateWebhookJoinRestriction } from "../utils/webhookGuard";
 import "./MultiInstancePage.css";
 
 type RobloxWindow = { hwnd: number; pid: number; title: string; rect?: number[]; visible: boolean };
@@ -161,6 +162,19 @@ export default function MultiInstancePage() {
   const updateConfig = (key: string, value: unknown) => {
     if (config) void saveConfig({ ...config, [key]: value });
   };
+  const dedicatedWebhook = String(config?.multi_instance_webhook_url || "");
+  const joinRestrictions: string[] = Array.isArray(config?.webhook_rare_join_only_urls) ? config.webhook_rare_join_only_urls : [];
+  const disabledUrls: string[] = Array.isArray(config?.webhook_disabled_urls) ? config.webhook_disabled_urls : [];
+  const updateDedicatedWebhook = (url: string) => {
+    if (!config) return;
+    const mainUrls = Array.isArray(config.webhook_url) ? config.webhook_url.filter(url => typeof url === "string") : [String(config.webhook_url || "")];
+    void saveConfig({
+      ...config,
+      multi_instance_webhook_url: url,
+      webhook_rare_join_only_urls: moveWebhookJoinRestriction(joinRestrictions, dedicatedWebhook, url, mainUrls),
+      webhook_disabled_urls: moveWebhookJoinRestriction(disabledUrls, dedicatedWebhook, url, mainUrls),
+    });
+  };
   const instanceFor = (pid: number) => state.instances?.find((i) => i.pid === pid);
   const accounts = launcher.accounts || [];
   const runningAccounts = new Set(launcher.running_accounts || []);  return <main className="multi-page">
@@ -237,7 +251,17 @@ export default function MultiInstancePage() {
           <p>{t("A separate webhook for multi-instance status: when the mode is running and how many windows it tracks (start, windows opened/closed, stop). Leave empty to reuse your main webhook list.")}</p>
         </div>
       </div>
-      <div className="alert-config-row"><label><span>{t("Webhook URL")}</span><input type="text" placeholder="https://discord.com/api/webhooks/..." value={config?.multi_instance_webhook_url ?? ""} onChange={(e) => updateConfig("multi_instance_webhook_url", e.target.value)} /></label></div>
+      <div className="alert-config-row"><label><span>{t("Webhook URL")}</span><input type="text" placeholder="https://discord.com/api/webhooks/..." value={dedicatedWebhook} onChange={(e) => updateDedicatedWebhook(e.target.value)} /></label></div>
+      <label className="webhook-join-option">
+        <input type="checkbox" disabled={!dedicatedWebhook.trim()} checked={joinRestrictions.includes(dedicatedWebhook.trim())}
+          onChange={(e) => updateConfig("webhook_rare_join_only_urls", updateWebhookJoinRestriction(joinRestrictions, dedicatedWebhook, e.target.checked))} />
+        {t("Join Server only for rare biomes")}
+      </label>
+      <label className="webhook-join-option">
+        <input type="checkbox" disabled={!dedicatedWebhook.trim()} checked={!disabledUrls.includes(dedicatedWebhook.trim())}
+          onChange={(e) => updateConfig("webhook_disabled_urls", updateWebhookJoinRestriction(disabledUrls, dedicatedWebhook, !e.target.checked))} />
+        {t("Enabled")}
+      </label>
     </div>
     <div className="card">
       <div className="card-header">

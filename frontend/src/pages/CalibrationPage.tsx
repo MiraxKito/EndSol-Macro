@@ -64,6 +64,7 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
             { key: "autobuy_set_to_max_button", label: "Autobuy - Set to Max" },
             { key: "jester_exchange_set_to_max_button", label: "Jester Exchange - Set to Max" },
             { key: "first_item_merchant_slot_pos", label: "First Item Slot" },
+            { key: "second_item_merchant_slot_pos", label: "Second Item Slot" },
             { key: "merchant_close_button", label: "Sell Menu Close Button" },
             { key: "merchant_name_ocr_pos", label: "Merchant Name OCR Region", isRegion: true },
             { key: "item_name_ocr_pos", label: "Item Name OCR Region", isRegion: true },
@@ -153,7 +154,7 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
             { key: "fishing_detect_pixel", label: "Fish Indicator Pixel" },
             { key: "fishing_click_position", label: "Start fishing button" },
             { key: "fishing_midbar_sample_pos", label: "Mid Bar Color Sample" },
-            { key: "fishing_close_button_pos", label: "Close Button" },
+            { key: "fishing_close_button_pos", label: "Close Catch Result (X)" },
             { key: "fishing_flarg_dialogue_box", label: "Captain Flarg Dialogue Box" },
             { key: "fishing_shop_open_button", label: "Open Fishing Shop" },
             { key: "fishing_shop_sell_tab", label: "Fishing Shop Sell Tab" },
@@ -306,7 +307,7 @@ function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
 
 export default function CalibrationPage() {
     const t = useT();
-    const { config, setConfig, saveConfig, error } = useConfig();
+    const { config, setConfig, error } = useConfig();
     const [expandedSection, setExpandedSection] = useState<string | null>(null);
     const [showRequirements, setShowRequirements] = useState(false);
     const [presets, setPresets] = useState<any[]>([]);
@@ -418,8 +419,10 @@ export default function CalibrationPage() {
     if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
 
-    const updateConfig = (key: string, value: any) => {
-        saveConfig({ ...config, [key]: value } as AppConfig);
+    const updateConfig = async (key: string, value: number[]) => {
+        setConfig({ ...config, [key]: value });
+        const result = await window.pywebview?.api?.save_calibration_value?.(key, value);
+        if (result?.success === false) setCalibrationStatus(result.error ?? "Could not save calibration.");
     };
 
     const toggleSection = (section: string) => {
@@ -501,15 +504,6 @@ export default function CalibrationPage() {
 
             <div className="info-banner" style={{ marginBottom: "16px" }}>
                 <div>ℹ️ Use "Select Pos" or "Select Region" to launch the calibration overlay :)</div>
-                <div style={{ marginTop: "6px" }}>
-                    If you have troubles understanding refer to this tutorial:{" "}
-                    <a href="https://www.youtube.com/watch?v=dZzQytUMlCE" target="_blank" rel="noreferrer">
-                        https://www.youtube.com/watch?v=dZzQytUMlCE
-                    </a>
-                    <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
-                        That video is the old Coteab Macro tutorial - it is not by the EndSol author and it does not show the current version of the macro.
-                    </div>
-                </div>
             </div>
 
             {/* Mouse Action Requirements Section*/}
@@ -689,6 +683,11 @@ export default function CalibrationPage() {
 
                         {expandedSection === group.id && (
                             <div style={{ padding: "16px", background: "rgba(0,0,0,0.2)" }}>
+                                {group.id === "fishing" && (
+                                    <p style={{ margin: "0 0 12px", color: "var(--text-secondary)" }}>
+                                        {t("Select the full upper bar for Fishing Bar Region. Place Mid Bar Color Sample inside that bar, on a solid color away from the timer text.")}
+                                    </p>
+                                )}
                                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
                                     {group.fields.map((field) => (
                                         <CoordInput

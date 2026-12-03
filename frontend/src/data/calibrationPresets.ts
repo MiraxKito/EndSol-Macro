@@ -35,9 +35,9 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         192
       ],
       "chat_tab_ocr_pos": [
-        8,
+        242,
         62,
-        475,
+        241,
         40
       ],
       "chat_here_tab_pos": [24, 82],
@@ -103,6 +103,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         952,
         719
       ],
+      "second_item_merchant_slot_pos": [0, 0],
       "merchant_close_button": [
         1809,
         346
@@ -121,7 +122,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       ],
       "glitched_menu_button": [
         37,
-        674
+        658
       ],
       "glitched_settings_button": [
         0,
@@ -203,17 +204,17 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       ],
       "memory_match_grid_region": [
         779,
-        322,
+        326,
         534,
-        461
+        434
       ],
       "memory_match_start_button": [
         963,
-        608
+        596
       ],
       "memory_match_close_button": [
         956,
-        838
+        812
       ],
       "autoroll_status_region": [
         0,
@@ -282,7 +283,109 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "potion_auto_add_button": [
         426,
         813
-      ]
+      ],
+      "daily_event_check_button": [959, 665],
+      "daily_event_close_button": [1417, 396],
+      "daily_event_popup_region": [867, 384, 187, 25],
+      "quest_board_ocr_region": [1515, 259, 362, 59],
+      "quest_board_accept_button": [1587, 822],
+      "quest_board_dismiss_button": [1781, 820],
+      "quest_board_claim_button": [1604, 817],
+      "quest_board_left_arrow": [565, 544],
+      "quest_board_right_arrow": [1362, 541],
+      "quest_board_close_button": [959, 935],
+      "potion_add_everything_button": [845, 689],
+      "potion_add_cancel_button": [822, 639],
+      "potion_craft_button": [1066, 686],
+      "potion_auto_state_region": [368, 803, 129, 36]
+    }
+  },
+  {
+    "resolution": "1920x1080",
+    "scale": "100%",
+    "mode": "Windowed",
+    "monitor": "1920x1080 (16:9), maximized Roblox, Windows taskbar visible",
+    "client_rect": [0, 23, 1920, 1017],
+    "calibrations": {
+      "amount_box": [568, 558],
+      "claim_quest_button": [626, 759],
+      "collections_button": [33, 443],
+      "exit_collections_button": [383, 142],
+      "chat_hover_pos": [191, 239],
+      "chat_tab_ocr_pos": [5, 81, 484, 48],
+      "chat_here_tab_pos": [31, 105],
+      "chat_close_button": [139, 56],
+      "chat_box_ocr_pos": [5, 125, 469, 255],
+      "quest_menu": [34, 611],
+      "quest1_button": [1181, 516],
+      "quest2_button": [1217, 589],
+      "quest3_button": [1225, 666],
+      "quest_reroll_button": [623, 569],
+      "merchant_open_button": [660, 905],
+      "jester_exchange_button": [848, 908],
+      "merchant_dialogue_box": [952, 799],
+      "purchase_amount_button": [1057, 607],
+      "purchase_button": [1095, 654],
+      "autobuy_set_to_max_button": [1337, 602],
+      "jester_exchange_set_to_max_button": [1589, 602],
+      "first_item_merchant_slot_pos": [963, 711],
+      "second_item_merchant_slot_pos": [1150, 710],
+      "merchant_close_button": [1809, 338],
+      "merchant_name_ocr_pos": [747, 672, 197, 44],
+      "item_name_ocr_pos": [1106, 364, 256, 30],
+      "glitched_menu_button": [37, 668],
+      "glitched_settings_button": [961, 572],
+      "glitched_buff_enable_button": [931, 641],
+      "aura_menu": [32, 395],
+      "aura_search_bar": [823, 355],
+      "first_aura_slot_pos": [819, 421],
+      "equip_aura_button": [629, 627],
+      "inventory_close_button": [1414, 291],
+      "fishing_bar_region": [752, 732, 415, 25],
+      "fishing_detect_pixel": [1175, 808],
+      "fishing_click_position": [849, 807],
+      "fishing_midbar_sample_pos": [950, 737],
+      "fishing_close_button_pos": [1109, 339],
+      "fishing_flarg_dialogue_box": [965, 792],
+      "fishing_shop_open_button": [661, 913],
+      "fishing_shop_sell_tab": [1301, 315],
+      "fishing_shop_close_button": [1460, 275],
+      "fishing_shop_first_fish": [833, 414],
+      "fishing_shop_sell_all_button": [662, 780],
+      "fishing_confirm_sell_all_button": [831, 595],
+      "memory_match_grid_region": [780, 324, 528, 456],
+      "memory_match_start_button": [958, 606],
+      "memory_match_close_button": [962, 813],
+      "autoroll_status_region": [686, 932, 140, 39],
+      "autoroll_toggle_button": [753, 952],
+      "eden_contract_extra1_button": [710, 866],
+      "eden_contract_extra2_button": [736, 830],
+      "inventory_menu": [33, 495],
+      "items_tab": [1271, 328],
+      "search_bar": [809, 355],
+      "first_item_inventory_slot_pos": [849, 463],
+      "use_button": [678, 557],
+      "reconnect_start_button": [264, 927],
+      "first_item_slot_ocr_pos": [804, 417, 91, 86],
+      "potion_items_tab": [1533, 234],
+      "potion_search_bar": [1496, 276],
+      "potion_first_potion_slot_pos": [1641, 365],
+      "potion_recipe_button": [207, 795],
+      "potion_auto_add_button": [409, 797],
+      "daily_event_check_button": [962, 640],
+      "daily_event_close_button": [1417, 383],
+      "daily_event_popup_region": [480, 369, 958, 298],
+      "quest_board_ocr_region": [1520, 262, 341, 52],
+      "quest_board_accept_button": [1603, 805],
+      "quest_board_dismiss_button": [1780, 803],
+      "quest_board_claim_button": [1603, 807],
+      "quest_board_left_arrow": [555, 531],
+      "quest_board_right_arrow": [1363, 532],
+      "quest_board_close_button": [959, 904],
+      "potion_add_everything_button": [848, 669],
+      "potion_add_cancel_button": [818, 640],
+      "potion_craft_button": [1075, 668],
+      "potion_auto_state_region": [349, 775, 123, 42]
     }
   }
 ] as const;

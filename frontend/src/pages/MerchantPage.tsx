@@ -1,6 +1,7 @@
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useEffect, useState } from "react";
+import { useT } from "../i18n";
 
 interface MerchantItem {
     name: string;
@@ -93,6 +94,7 @@ function ItemTable({ items, onChange, accent }: {
 }
 
 export default function MerchantPage() {
+    const t = useT();
     const { config, saveConfig, error } = useConfig();
 
     // Local state for items to avoid jitter, sync on change
@@ -255,8 +257,8 @@ export default function MerchantPage() {
                 )}
 
                 <ToggleSwitch
-                    label="Auto Merchant in Limbo"
-                    description="Automatically interact with merchants in Limbo"
+                    label={t("Auto Merchant in Limbo")}
+                    description={t("Use a Portable Crack to enter Limbo after a Merchant Teleporter visit outside Fishing Mode.")}
                     checked={config.auto_merchant_in_limbo || false}
                     onChange={(val) => updateConfig("auto_merchant_in_limbo", val)}
                 />
@@ -341,18 +343,19 @@ export default function MerchantPage() {
 
                 <ToggleSwitch
                     label="Ping if Mari found?"
-                    description="Custom Ping UserID/RoleID"
+                    description={t("Discord IDs, comma-separated")}
                     checked={config.ping_mari || false}
                     onChange={(val) => updateConfig("ping_mari", val)}
                 />
                 {config.ping_mari && (
                     <div className="form-group" style={{ marginTop: "6px", marginBottom: "10px" }}>
-                        <label className="form-label">UserID / RoleID</label>
+                        <label className="form-label">{t("Discord ping IDs")}</label>
                         <input
                             className="form-input"
                             value={config.mari_user_id || ""}
                             onChange={(e) => updateConfig("mari_user_id", e.target.value)}
-                            placeholder="123456789012345678"
+                            placeholder={t("User ID, &Role ID")}
+                            title={t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}
                             style={{ width: "240px" }}
                         />
                     </div>
@@ -360,18 +363,19 @@ export default function MerchantPage() {
 
                 <ToggleSwitch
                     label="Ping if Jester found?"
-                    description="Custom Ping UserID/RoleID"
+                    description={t("Discord IDs, comma-separated")}
                     checked={config.ping_jester || false}
                     onChange={(val) => updateConfig("ping_jester", val)}
                 />
                 {config.ping_jester && (
                     <div className="form-group" style={{ marginTop: "6px", marginBottom: "10px" }}>
-                        <label className="form-label">UserID / RoleID</label>
+                        <label className="form-label">{t("Discord ping IDs")}</label>
                         <input
                             className="form-input"
                             value={config.jester_user_id || ""}
                             onChange={(e) => updateConfig("jester_user_id", e.target.value)}
-                            placeholder="123456789012345678"
+                            placeholder={t("User ID, &Role ID")}
+                            title={t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}
                             style={{ width: "240px" }}
                         />
                     </div>
@@ -379,18 +383,19 @@ export default function MerchantPage() {
 
                 <ToggleSwitch
                     label="Ping if Rin found?"
-                    description="Custom Ping UserID/RoleID"
+                    description={t("Discord IDs, comma-separated")}
                     checked={config.ping_rin || false}
                     onChange={(val) => updateConfig("ping_rin", val)}
                 />
                 {config.ping_rin && (
                     <div className="form-group" style={{ marginTop: "6px", marginBottom: "10px" }}>
-                        <label className="form-label">UserID / RoleID</label>
+                        <label className="form-label">{t("Discord ping IDs")}</label>
                         <input
                             className="form-input"
                             value={config.rin_user_id || ""}
                             onChange={(e) => updateConfig("rin_user_id", e.target.value)}
-                            placeholder="123456789012345678"
+                            placeholder={t("User ID, &Role ID")}
+                            title={t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}
                             style={{ width: "240px" }}
                         />
                     </div>

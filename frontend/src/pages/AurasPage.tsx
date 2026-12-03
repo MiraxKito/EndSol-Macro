@@ -71,12 +71,13 @@ export default function AurasPage() {
                                 </select>
                             </div>
                             <div className="form-group">
-                                <label className="form-label">Discord User ID</label>
+                                <label className="form-label">Discord ping IDs</label>
                                 <input
                                     className="form-input"
                                     value={config.aura_user_id || ""}
                                     onChange={(e) => updateConfig("aura_user_id", e.target.value)}
-                                    placeholder="123456789012345678"
+                                    placeholder="User ID, &Role ID"
+                                    title="Separate IDs with commas. Use & before a role ID, or paste a Discord mention."
                                     style={{ width: "220px" }}
                                 />
                             </div>
@@ -92,7 +93,7 @@ export default function AurasPage() {
                                 style={{ width: "100%" }}
                             />
                             <small style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "4px", display: "block" }}>
-                                Pings Discord User ID even if rarity is not met. (otherwise don't put the auras in the box if you don't want the macro to force ping)
+                                Ping the selected Discord recipients for these auras at any rarity.
                             </small>
                         </div>
                     </>

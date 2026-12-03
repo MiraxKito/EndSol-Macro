@@ -1,4 +1,5 @@
 from .base_support import *
+from .defaults import DEFAULT_CONFIG
 from .config import APPDATA_BASE
 from .merchant import merchant_point_configured
 from urllib.parse import quote
@@ -308,6 +309,18 @@ class DetectionMixin:
                 pass
             self._biome_source_status = {"source": metadata_source, "reachable": False, "error": "Live Fandom data not loaded"}
 
+        canonical_data = {}
+        for name, entry in sorted(data.items(), key=lambda item: canonical_biome_name(item[0]) == item[0]):
+            if isinstance(entry, dict):
+                key = canonical_biome_name(name)
+                merged = canonical_data.setdefault(key, {})
+                merged.update({field: value for field, value in entry.items() if value or field not in merged})
+                merged["name"] = key
+                if key in CONCERT_NAMES:
+                    merged["category"] = "concert"
+                    merged["display_name"] = CONCERT_NAMES[key]
+        data = canonical_data
+
         if events.get("april_fools"):
             glitched = data.get("GLITCHED", {})
             for biome in data:
@@ -518,9 +531,9 @@ class DetectionMixin:
             aura_menu = self.config.get("aura_menu", [0, 0])
             search_bar = self.config.get(
                 "aura_search_bar",
-                self.config.get("search_bar", [834, 364]),
+                self.config.get("search_bar", DEFAULT_CONFIG["search_bar"]),
             )
-            inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+            inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
             if aura_menu and aura_menu[0]:
                 try:
                     autoit.mouse_click("left", aura_menu[0], aura_menu[1], 1, speed=3)
@@ -834,13 +847,10 @@ class DetectionMixin:
         self._roblox_fullscreened = False
         self._roblox_fullscreen_last_try = 0.0
 
-        # Force fullscreen on macro start when the setting is on or when the
-        # active calibration was made in fullscreen (the bundled preset).
-        if self.config.get("auto_roblox_fullscreen", False) or self._calibration_requires_fullscreen():
-            self._force_roblox_fullscreen()
-        self.activate_roblox_window()
-        if self.is_roblox_focused() and not ensure_english_layout_silent():
-            self.append_log("[WARN] Could not switch Roblox to an English keyboard layout.")
+        if not self.config.get("enable_idle_mode", False):
+            self.activate_roblox_window()
+            if self.is_roblox_focused() and not ensure_english_layout_silent():
+                self.append_log("[Roblox] Could not switch to English. Select ENG in Roblox with Win+Space.")
 
         if not self.session_window_start:
             self.session_window_start = now
@@ -4111,15 +4121,15 @@ class DetectionMixin:
         it re-reads the CURRENT biome and fresh OCR when it actually runs.
         """
         try:
-            if not bool(self.config.get("auto_roll_biome_enabled", False)):
+            if self.config.get("enable_idle_mode", False) or not self.config.get("auto_roll_biome_enabled", False):
                 return
             if getattr(self, "reconnecting_state", False):
                 return
             region = self.config.get("autoroll_status_region") or []
             button = self.config.get("autoroll_toggle_button") or []
             try:
-                region_ok = len(region) == 4 and all(float(v) > 0 for v in region)
-                button_ok = len(button) == 2 and float(button[0]) > 0 and float(button[1]) > 0
+                region_ok = len(region) == 4 and all(float(v) > 0 for v in region[2:])
+                button_ok = len(button) == 2 and tuple(int(v) for v in button) != (0, 0)
             except Exception:
                 return
             if not (region_ok and button_ok):
@@ -4142,6 +4152,12 @@ class DetectionMixin:
                     biome_now = str(getattr(self, "current_biome", "") or "")
                     if not biome_now:
                         return
+                    region = self.config.get("autoroll_status_region") or []
+                    button = self.config.get("autoroll_toggle_button") or []
+                    if len(region) != 4 or not all(float(v) > 0 for v in region[2:]):
+                        return
+                    if len(button) != 2 or tuple(int(v) for v in button) == (0, 0):
+                        return
                     should_be_off = biome_now.strip().upper() in selected
                     text = (self.extract_text_winocr(tuple(int(v) for v in region)) or "")
                     norm = re.sub(r"[^a-z]", "", (text or "").lower())
@@ -4156,11 +4172,9 @@ class DetectionMixin:
                     bx, by = int(button[0]), int(button[1])
                     if self.current_biome != biome_now:
                         return
-                    if should_be_off and status == "on":
-                        self.Global_MouseClick(bx, by)
+                    if should_be_off and status == "on" and self.Global_MouseClick(bx, by):
                         self.append_log(f"[Auto-Roll] {biome_now}: Auto-Roll was ON - disabled.")
-                    elif (not should_be_off) and status == "off":
-                        self.Global_MouseClick(bx, by)
+                    elif not should_be_off and status == "off" and self.Global_MouseClick(bx, by):
                         self.append_log(f"[Auto-Roll] {biome_now}: Auto-Roll was OFF - enabled.")
                 except Exception as e:
                     try:
@@ -4172,7 +4186,8 @@ class DetectionMixin:
 
             scheduler = getattr(self, "_action_scheduler", None)
             if scheduler is not None:
-                scheduler.enqueue_action(_job, name="autoroll_biome", priority=5)
+                if not scheduler.enqueue_action(_job, name="autoroll_biome", priority=5):
+                    self._autoroll_pending = False
             else:
                 _job()
         except Exception:
@@ -4182,18 +4197,20 @@ class DetectionMixin:
         return biome in rare_biomes or getattr(self, "biome_data", {}).get(biome, {}).get("category") == "rare"
 
     def _queue_biome_actions(self, biome):
+        if self.config.get("enable_idle_mode", False):
+            self._action_scheduler.set_biome_action(None)
+            return
         rare = self._is_rare_biome(biome)
-        idle = self.config.get("enable_idle_mode", False)
         pop_entry = self._get_auto_pop_biome_entry(biome)
-        pop = biome != "NORMAL" and not idle and pop_entry.get("enabled", False) and bool(
+        pop = biome != "NORMAL" and pop_entry.get("enabled", False) and bool(
             self._build_auto_pop_buffs_to_use(pop_entry.get("buffs", {}), pop_entry.get("order", []))
         )
         reset_var = getattr(self, "reset_on_rare_var", None)
-        reset = rare and not idle and reset_var and reset_var.get()
+        reset = rare and reset_var and reset_var.get()
         confirm = rare and self.config.get("rare_biome_confirmation_popup", False)
         record = rare and self.config.get("record_rare_biome", False)
         glitched_buff = (
-            biome in ("GLITCHED", "DREAMSPACE") and not idle
+            biome in ("GLITCHED", "DREAMSPACE")
             and self.config.get("enable_buff_glitched", False)
             and not self.is_fishing_mode_enabled() and not self.config.get("enable_potion_crafting", False)
         )
@@ -4602,7 +4619,7 @@ class DetectionMixin:
             return
         if self._macro_busy_reason(include_scheduler=False):
             return
-        inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+        inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
         try:
             if self.config.get("enable_idle_mode", False):
                 return
@@ -4625,7 +4642,7 @@ class DetectionMixin:
             aura_menu = self.config.get("aura_menu", [0, 0])
             search_bar = self.config.get(
                 "aura_search_bar",
-                self.config.get("search_bar", [834, 364]),
+                self.config.get("search_bar", DEFAULT_CONFIG["search_bar"]),
             )
             if aura_menu and aura_menu[0]:
                 try:
@@ -4690,7 +4707,7 @@ class DetectionMixin:
 
         self._mt_running = True
         inventory_open = False
-        inventory_close = self.config.get("inventory_close_button", [1418, 298])
+        inventory_close = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
 
         def cancelled():
             return (not self.detection_running or self.reconnecting_state
@@ -4705,13 +4722,16 @@ class DetectionMixin:
             self.activate_roblox_window()
             if cancelled():
                 return
+            if not ensure_english_layout_silent() or cancelled():
+                self.append_log("[Merchant] English input is required; skipping the teleporter.")
+                return
             delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-            menu = self.config.get("inventory_menu", [36, 535])
-            items = self.config.get("items_tab", [1272, 329])
-            search = self.config.get("search_bar", [855, 358])
-            slot = self.config.get("first_item_inventory_slot_pos", [845, 460])
-            amount = self.config.get("amount_box", [594, 570])
-            use = self.config.get("use_button", [710, 573])
+            menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
+            items = self.config.get("items_tab", DEFAULT_CONFIG["items_tab"])
+            search = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
+            slot = self.config.get("first_item_inventory_slot_pos", DEFAULT_CONFIG["first_item_inventory_slot_pos"])
+            amount = self.config.get("amount_box", DEFAULT_CONFIG["amount_box"])
+            use = self.config.get("use_button", DEFAULT_CONFIG["use_button"])
             if not all(merchant_point_configured(point) for point in (menu, items, search, slot, amount, use, inventory_close)):
                 self.append_log("[Merchant] Inventory calibration is incomplete; skipping the teleporter.")
                 return
@@ -4741,6 +4761,8 @@ class DetectionMixin:
             self._safe_type_text("1")
             if not wait(0.2 + delay): return
 
+            if not ensure_english_layout_silent() or cancelled():
+                return
             # A missing shop does not prove the player stayed at the fishing spot.
             self._last_merchant_sequence_requires_reset = fishing
             self._last_merchant_sequence_ran = True

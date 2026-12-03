@@ -1,5 +1,6 @@
 from .base_support import *
 from .biome_icons import BIOME_ICON_FILES, MACRO_FOOTER_ICON_URL, biome_icon_url
+from .config import parse_webhook_urls
 from pathlib import Path
 
 CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
@@ -7,6 +8,40 @@ CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
 # embed fully configurable (Message/None + custom text + custom ping) instead
 # of forcing the special rare-biome embed like GLITCHED/DREAMSPACE/CYBERSPACE.
 WEBHOOK_SPECIAL_MESSAGE_BIOMES = set(special_message_biomes) - {"SINGULARITY", "THE RADIANT FOREST"}
+
+
+def webhook_enabled(config, url):
+    disabled = config.get("webhook_disabled_urls")
+    return not isinstance(disabled, list) or not any(
+        isinstance(entry, str) and entry.strip() == url for entry in disabled
+    )
+
+
+def webhook_mentions(value, default_type="userid"):
+    mentions = {}
+    for token in re.split(r"[,\s]+", str(value or "").strip()):
+        raw = re.fullmatch(r"(&?)([0-9]{1,20})", token)
+        mention = re.fullmatch(r"<@([&!]?)([0-9]{1,20})>", token)
+        parsed = mention or raw
+        if parsed:
+            prefix, identifier = parsed.groups()
+            role = prefix == "&" or (not mention and default_type == "roleid")
+            mentions[f"<@{'&' if role else ''}{identifier}>"] = None
+    return " ".join(list(mentions)[:80])
+
+
+def webhook_allowed_mentions(content):
+    users = list(dict.fromkeys(re.findall(r"<@([0-9]{1,20})>", content)))
+    roles = list(dict.fromkeys(re.findall(r"<@&([0-9]{1,20})>", content)))
+    return {"parse": ["everyone"] if content == "@everyone" else [], "users": users, "roles": roles}
+
+
+def webhook_join_link(config, webhook_url, server_link, *, rare_biome=False):
+    restricted = config.get("webhook_rare_join_only_urls")
+    if (server_link and webhook_url and not rare_biome and isinstance(restricted, list)
+            and any(isinstance(url, str) and url.strip() == webhook_url for url in restricted)):
+        return ""
+    return server_link
 
 
 def _normalize_aura_lookup(value):
@@ -247,25 +282,11 @@ class WebhookMixin:
 
     def get_webhook_list(self):
         try:
-            res = []
-            if hasattr(self, "webhook_urls") and isinstance(self.webhook_urls, list) and self.webhook_urls:
-                res = [u for u in self.webhook_urls if isinstance(u, str) and u.strip()]
+            if "webhook_urls" in self.config or "webhook_url" in self.config:
+                raw = self.config.get("webhook_urls") or self.config.get("webhook_url")
             else:
-                raw = self.config.get("webhook_urls") or self.config.get("webhook_url", "")
-                if isinstance(raw, list):
-                    res = [u for u in raw if isinstance(u, str) and u.strip()]
-                elif isinstance(raw, str):
-                    s = raw.strip()
-                    if s:
-                        try:
-                            parsed = json.loads(s)
-                            if isinstance(parsed, list):
-                                res = [u for u in parsed if isinstance(u, str) and u.strip()]
-                            else:
-                                res = [s]
-                        except Exception:
-                            res = [s]
-            return list(dict.fromkeys(url.strip() for url in res))
+                raw = getattr(self, "webhook_urls", [])
+            return [url for url in parse_webhook_urls(raw) if webhook_enabled(self.config, url)]
         except Exception:
             return []
 
@@ -644,7 +665,7 @@ class WebhookMixin:
     def build_biome_webhook_description(self, biome, event_type, message_type="Test",
                                         custom_title=None, custom_desc=None,
                                         color_override=None, private_server_link=None,
-                                        unix_ts=None):
+                                        unix_ts=None, webhook_url=None):
         """Build the exact biome webhook description, color and ping content.
 
         Single source of truth shared by send_webhook and the Discord Webhook
@@ -710,16 +731,15 @@ class WebhookMixin:
 
         join_section = ""
         if event_type == "start":
-            if private_server_link:
-                join_section = f"> ### **[Join Server]({private_server_link})**"
-            else:
-                join_section = ""
+            join_link = webhook_join_link(self.config, webhook_url, private_server_link, rare_biome=is_rare)
+            if join_link:
+                join_section = f"> ### **[Join Server]({join_link})**"
 
         if event_type == "start" and message_type != "Test":
             if biome in {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}:
                 content = "@everyone"
-            elif ping_id and ping_id.lower() not in ("everyone", "here"):
-                content = f"<@&{ping_id}>" if ping_type == "roleid" else f"<@{ping_id}>"
+            else:
+                content = webhook_mentions(ping_id, ping_type)
 
         def _without_duplicate_title(text, title):
             """Keep custom rare copy, but never print its title twice."""
@@ -926,7 +946,7 @@ class WebhookMixin:
                 files[key] = (filename, data, "image/png")
                 with_files[field] = {"url": f"attachment://{filename}"}
 
-        payload = {"content": content, "embeds": [embed]}
+        payload = {"content": content, "embeds": [embed], "allowed_mentions": webhook_allowed_mentions(content)}
         if files:
             multipart = {**payload, "embeds": [with_files]}
             response = safe_post(url, data={"payload_json": json.dumps(multipart)}, files=files, timeout=15)
@@ -949,8 +969,6 @@ class WebhookMixin:
             return
         urls = self.get_webhook_list()
 
-        private_server_link = self.config.get("private_server_link", "")
-
         if not urls:
             self.append_log("Webhook URL is missing/not included in the config")
             return
@@ -960,20 +978,11 @@ class WebhookMixin:
         if message_type == "None" and biome not in WEBHOOK_SPECIAL_MESSAGE_BIOMES:
             return
 
-        # Description/color/ping are built by the shared builder so the
-        # customization preview can never drift from the real message.
-        built = self.build_biome_webhook_description(
-            biome, event_type, message_type, private_server_link=private_server_link
-        )
-        description = built["description"]
-        embed_color = built["color"]
-        content = built["content"]
         biome_info = self.biome_data.get(biome, {})
         current_utc_time = discord_timestamp()
+        unix_ts = int(time.time())
         icon_url = MACRO_FOOTER_ICON_URL
         embed = {
-            "description": description,
-            "color": embed_color,
             "footer": {
                 "text": f"""EndSol Macro {current_ver}""",
                 "icon_url": icon_url
@@ -995,7 +1004,11 @@ class WebhookMixin:
 
         for webhook_url in urls:
             try:
-                self._post_alert_embed(webhook_url, content, embed, f"{biome} - {event_type}", attachments)
+                built = self.build_biome_webhook_description(
+                    biome, event_type, message_type, unix_ts=unix_ts, webhook_url=webhook_url
+                )
+                alert = {**embed, "description": built["description"], "color": built["color"]}
+                self._post_alert_embed(webhook_url, built["content"], alert, f"{biome} - {event_type}", attachments)
             except requests.exceptions.RequestException as error:
                 self.append_log(f"Failed to send {biome} - {event_type}: {type(error).__name__}")
 
@@ -1029,12 +1042,12 @@ class WebhookMixin:
         else:
             ping_id = ""
             ping_enabled = False
-        content = f"<@{ping_id}>" if (source in ("logs", "ocr", "teleporter") and ping_enabled and ping_id) else ""
+        content = webhook_mentions(ping_id) if source in ("logs", "ocr", "teleporter") and ping_enabled else ""
         ps_link = str(self.config.get("private_server_link") or "").strip().replace("\n", "")
         icon_url = MACRO_FOOTER_ICON_URL
         current_utc_time = discord_timestamp()
         embed = {
-            "description": f"> ## {merchant_name} has arrived!" + (f"\n> ### [Join Server]({ps_link})" if ps_link else ""),
+            "description": f"> ## {merchant_name} has arrived!",
             "color": 11753 if merchant_name == "Mari" else (16752955 if merchant_name == "Rin" else 8595632),
             "thumbnail": {"url": merchant_thumbnails.get(merchant_name, "")},
             "timestamp": current_utc_time,
@@ -1058,7 +1071,11 @@ class WebhookMixin:
         attachments = [("image", "merchant.png", image)] if image else []
         for webhook_url in urls:
             try:
-                self._post_alert_embed(webhook_url, content, embed, f"{merchant_name} webhook ({source})", attachments)
+                join_link = webhook_join_link(self.config, webhook_url, ps_link)
+                alert = embed
+                if join_link:
+                    alert = {**embed, "description": f"{embed['description']}\n> ### [Join Server]({join_link})"}
+                self._post_alert_embed(webhook_url, content, alert, f"{merchant_name} webhook ({source})", attachments)
             except requests.exceptions.RequestException as error:
                 self.append_log(f"Failed to send {merchant_name} webhook: {type(error).__name__}")
 
@@ -1306,7 +1323,8 @@ class WebhookMixin:
         if should_ping:
             aura_user_id = self.config.get("aura_user_id", "")
             if aura_user_id:
-                content = f"<@{aura_user_id}>"
+                content = webhook_mentions(aura_user_id)
+        mentions = webhook_allowed_mentions(content)
         try:
             if screenshot_path and os.path.exists(screenshot_path):
                 for webhook_url in urls:
@@ -1314,7 +1332,7 @@ class WebhookMixin:
                     embed_copy["image"] = {"url": f"attachment://{os.path.basename(screenshot_path)}"}
                     with open(screenshot_path, "rb") as image_file:
                         files = {"file": (os.path.basename(screenshot_path), image_file, "image/png")}
-                        data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy]})}
+                        data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy], "allowed_mentions": mentions})}
                         response = safe_post(webhook_url, data=data, files=files, timeout=15)
                         if response is None:
                             self.append_log(f"Delivery unconfirmed for {aura_name} screenshot")
@@ -1323,7 +1341,7 @@ class WebhookMixin:
                         else:
                             self.append_log(f"Aura webhook rejected for {aura_name}: HTTP {response.status_code}")
             else:
-                payload = {"content": content, "embeds": [embed]}
+                payload = {"content": content, "embeds": [embed], "allowed_mentions": mentions}
                 for webhook_url in urls:
                     try:
                         response = safe_post(webhook_url, json=payload, timeout=10)
@@ -1441,7 +1459,8 @@ class WebhookMixin:
             eden_thumbnail = "https://i.postimg.cc/q7jFZVMp/eden.png"
             current_utc_time = discord_timestamp()
 
-            content = f"<@{discord_user_id}>" if discord_user_id else ""
+            content = webhook_mentions(discord_user_id)
+            mentions = webhook_allowed_mentions(content)
 
             embed = {
                 "description": f"> ## The Devourer of the Void is here...",
@@ -1463,10 +1482,10 @@ class WebhookMixin:
                     if screenshot_path and os.path.isfile(screenshot_path):
                         with open(screenshot_path, "rb") as img_file:
                             files = {"file": (os.path.basename(screenshot_path), img_file, "image/png")}
-                            data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy]})}
+                            data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy], "allowed_mentions": mentions})}
                             response = safe_post(webhook_url, data=data, files=files, timeout=15)
                     else:
-                        payload = {"content": content, "embeds": [embed_copy]}
+                        payload = {"content": content, "embeds": [embed_copy], "allowed_mentions": mentions}
                         response = safe_post(webhook_url, json=payload, timeout=10)
                     if response is None:
                         self.append_log("Delivery unconfirmed for Eden OCR webhook")

@@ -1,5 +1,5 @@
 from .base_support import *
-from .coordinates import enable_dpi_awareness, get_client_rect_screen, resolve_calibration
+from .coordinates import enable_dpi_awareness, get_client_rect_screen, is_unset_calibration, resolve_calibration
 from .config import normalize_auto_pop_biomes, save_config as core_save_config
 
 class LifecycleMixin:
@@ -52,12 +52,12 @@ class LifecycleMixin:
             return
         changed = {}
         for key, entry in meta.items():
-            if not isinstance(entry, dict):
+            current = self.config.get(key)
+            if not isinstance(entry, dict) or is_unset_calibration(current):
                 continue
             resolved = resolve_calibration(entry, rect)
             if resolved is None:
                 continue
-            current = self.config.get(key)
             if isinstance(current, (list, tuple)) and list(current) == list(resolved):
                 continue
             self.config[key] = list(resolved)

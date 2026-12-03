@@ -39,7 +39,7 @@ from datetime import datetime, timedelta
 
 import autoit
 import win32gui
-from .coordinates import get_client_rect_screen, valid_client_point, valid_client_region
+from .coordinates import get_client_rect_screen, screenshot_region, valid_client_point, valid_client_region
 from .base_support import PREP_MOUSE_EXTRA_DELAY, ensure_english_layout_silent
 
 try:
@@ -211,14 +211,8 @@ def _release_all_keys():
 def _replay_walk_path(events, sleep_interruptible, should_continue, can_run, speed_multiplier=1.0):
     """Replay a recorded walk path.
 
-    This is the SAME mechanism the macro uses for every other path (the
-    Eden player, mixin_actions._run_eden_macro): the `keyboard` library's
-    press/release with a wall-clock timeline. autoit.key_down proved
-    unreliable for walking on some setups, so custom paths must not use it.
-
-    Recordings capture Windows auto-repeat (holding W yields many key_down
-    events and one key_up) — a held key is pressed once on its FIRST
-    key_down and released on the matching key_up.
+    Legacy recordings can include Windows auto-repeat. Hold each key from
+    the first key_down to the matching key_up.
     """
     if not events:
         return False
@@ -307,8 +301,7 @@ def _ocr_image(image_path: str) -> str:
 def _capture_tile_screenshot(x: int, y: int, w: int, h: int, save_path: str) -> bool:
     """Capture a screen region and save to a file. Returns True on success."""
     try:
-        import pyautogui
-        img = pyautogui.screenshot(region=(x, y, w, h))
+        img = screenshot_region((x, y, w, h))
         img.save(save_path)
         return True
     except Exception:
@@ -933,7 +926,7 @@ class MemoryMatchMixin:
             return "ready"
         title = bool(re.search(r"\bmemory\s+m[ao]tch\b", dialog, re.I))
         if title:
-            if re.search(r"\b(?:available in|next (?:match|game)|cool\s*down|watch (?:an )?ad)\b", dialog, re.I):
+            if re.search(r"\b(?:available (?:in|after)|next (?:match|game)|cool\s*down|watch (?:an )?ad)\b", dialog, re.I):
                 return "cooldown"
             if re.search(r"\bst[ao]rt\s+memory\s+m[ao]tch\s*\?", dialog, re.I):
                 return "start_unconfirmed"
@@ -2342,7 +2335,7 @@ class MemoryMatchMixin:
         try:
             while getattr(self, "detection_running", False):
                 try:
-                    if not self.mm_is_enabled():
+                    if self._mm_get("enable_idle_mode", False) or not self.mm_is_enabled():
                         time.sleep(10)
                         continue
                     if time.monotonic() < getattr(self, "_mm_retry_at", 0):
@@ -2380,11 +2373,12 @@ class MemoryMatchMixin:
                         continue
                     self._mm_play_pending = True
                     try:
-                        self._action_scheduler.enqueue_action(
+                        if not self._action_scheduler.enqueue_action(
                             self._mm_play_via_scheduler,
                             name="memory_match:play",
                             priority=4,
-                        )
+                        ):
+                            self._mm_play_pending = False
                     except Exception:
                         self._mm_play_pending = False
                     # No separate check interval: the 12h cooldown (plus the

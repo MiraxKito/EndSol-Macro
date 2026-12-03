@@ -75,7 +75,7 @@ const GAME_BIOMES = [
 ] as const;
 
 export default function MiscPage() {
-  const { config, saveConfig, error, biomeCatalog } = useConfig();
+  const { config, setConfig, saveConfig, error, biomeCatalog } = useConfig();
   const gameBiomes = [...new Set([...GAME_BIOMES, ...Object.keys(biomeCatalog)])].filter(isTrackedBiome);
   const [calibrationTarget, setCalibrationTarget] = useState<
     "ocr" | "reconnect" | "eden_contract" | "eden_contract_extra1" | "eden_contract_extra2" | "autoroll_region" | "autoroll_button" | null
@@ -251,6 +251,11 @@ export default function MiscPage() {
 
   const updateConfig = (key: string, value: any) => {
     saveConfig({ ...config, [key]: value });
+  };
+
+  const clearEdenPoint = async (key: "eden_contract_extra1_button" | "eden_contract_extra2_button") => {
+    const result = await window.pywebview?.api?.save_calibration_value?.(key, [0, 0]);
+    if (result?.success) setConfig({ ...config, [key]: [0, 0] });
   };
 
   const startOCRCalibration = async () => {
@@ -910,7 +915,7 @@ export default function MiscPage() {
                 <button
                   className="btn"
                   style={{ fontSize: "11px", padding: "6px 12px" }}
-                  onClick={() => updateConfig("eden_contract_extra1_button", [0, 0])}
+                  onClick={() => clearEdenPoint("eden_contract_extra1_button")}
                 >
                   Clear
                 </button>
@@ -937,7 +942,7 @@ export default function MiscPage() {
                 <button
                   className="btn"
                   style={{ fontSize: "11px", padding: "6px 12px" }}
-                  onClick={() => updateConfig("eden_contract_extra2_button", [0, 0])}
+                  onClick={() => clearEdenPoint("eden_contract_extra2_button")}
                 >
                   Clear
                 </button>
@@ -1035,14 +1040,15 @@ export default function MiscPage() {
                 />
                 {config.ping_eden && (
                   <div className="form-group" style={{ marginTop: "12px" }}>
-                    <label className="form-label">UserID / RoleID</label>
+                    <label className="form-label">Discord ping IDs</label>
                     <input
                       className="form-input"
                       value={config.eden_user_id || ""}
                       onChange={(e) =>
                         updateConfig("eden_user_id", e.target.value)
                       }
-                      placeholder="123456789012345678"
+                      placeholder="User ID, &Role ID"
+                      title="Separate IDs with commas. Use & before a role ID, or paste a Discord mention."
                       style={{ width: "240px" }}
                     />
                   </div>

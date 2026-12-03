@@ -431,14 +431,14 @@ export default function OtherFeaturesPage() {
 
                 <ToggleSwitch
                     label="Enable Idle Mode"
-                    description="Disable all automated actions except biome/aura detection and anti-afk."
+                    description="Pause scheduled game actions. Biome and aura detection, Anti-AFK, Auto Reconnect and manual commands stay available."
                     checked={config.enable_idle_mode || false}
                     onChange={(val) => updateConfig("enable_idle_mode", val)}
                 />
 
                 <ToggleSwitch
                     label="Make Roblox instance on fullscreen"
-                    description="Automatically fullscreen Roblox window when macro starts"
+                    description="Keep Roblox in fullscreen while automation runs. When off, keep the current window size and mode."
                     checked={config.auto_roblox_fullscreen || false}
                     onChange={(val) => updateConfig("auto_roblox_fullscreen", val)}
                 />

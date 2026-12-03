@@ -1,5 +1,6 @@
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
+import { useT } from "../i18n";
 
 type FishingCalibrationItem = {
     key: string;
@@ -12,7 +13,7 @@ const FISHING_CALIBRATIONS: FishingCalibrationItem[] = [
     { key: "fishing_detect_pixel", label: "Fishing Detect Pixel", fallback: [1176, 836] },
     { key: "fishing_click_position", label: "Start Fishing Button", fallback: [862, 843] },
     { key: "fishing_midbar_sample_pos", label: "Mid Bar Sample Position", fallback: [955, 767] },
-    { key: "fishing_close_button_pos", label: "Fishing Close Button", fallback: [1113, 342] },
+    { key: "fishing_close_button_pos", label: "Close Catch Result (X)", fallback: [1113, 342] },
     { key: "fishing_bar_region", label: "Fishing Bar Region", isRegion: true, fallback: [757, 762, 405, 21] },
     { key: "fishing_flarg_dialogue_box", label: "Captain Flarg Dialogue Box", fallback: [1046, 782] },
     { key: "fishing_shop_open_button", label: "Open Fishing Shop", fallback: [616, 938] },
@@ -35,6 +36,7 @@ function formatRegion(value: any, fallback: number[]) {
 
 export default function FishingPage() {
     const { config, saveConfig, error } = useConfig();
+    const t = useT();
 
     if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
@@ -172,6 +174,14 @@ export default function FishingPage() {
                     description="Automatically run fish selling flow after enough catches."
                     checked={fishSellingEnabled}
                     onChange={(val) => updateConfig("fishing_enable_selling", val)}
+                />
+                <ToggleSwitch
+                    id="reverse-fishing"
+                    label={t("Reverse Fishing")}
+                    description={t("Visit the fish shop when Fishing Mode starts, then sell at the usual catch count.")}
+                    checked={Boolean(config.fishing_reverse)}
+                    disabled={!fishSellingEnabled}
+                    onChange={(val) => updateConfig("fishing_reverse", val)}
                 />
                 {fishSellingEnabled && (
                     <div className="form-row" style={{ marginTop: "8px" }}>
@@ -327,7 +337,7 @@ export default function FishingPage() {
                             className="setting-row"
                             style={{ display: "grid", gridTemplateColumns: "1fr auto", alignItems: "center", gap: "8px" }}
                         >
-                            <span className="setting-label">{item.label}</span>
+                            <span className="setting-label">{t(item.label)}</span>
                             <code>
                                 {item.isRegion
                                     ? formatRegion((config as any)[item.key], item.fallback)

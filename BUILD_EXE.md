@@ -23,12 +23,13 @@ Release builds use **Python 3.10**. The builder also accepts Python 3.11.
 ## Included runtime assets
 
 - `frontend/dist/index.html` under the frozen app's `dist` directory
-- `biome_tracker/auras_cache.json`
 - `biome_tracker/auras_fandom.json`, `biomes_fandom.json`, `items_fandom.json`, `gauntlets_fandom.json`, `achievements_fandom.json`, `npcs_fandom.json`
 - `crafting_files_do_not_open/`, when present in the build workspace
 - `paths/`
 - AutoIt DLLs from `lib/`, packaged at runtime under `autoit/lib/` because PyAutoIt loads them relative to its package directory
 - `assets/endsol-macro.ico` as the EXE, native window, taskbar, and panel icon
+
+The Fandom snapshots contain catalog entries and media links. Sol's Book downloads images, audio, and video as users open them and stores them in `%LOCALAPPDATA%\EndSolMacro\media_cache`. The catalog is available on an offline first launch.
 
 ## User data locations
 
@@ -47,7 +48,7 @@ Test the EXE on a clean Windows user profile:
 
 - first launch and frontend startup;
 - config, logs, themes, paths, and crafting files;
-- 1920x1080 / 100% / Fullscreen calibration;
+- both 1920×1080 / 100% calibration presets, including maximized Windowed mode;
 - fullscreen without toggling an already-fullscreen Roblox window;
 - fishing and path replay;
 - Auto Pop ordering;

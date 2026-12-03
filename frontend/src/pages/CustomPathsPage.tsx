@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useT } from "../i18n";
 
 type CustomPath = {
   id: string;
@@ -18,6 +19,7 @@ type Trigger = { enabled: boolean; interval_min: number; biome: string; during_f
 type FeatureLabels = Record<string, string>;
 
 export default function CustomPathsPage() {
+  const t = useT();
   const [paths, setPaths] = useState<CustomPath[]>([]);
   const [features, setFeatures] = useState<FeatureLabels>({});
   const [includeMouse, setIncludeMouse] = useState(false);
@@ -144,6 +146,9 @@ export default function CustomPathsPage() {
         <p style={{ margin: "10px 0 0", fontSize: 12.5, opacity: 0.8 }}>
           🧪 <b>Potion Crafting Station</b>: used by Partial crafting occupancy — the macro walks to the crafting station, crafts for the scheduled duration, then resets the character (back to spawn — no return walk needed).
           Record the walk from the spawn point to the station and assign it to <b>Potion Crafting Station</b>.
+        </p>
+        <p style={{ margin: "10px 0 0", fontSize: 12.5, opacity: 0.8 }}>
+          <b>Eden</b> — {t("Record from where Portable Crack drops you in Limbo. For Run now, return to that spot and face the same direction as in the recording.")}
         </p>
       </div>
 

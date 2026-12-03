@@ -327,6 +327,7 @@ def get_config_file() -> Path:
 
 # Backup file priority order (first existing with content wins during recovery)
 BACKUP_FILENAMES = (
+    "config.json.last_good",
     "config.json.bak2",
     "config.json.bak",
     "config.json.before_restore",
@@ -351,18 +352,6 @@ def _try_read_json_lenient(path: Path) -> dict | None:
         return None
 
 
-def _looks_like_user_data(cfg: dict) -> bool:
-    """Heuristic: does this config have any user-customized values worth preserving?"""
-    if not isinstance(cfg, dict):
-        return False
-    # Personal data keys that strongly indicate "this is a real user config"
-    for key in ("private_server_link", "webhook_urls", "roblox_username", "user_id"):
-        v = cfg.get(key)
-        if v and v != [] and v != "" and v != {}:
-            return True
-    return False
-
-
 def _safe_backup(path: Path, suffix: str = ".preserve") -> None:
     """Move a file to a backup name without overwriting anything."""
     if not path or not path.exists():
@@ -382,93 +371,10 @@ def _safe_backup(path: Path, suffix: str = ".preserve") -> None:
             pass
 
 
-def _merge_user_data_into_defaults(old_cfg: dict, new_cfg: dict, defaults: dict) -> dict:
-    """
-    Merge user data from old config into new config while preserving new structure.
-
-    Rules:
-      - personal data (webhook_urls, private_server_link, etc.): only restore if NEW is empty
-      - booleans: only restore if user explicitly enabled
-      - short lists (<= 20 items, e.g. calibration coords): restore if NEW is default/empty
-      - biome_notifier: restore per-biome non-default notification modes
-      - biome_pings: restore per-biome Discord pings
-      - Stats / counters / timestamps: always restore from OLD (they are user data, never defaults)
-    """
-    personal_data_keys = (
-        "webhook_urls", "private_server_link", "user_id", "roblox_username",
-    )
-    # Numeric/JSON stat keys that are runtime state, never defaults
-    stat_keys = (
-        "session_time", "session_window_start", "macro_last_start",
-        "merchant_counts", "jester_exchange_count", "last_jester_exchange_time",
-        "last_merchant_visit", "last_fishing_session_at", "last_eden_at",
-        "total_fish_caught", "total_auras_detected", "total_biomes_found",
-        "biome_counts", "aura_counts", "merchants_found",
-        "last_anti_afk", "last_anti_afk_at", "last_disconnect_at",
-        "last_aura_roll_time", "last_biome_change_time",
-    )
-    out = dict(new_cfg)
-    for k, old_v in old_cfg.items():
-        if k not in out:
-            continue
-        new_v = out.get(k)
-        default_v = defaults.get(k)
-        # Stats/runtime: always restore
-        if k in stat_keys:
-            if old_v and (not new_v or new_v == default_v or new_v == 0 or new_v == "" or new_v == {}):
-                out[k] = old_v
-            continue
-        if k in personal_data_keys:
-            if (not new_v or new_v == default_v) and old_v:
-                out[k] = old_v
-            continue
-        # Strings: restore non-default non-empty values (force_ping_auras, selected_potion_file, etc.)
-        if k in defaults and isinstance(default_v, str):
-            if old_v and old_v != default_v and (not new_v or new_v == default_v):
-                out[k] = old_v
-            continue
-        if k in defaults and isinstance(default_v, bool):
-            if old_v is True and new_v is False:
-                out[k] = old_v
-            continue
-        if k in defaults and isinstance(default_v, list):
-            if (not new_v or new_v == default_v) and old_v and len(old_v) > 0:
-                if len(old_v) <= 20:
-                    out[k] = old_v
-            continue
-        if k in defaults and isinstance(default_v, (int, float)):
-            # Numeric tuning: restore if OLD is meaningfully different from default
-            try:
-                if float(old_v) != float(default_v) and (float(new_v) == float(default_v) or not new_v):
-                    out[k] = old_v
-            except (TypeError, ValueError):
-                pass
-            continue
-    # Special: biome_notifier per-biome modes
-    old_bn = old_cfg.get("biome_notifier", {})
-    new_bn = out.get("biome_notifier", {})
-    default_bn = defaults.get("biome_notifier", {})
-    if isinstance(old_bn, dict) and isinstance(new_bn, dict):
-        for biome, mode in old_bn.items():
-            if biome in new_bn and mode != "Message" and mode != default_bn.get(biome):
-                new_bn[biome] = mode
-    # Special: biome_pings
-    old_pings = old_cfg.get("biome_pings", {})
-    if isinstance(old_pings, dict):
-        new_pings = out.get("biome_pings", {})
-        if not isinstance(new_pings, dict):
-            new_pings = {}
-            out["biome_pings"] = new_pings
-        for biome, ping_cfg in old_pings.items():
-            if isinstance(ping_cfg, dict) and (biome not in new_pings or not new_pings[biome].get("id")):
-                new_pings[biome] = ping_cfg
-    return out
-
-
 def _write_config(path: Path, cfg: dict, *, keep_last_good: bool = True) -> None:
     """Write JSON atomically, optionally keeping a copy of the previous file."""
     try:
-        if keep_last_good and path.exists():
+        if keep_last_good and _try_read_json_lenient(path):
             import shutil as _shutil
             _shutil.copy2(path, path.with_name(path.name + ".last_good"))
     except Exception:
@@ -477,127 +383,72 @@ def _write_config(path: Path, cfg: dict, *, keep_last_good: bool = True) -> None
     try:
         with _os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(json.dumps(cfg, indent=4, ensure_ascii=False) + "\n")
+            stream.flush()
+            _os.fsync(stream.fileno())
         _os.replace(tmp, path)
     finally:
         Path(tmp).unlink(missing_ok=True)
 
 
-def ensure_workspace_files() -> None:
-    (APPDATA_BASE / "resources").mkdir(exist_ok=True)
-    (APPDATA_BASE / "paths").mkdir(exist_ok=True)
-    (APPDATA_BASE / "logs").mkdir(exist_ok=True)
-    (APPDATA_BASE / "images").mkdir(exist_ok=True)
+def _restore_config(path: Path) -> dict:
+    from .defaults import get_default_config
 
+    for name in BACKUP_FILENAMES:
+        backup = _try_read_json_lenient(path.with_name(name))
+        if backup:
+            _safe_backup(path, ".broken_preserved")
+            _write_config(path, backup, keep_last_good=False)
+            return backup
+    portable = _try_read_json_lenient(EXE_CONFIG) if not path.exists() and EXE_CONFIG != path else None
+    data = portable or get_default_config()
+    _safe_backup(path, ".broken_preserved")
+    _write_config(path, data, keep_last_good=False)
+    return data
+
+
+def ensure_workspace_files() -> None:
+    APPDATA_BASE.mkdir(parents=True, exist_ok=True)
+    for folder in ("resources", "paths", "logs", "images"):
+        (APPDATA_BASE / folder).mkdir(exist_ok=True)
     if not getattr(sys, 'frozen', False):
         DEV_CONFIG_DIR.mkdir(exist_ok=True)
 
-    APPDATA_BASE.mkdir(parents=True, exist_ok=True)
-    config_file = get_config_file()
-
-    # Step 1: Migrate local config to AppData (only if local has user data
-    # and AppData has no config yet). This handles first-run on a new PC.
-    if EXE_CONFIG.exists() and not config_file.exists():
-        try:
-            local_data = _try_read_json_lenient(EXE_CONFIG)
-            # Only migrate if local has user data; otherwise it's a stale
-            # default from an old build and we should start fresh.
-            if local_data and _looks_like_user_data(local_data):
-                import shutil
-                shutil.copy2(EXE_CONFIG, config_file)
-        except Exception as e:
-            print(f"Failed to migrate config.json to AppData: {e}")
-
-    # Step 2: First-time setup — write default config (no user data).
-    if not config_file.exists():
-        try:
-            from .defaults import get_default_config
-            default = get_default_config()
-        except Exception:
-            default = {}
-        config_file.parent.mkdir(parents=True, exist_ok=True)
-        _write_config(config_file, default)
+    with _config_lock:
+        path = get_config_file()
+        if not path.exists():
+            _restore_config(path)
 
 
 def sync_config() -> dict[str, Any]:
-    """Normalize and persist the current configuration instead of being a no-op."""
     data = load_config()
-    if not isinstance(data, dict):
-        data = {}
     save_config(data)
     return data
 
 
 def load_config() -> dict[str, Any]:
-    """
-    Load config with multi-step recovery to protect against data loss.
-
-    Order of operations:
-      1. If AppData config exists and is valid, load it (then backfill defaults).
-      2. If AppData config is missing/empty/broken, try backups in priority order.
-      3. For each backup with user data, merge it with defaults and the
-         current config (if any), then write back as primary config.
-      4. Never silently overwrite an existing primary config with empty
-         defaults — always preserve user data.
-    """
     ensure_workspace_files()
     with _config_lock:
-        config_file = get_config_file()
+        path = get_config_file()
+        current = _try_read_json_lenient(path)
+        if not current:
+            current = _restore_config(path)
+        return _backfill_and_normalize(current, persist=True)
 
-        # Try primary config first
-        current = _try_read_json_lenient(config_file)
 
-        # If primary is valid and has user data, use it (with backfill)
-        if current and _looks_like_user_data(current):
-            return _backfill_and_normalize(current, persist=True)
+def normalize_webhook_join_restrictions(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(url.strip() for url in value if isinstance(url, str) and url.strip()))
 
-        # If primary is missing/empty/invalid → try to recover from backups
-        # BEFORE doing anything that might overwrite them.
-        recovered = None
-        for backup_name in BACKUP_FILENAMES:
-            backup_path = APPDATA_BASE / backup_name
-            bak_data = _try_read_json_lenient(backup_path)
-            if bak_data and _looks_like_user_data(bak_data):
-                recovered = bak_data
-                break
 
-        # Get defaults
+def parse_webhook_urls(value) -> list[str]:
+    if isinstance(value, str):
+        source = value.strip()
         try:
-            from .defaults import get_default_config
-            defaults = get_default_config()
-        except Exception:
-            defaults = {}
-
-        # Case A: no primary config, but found a backup with user data
-        if current is None and recovered is not None:
-            merged = _merge_user_data_into_defaults(recovered, defaults, defaults)
-            # Preserve backup files; only write primary
-            _safe_backup(config_file, ".recovered_from_backup")
-            _write_config(config_file, merged)
-            return _backfill_and_normalize(merged, persist=True)
-
-        # Case B: primary is empty/broken but exists, AND we have a backup
-        if current is not None and recovered is not None:
-            # Save the current (broken/empty) as a safety net
-            _safe_backup(config_file, ".broken_preserved")
-            merged = _merge_user_data_into_defaults(recovered, current, defaults)
-            _write_config(config_file, merged)
-            return _backfill_and_normalize(merged, persist=True)
-
-        # Case C: no primary, no backup with user data → use defaults
-        if current is None and recovered is None:
-            return defaults
-
-        # Case D: primary exists but has no personal-data keys (webhook /
-        # private server / username / user id) and no backup. The file can
-        # still hold real user settings (calibrations, toggles, intervals),
-        # so it is backfilled with defaults instead of being discarded —
-        # returning bare defaults here silently reset those settings on
-        # every start for users without webhooks or finished onboarding.
-        if not _looks_like_user_data(current):
-            return _backfill_and_normalize(current, persist=True)
-
-        # Fallback: should not reach here
-        return _backfill_and_normalize(current if current else defaults, persist=True)
+            value = json.loads(source) if source.startswith("[") else [source]
+        except ValueError:
+            value = [source]
+    return normalize_webhook_join_restrictions(value)
 
 
 def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
@@ -613,28 +464,13 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
         return {}
     retired_removed = _remove_retired_config_keys(data)
     retired_removed = _normalize_biome_keys(data) or retired_removed
-    # A fresh/legacy config with zero coordinates is upgraded to the selected
-    # built-in windowed template. Existing normalized calibrations are sacred.
-    try:
-        from .defaults import get_default_config
-        safe_defaults = get_default_config()
-        if not isinstance(data.get("_calibration_meta"), dict):
-            for _key, _value in safe_defaults.items():
-                if not (_key in data and isinstance(_value, list) and isinstance(data.get(_key), list)):
-                    continue
-                if len(_value) != len(data[_key]) or not all(float(x or 0) == 0 for x in data[_key]):
-                    continue
-                if any(float(x or 0) != 0 for x in _value):
-                    data[_key] = copy.deepcopy(_value)
-                    retired_removed = True
-    except Exception:
-        pass
-    # Migrate the old singular webhook key in memory. The original file is
-    # never deleted or rewritten solely because of this migration.
-    if "webhook_urls" not in data and "webhook_url" in data:
-        data["webhook_urls"] = data.get("webhook_url")
-    if "webhook_url" not in data and "webhook_urls" in data:
-        data["webhook_url"] = data.get("webhook_urls")
+    urls = parse_webhook_urls(data.get("webhook_urls")) or parse_webhook_urls(data.get("webhook_url"))
+    data["webhook_urls"] = urls
+    data["webhook_url"] = list(urls)
+    data["webhook_rare_join_only_urls"] = normalize_webhook_join_restrictions(data.get("webhook_rare_join_only_urls"))
+    data["webhook_disabled_urls"] = normalize_webhook_join_restrictions(data.get("webhook_disabled_urls"))
+    if "enable_auto_obby" in data:
+        data.setdefault("enable_obby_path", data["enable_auto_obby"])
     try:
         from .defaults import get_default_config, normalize_panel_effect_quality, normalize_sol_book_cache_mb
         defaults = get_default_config()
@@ -786,6 +622,7 @@ CONFIG_MIGRATIONS: tuple[tuple[int, str], ...] = (
     (4, "biome overrides completed with the new biomes"),
     (5, "last_applied_release (update prompt)"),
     (6, "music player favourites carry the whole track"),
+    (7, "normalize webhook destinations and keep disabled destinations"),
 )
 
 #: Key that holds the revision of the last applied migration.
@@ -875,35 +712,14 @@ def save_config(config_data: dict[str, Any]) -> None:
     with _config_lock:
         try:
             config_file = get_config_file()
-            current_config = {}
-            if config_file.exists():
-                try:
-                    raw = config_file.read_text(encoding="utf-8").strip()
-                    if raw:
-                        parsed = json.loads(raw)
-                        if isinstance(parsed, dict):
-                            current_config = parsed
-                except Exception:
-                    pass
-
-            current_config.update(config_data)
-            _remove_retired_config_keys(current_config)
-            current_config["auto_pop_biomes"] = normalize_auto_pop_biomes(current_config)
-            tmp_fd, tmp_path = _tempfile.mkstemp(
-                dir=str(config_file.parent), suffix=".tmp", prefix="config_"
-            )
-            try:
-                with _os.fdopen(tmp_fd, "w", encoding="utf-8") as f:
-                    json.dump(current_config, f, indent=4)
-                    f.write("\n")
-                    f.flush()
-                    _os.fsync(f.fileno())
-                _os.replace(tmp_path, str(config_file))
-            except Exception:
-                try:
-                    _os.unlink(tmp_path)
-                except Exception:
-                    pass
-                raise
+            current_config = _try_read_json_lenient(config_file)
+            if not current_config:
+                config_file.parent.mkdir(parents=True, exist_ok=True)
+                current_config = _restore_config(config_file)
+            merged = {**current_config, **config_data}
+            _remove_retired_config_keys(merged)
+            merged["auto_pop_biomes"] = normalize_auto_pop_biomes(merged)
+            if merged != current_config:
+                _write_config(config_file, merged)
         except Exception as e:
             print(f"Failed to save config: {e}")

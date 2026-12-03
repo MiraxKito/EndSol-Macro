@@ -559,6 +559,8 @@ export const RU_P7: Record<string, string> = {
     "By default only keyboard actions are saved (walk paths). Stop the recording in the Recorder window first, then save here.":
         "По умолчанию сохраняются только действия клавиатуры (маршруты). Сначала остановите запись в окне рекордера, затем сохраните здесь.",
     "Include mouse actions": "Учитывать действия мыши",
+    "Record from where Portable Crack drops you in Limbo. For Run now, return to that spot and face the same direction as in the recording.":
+        "Начните запись в точке прибытия в Лимбо через Portable Crack. Для «Запустить сейчас» вернитесь в эту точку и поверните камеру так же, как при записи.",
     "The walk to the fish seller stays built-in and is not recorded.": "Путь к продавцу рыбы остаётся встроенным и не записывается.",
     "Everyone on the same server can pick a different spot so you won't get in each other's way.":
         "Каждый на сервере может выбрать своё место, чтобы не мешать друг другу.",

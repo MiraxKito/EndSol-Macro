@@ -1561,10 +1561,11 @@ def _multi_webhook_urls() -> list[str]:
     if not tracker:
         return []
     try:
+        from .mixin_webhook import webhook_enabled
         cfg = getattr(tracker, "config", {}) or {}
         dedicated = str(cfg.get("multi_instance_webhook_url", "") or "").strip()
         if dedicated.lower().startswith("https://"):
-            return [dedicated]
+            return [dedicated] if webhook_enabled(cfg, dedicated) else []
     except Exception:
         pass
     try:
@@ -1575,7 +1576,7 @@ def _multi_webhook_urls() -> list[str]:
 
 
 def _post_multi_embed(description: str, color: int, footer: str, content: str = "",
-                      title: str = "") -> None:
+                      title: str = "", *, join_link: str = "", rare_biome: bool = False) -> None:
     """Post one embed to every multi-instance webhook URL. Silent no-op
     without a tracker or URLs; never raises. `content` carries an optional
     Discord mention ping outside the embed (same shape as the main loop).
@@ -1585,9 +1586,11 @@ def _post_multi_embed(description: str, color: int, footer: str, content: str = 
     per-account attribution line inside the description."""
     try:
         from .base_support import safe_post, discord_timestamp
+        from .mixin_webhook import webhook_allowed_mentions, webhook_join_link
         urls = _multi_webhook_urls()
         if not urls:
             return
+        cfg = getattr(_TRACKER, "config", {}) or {}
         embed = {
             "description": description,
             "color": color,
@@ -1600,20 +1603,28 @@ def _post_multi_embed(description: str, color: int, footer: str, content: str = 
         payload = {"embeds": [embed]}
         if content:
             payload["content"] = content
+            payload["allowed_mentions"] = webhook_allowed_mentions(content)
         for url in urls:
             if isinstance(url, str) and url.strip():
-                safe_post(url.strip(), json=payload, timeout=15)
+                url = url.strip()
+                visible_link = webhook_join_link(cfg, url, join_link, rare_biome=rare_biome)
+                outgoing = payload
+                if visible_link:
+                    outgoing = {**payload, "embeds": [{**embed, "description": f"{description}\n[Join Server]({visible_link})"}]}
+                safe_post(url, json=outgoing, timeout=15)
     except Exception:
         pass
 
 
-def _send_instance_alert(description: str, color: int = 0xffa500, content: str = "") -> None:
+def _send_instance_alert(description: str, color: int = 0xffa500, content: str = "",
+                         *, join_link: str = "", rare_biome: bool = False) -> None:
     """Per-window event alert (biome / aura / disconnect). `description` is
     the FULL embed description (main-style heading + account line);
     `content` is an optional mention ping delivered outside the embed."""
     from .base_support import current_ver
     _post_multi_embed(description, color,
-                      f"EndSol Macro {current_ver} - instance monitor", content)
+                      f"EndSol Macro {current_ver} - instance monitor", content,
+                      join_link=join_link, rare_biome=rare_biome)
 
 
 def _send_multi_status(text: str, color: int = 0x5865f2) -> None:
@@ -1644,9 +1655,8 @@ def _instance_biome_ping(biome: str) -> str:
             entry = {}
         ping_id = str(entry.get("id", "") or "").strip()
         ping_type = str(entry.get("type", "userid") or "userid").strip().lower()
-        if ping_id and ping_id.lower() not in ("everyone", "here"):
-            return f"<@&{ping_id}>" if ping_type == "roleid" else f"<@{ping_id}>"
-        return ""
+        from .mixin_webhook import webhook_mentions
+        return webhook_mentions(ping_id, ping_type)
     except Exception:
         return ""
 
@@ -1662,6 +1672,7 @@ def _instance_aura_ping(aura: str, rarity: float | None) -> str:
         (same key the main loop uses), plus the `force_ping_auras` list.
     The mention target is the shared `aura_user_id` config value."""
     try:
+        from .mixin_webhook import _parse_rarity_value, webhook_mentions
         tracker = _TRACKER
         if not tracker:
             return ""
@@ -1688,18 +1699,17 @@ def _instance_aura_ping(aura: str, rarity: float | None) -> str:
             for x in str(cfg.get("force_ping_auras", "") or "").split(",") if x.strip()
         ]
         if force_list and any(x in norm or norm.startswith(x) for x in force_list):
-            return f"<@{user_id}>"
+            return webhook_mentions(user_id)
         from .aura_classification import classify_aura
         if aura_info and bool(classify_aura(aura, aura_info).get("always_webhook")):
-            return f"<@{user_id}>"
+            return webhook_mentions(user_id)
         if rarity is None:
             return ""
-        from .mixin_webhook import _parse_rarity_value
         minimum = _parse_rarity_value(cfg.get("ping_minimum", "100000"))
         if minimum is None:
             minimum = 100000.0
         if float(rarity) >= float(minimum):
-            return f"<@{user_id}>"
+            return webhook_mentions(user_id)
         return ""
     except Exception:
         return ""
@@ -1800,7 +1810,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
     import re as _re
     from .base_support import (
         NON_BIOME_DIMENSIONS, NON_BIOME_STATES, biome_display_name, biome_label_from_presence, canonical_biome_name,
-        special_message_biomes,
+        rare_biomes, special_message_biomes,
     )
 
     state = _INSTANCE_STATE.setdefault(pid, {})
@@ -1818,11 +1828,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
     except Exception:
         pass
     account_line = f"> **Account:** {label}"
-    # when the account was launched into a private server, rare-biome
-    # alerts carry a "Join Server" link so the user can jump into the same
-    # server the instance is in.
     join_link = _instance_join_link(uname) if uname else ""
-    join_line = f"\n[Join Server]({join_link})" if join_link else ""
     for line in lines:
         try:
             if "[BloxstrapRPC]" in line and _re.search(r'"state"\s*:\s*"Equipped', line):
@@ -1845,10 +1851,11 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
                             unix_ts = int(time.time())
                             stamp = f"<t:{unix_ts}:F> (<t:{unix_ts}:R>)"
                             kind = "Concert" if concert else "Biome"
+                            rare = biome in rare_biomes or catalog[biome].get("category") == "rare"
                             _send_instance_alert(
-                                f"{stamp}\n> ## {kind} Started - {name}\n{account_line}{join_line}",
+                                f"{stamp}\n> ## {kind} Started - {name}\n{account_line}",
                                 color=0x4aff65,
-                                content=_instance_biome_ping(biome))
+                                content=_instance_biome_ping(biome), join_link=join_link, rare_biome=rare)
                         continue
             match = _re.search(r'"state":"Equipped \\"(.*?)\\"', line)
             if match:

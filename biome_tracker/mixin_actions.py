@@ -1,8 +1,11 @@
 from .base_support import *
+from .defaults import DEFAULT_CONFIG
+from .coordinates import get_client_rect_screen, screenshot_region, valid_client_point
 from .merchant import (
     MERCHANT_ALERT_COOLDOWN, merchant_arrivals, merchant_dialogue_name, merchant_item_name, merchant_option_matches,
     merchant_point_configured, merchant_shop_matches, new_merchant_arrival,
 )
+import math
 import numpy as np
 from PIL import Image
 
@@ -59,7 +62,7 @@ class ActionsMixin:
     def extract_text_winocr(self, region, *, screenshot=None, preserve_lines=False):
         try:
             if screenshot is None:
-                screenshot = pyautogui.screenshot(region=tuple(region))
+                screenshot = screenshot_region(region)
             pil_image = screenshot.convert("RGB")
 
             ocr_lock = getattr(self, "_easyocr_lock", None)
@@ -192,7 +195,7 @@ class ActionsMixin:
         """
         while getattr(self, "detection_running", False):
             try:
-                if not self.config.get("collect_daily_event_checkin", False):
+                if self.config.get("enable_idle_mode", False) or not self.config.get("collect_daily_event_checkin", False):
                     time.sleep(10)
                     continue
 
@@ -841,10 +844,10 @@ class ActionsMixin:
                 self.activate_roblox_window()
                 time.sleep(0.35)
 
-            search_bar = self.config.get("search_bar", [855, 358])
-            inventory_menu = self.config.get("inventory_menu", [36, 535])
-            items_tab = self.config.get("items_tab", [1272, 329])
-            inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+            search_bar = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
+            inventory_menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
+            items_tab = self.config.get("items_tab", DEFAULT_CONFIG["items_tab"])
+            inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
             if inventory_menu and inventory_menu[0]:
                 try:
                     autoit.mouse_click("left", inventory_menu[0], inventory_menu[1], 1, speed=3)
@@ -1050,7 +1053,7 @@ class ActionsMixin:
             self.error_logging(e, "Error in perform_quest_claim_sequence_sync")
         finally:
             if opened and self.detection_running and not self.reconnecting_state:
-                close = self.config.get("inventory_close_button", [1418, 298])
+                close = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
                 if close and close[0]:
                     self.Global_MouseClick(*close)
                     self._sleep_with_cancel(0.3)
@@ -1181,17 +1184,8 @@ class ActionsMixin:
                 return
 
             # 4. Camera Adjustment
-            start_x = exit_collections_button[0] if exit_collections_button and exit_collections_button[0] else 500
-            start_y = exit_collections_button[1] if exit_collections_button and exit_collections_button[1] else 500
-
-            autoit.mouse_move(start_x, start_y, 0)
-            autoit.mouse_down("right")
-            if not self._sleep_with_cancel(0.1):
+            if not self._drag_roblox_camera(exit_collections_button, self._sleep_with_cancel, 0.1):
                 return
-            autoit.mouse_move(start_x, start_y + 75, 0)
-            if not self._sleep_with_cancel(0.1):
-                return
-            autoit.mouse_up("right")
             try:
                 autoit.send("{I down}")
             except Exception:
@@ -1237,17 +1231,16 @@ class ActionsMixin:
                         aura_menu = self.config.get("aura_menu", [0, 0])
                         search_bar = self.config.get(
                             "aura_search_bar",
-                            self.config.get("search_bar", [834, 364]),
+                            self.config.get("search_bar", [0, 0]),
                         )
                         close_btn = self.config.get("inventory_close_button", [0, 0])
 
-                        if aura_menu and aura_menu[0] > 0:
+                        if aura_menu and any(aura_menu):
                             self.Global_MouseClick(aura_menu[0], aura_menu[1])
                             if not self._sleep_with_cancel(0.7 + inventory_click_delay):
                                 return
 
-                            if search_bar and search_bar[0] > 0:
-                                self.Global_MouseClick(search_bar[0], search_bar[1])
+                            if search_bar and any(search_bar) and self.Global_MouseClick(search_bar[0], search_bar[1]):
                                 if not self._sleep_with_cancel(0.5 + inventory_click_delay):
                                     return
                                 try:
@@ -1261,19 +1254,19 @@ class ActionsMixin:
                                     return
 
                                 first_aura_slot = self.config.get("first_aura_slot_pos", [0, 0])
-                                if first_aura_slot and first_aura_slot[0] > 0:
+                                if first_aura_slot and any(first_aura_slot):
                                     self.Global_MouseClick(first_aura_slot[0], first_aura_slot[1])
                                     if not self._sleep_with_cancel(0.5 + inventory_click_delay):
                                         return
 
                                     # Click "Equip" button
                                     equip_btn = self.config.get("equip_aura_button", [0, 0])
-                                    if equip_btn and equip_btn[0] > 0:
+                                    if equip_btn and any(equip_btn):
                                         self.Global_MouseClick(equip_btn[0], equip_btn[1])
                                         if not self._sleep_with_cancel(0.3 + inventory_click_delay):
                                             return
 
-                            if close_btn and close_btn[0] > 0:
+                            if close_btn and any(close_btn):
                                 self.Global_MouseClick(close_btn[0], close_btn[1])
                                 if not self._sleep_with_cancel(0.5 + inventory_click_delay):
                                     return
@@ -1361,9 +1354,9 @@ class ActionsMixin:
 
     def _potion_yield_pending(self):
         scheduler = getattr(self, "_action_scheduler", None)
-        return bool(scheduler and (scheduler.biome_action_pending()
+        return bool(self.config.get("enable_idle_mode", False) or (scheduler and (scheduler.biome_action_pending()
                                   or (self.config.get("potion_occupancy") != "partial"
-                                      and scheduler.action_queued("secondary_antiafk"))))
+                                      and scheduler.action_queued("secondary_antiafk")))))
 
     def _queue_due_custom_paths(self, *, fishing=False):
         from .custom_path_manager import list_triggered_paths
@@ -1406,8 +1399,7 @@ class ActionsMixin:
             time.sleep(3)
 
     def _run_custom_path(self, path_id, *, scheduled=False):
-        from .coordinates import get_client_rect_screen
-        from .custom_path_manager import get_custom_path, refit_path_events, replay_custom_events, resolve_walk_multiplier
+        from .custom_path_manager import get_custom_path, refit_path_events, resolve_walk_multiplier
 
         data = get_custom_path(path_id, refit=False)
         if not data or not data["events"]:
@@ -1450,15 +1442,21 @@ class ActionsMixin:
             nonvip = bool(self.config.get("non_vip_movement_path", False))
             walk = resolve_walk_multiplier(meta, nonvip) or (1.22 if nonvip else 1.0)
             events = refit_path_events(data["events"], meta, current=rect)
-            def can_run():
-                return (self.detection_running and not self.reconnecting_state
-                        and win32gui.GetForegroundWindow() == hwnd
-                        and get_client_rect_screen(hwnd) == rect)
-            worked = replay_custom_events(events, rect, can_run, walk)
+            worked = self._replay_focused_path(events, hwnd, rect, walk)
             label = meta.get("label") or path_id
             self.append_log(f"[CustomFunctions] {label}: {'finished' if worked else 'stopped'}.")
         finally:
             self._custom_path_running = False
+
+    def _replay_focused_path(self, events, hwnd, rect, walk_multiplier):
+        from .custom_path_manager import replay_custom_events
+
+        def can_run():
+            return (self.detection_running and not self.reconnecting_state
+                    and win32gui.GetForegroundWindow() == hwnd
+                    and get_client_rect_screen(hwnd) == rect)
+
+        return can_run() and replay_custom_events(events, rect, can_run, walk_multiplier)
 
     def _run_obby_macro(self, json_file_path):
         try:
@@ -1672,95 +1670,32 @@ class ActionsMixin:
                 time.sleep(0.02)
 
     def _run_eden_macro(self, json_file_path, custom_events=None, walk_mult=None):
-        if custom_events is not None:
-            all_events = list(custom_events)
-        else:
+        from .custom_path_manager import refit_path_events
+
+        hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        rect = get_client_rect_screen(hwnd) if hwnd else None
+        if not rect or win32gui.GetForegroundWindow() != hwnd:
+            return False
+        events = custom_events
+        if events is None:
             try:
                 with open(json_file_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
             except Exception as e:
                 self.error_logging(e, f"Failed to load eden macro from {json_file_path}")
-                return
-
-            if isinstance(data, dict) and "events" in data:
-                all_events = data["events"]
-            elif isinstance(data, list):
-                all_events = data
-            else:
-                print("[Eden] eden.json has unexpected format. Skipping.")
-                return
-
-        _ALLOWED_KEYS = {"w", "a", "s", "d", "space"}
-        events = [
-            e for e in all_events
-            if e.get("type") in ("key_down", "key_up") and str(e.get("key", "")).lower() in _ALLOWED_KEYS
-        ]
-        if not events:
-            print("[Eden] No movement events found in eden.json.")
-            return
-
-        events.sort(key=lambda ev: float(ev.get("t", 0.0)))
-        base_t = float(events[0].get("t", 0.0))
-
-        def _cancelled():
-            return not self.detection_running
-
-        # Walk-speed handling: custom paths carry a recorded_nonvip stamp
-        # (same as obby); legacy paths stretch when Non-VIP mode is on.
+                return False
+            events = data
+            if isinstance(data, dict):
+                events = refit_path_events(data.get("events"), data.get("meta"), current=rect)
+        if not isinstance(events, list) or not events:
+            print("[Eden] No route events found.")
+            return False
         if walk_mult is None:
-            non_vip = bool(self.config.get("non_vip_movement_path", False))
-            speed_multiplier = 1.22 if non_vip else 1.0
-        else:
-            speed_multiplier = float(walk_mult)
-
-        pressed_keys = set()
-        start_wall = time.time()
-
-        print(f"[Eden] Playback ({len(events)} events, speed_mult={speed_multiplier:.2f})...")
-
-        try:
-            for ev in events:
-                if _cancelled():
-                    print("[Eden] Cancelled during playback.")
-                    return
-
-                ev_t = float(ev.get("t", base_t)) - base_t
-                if speed_multiplier != 1.0:
-                    ev_t *= speed_multiplier
-                target_wall = start_wall + ev_t
-
-                now = time.time()
-                if target_wall > now:
-                    if target_wall - now > 0.02:
-                        time.sleep((target_wall - now) - 0.015)
-                    while time.time() < target_wall:
-                        if _cancelled():
-                            print("[Eden] Cancelled during wait.")
-                            return
-
-                typ = str(ev.get("type", ""))
-                k = str(ev.get("key", "")).lower().strip()
-                
-                if k:
-                    try:
-                        if typ == "key_down":
-                            keyboard.press(k)
-                            pressed_keys.add(k)
-                        elif typ == "key_up":
-                            keyboard.release(k)
-                            pressed_keys.discard(k)
-                    except Exception:
-                        pass
-
-            print("[Eden] Macro finished successfully!")
-        finally:
-            if pressed_keys:
-                print(f"[Eden] Releasing {len(pressed_keys)} stuck keys...")
-                for k in list(pressed_keys):
-                    try:
-                        keyboard.release(k)
-                    except Exception:
-                        pass
+            walk_mult = 1.22 if self.config.get("non_vip_movement_path", False) else 1.0
+        print(f"[Eden] Playback ({len(events)} events, speed_mult={walk_mult:.2f})...")
+        completed = self._replay_focused_path(events, hwnd, rect, walk_mult)
+        print(f"[Eden] Route {'finished' if completed else 'stopped'}.")
+        return completed
 
     # ── Easter Egg Collection ─────────────────────────────────────────
     def eden_ocr_check_loop(self):
@@ -1835,6 +1770,18 @@ class ActionsMixin:
                 self.error_logging(e, "Error in eden_ocr_check_loop")
             time.sleep(1)
 
+    def _chat_tab_targets(self, chat_box_region, chat_tab_region):
+        tab_x, tab_y, tab_width, tab_height = chat_tab_region
+        left = min(chat_box_region[0], tab_x)
+        right = tab_x + tab_width
+        here = self.config.get("chat_here_tab_pos")
+        if not merchant_point_configured(here):
+            here = (left + max(6, tab_height * 2 // 5), tab_y + tab_height // 2)
+        if not (left <= here[0] < right and tab_y <= here[1] < tab_y + tab_height):
+            self.append_log("[Chat OCR] The Here tab point is outside the chat tab strip.")
+            return None
+        return (left, tab_y, right - left, tab_height), here
+
     def _scheduled_eden_ocr_check(self):
         chat_was_open = False
         chat_toggled_by_us = False
@@ -1853,11 +1800,17 @@ class ActionsMixin:
                 self.append_log("[EdenOCR] Chat OCR region is not calibrated (Macro Calibrations) — skipping Eden OCR check.")
                 return
 
-            chat_hover = self.config.get("chat_hover_pos", [272, 252])
-            chat_ocr_region = self.config.get("chat_tab_ocr_pos", [341, 83, 210, 40])
-            chat_close = self.config.get("chat_close_button", [174, 40])
+            chat_hover = self.config.get("chat_hover_pos", DEFAULT_CONFIG["chat_hover_pos"])
+            chat_ocr_region = self.config.get("chat_tab_ocr_pos", DEFAULT_CONFIG["chat_tab_ocr_pos"])
+            chat_close = self.config.get("chat_close_button", DEFAULT_CONFIG["chat_close_button"])
+            if not chat_ocr_region or len(chat_ocr_region) != 4 or min(chat_ocr_region[2:]) <= 0:
+                return
+            targets = self._chat_tab_targets(chat_box_region, chat_ocr_region)
+            if not targets:
+                return
+            tab_strip, here = targets
 
-            if not (chat_hover and chat_hover[0] and chat_close and chat_close[0]):
+            if not all(merchant_point_configured(point) for point in (chat_hover, chat_close)):
                 self.append_log("[EdenOCR] Chat positions are not calibrated (chat hover / chat button) — skipping Eden OCR check.")
                 return
 
@@ -1865,16 +1818,18 @@ class ActionsMixin:
                 self.activate_roblox_window()
                 time.sleep(0.15)
 
-            sw = pyautogui.size()
-            autoit.mouse_move(sw.width // 2, sw.height // 2, speed=3)
+            if not self._park_mouse_in_roblox():
+                return
             time.sleep(0.6)
 
             def _tab_says_open() -> bool:
                 try:
-                    tab_text = self.extract_text_winocr(tuple(chat_ocr_region)).lower()
+                    if not self.is_roblox_focused():
+                        return False
+                    tab_text = self.extract_text_winocr(tab_strip).lower()
                 except Exception:
                     return False
-                return fuzzy_match_any(tab_text, ["server message", "here", "general"], threshold=0.8)
+                return fuzzy_match_any(tab_text, ("here", "general", "friends", "server message"), threshold=0.8)
 
             def _hover_chat():
                 autoit.mouse_move(chat_hover[0], chat_hover[1], speed=3)
@@ -1897,6 +1852,8 @@ class ActionsMixin:
             # 3. Chat is closed -> open it via the calibrated chat button,
             #    then STRICTLY re-verify the tabs (no blind checks).
             if not chat_is_open:
+                if not self.is_roblox_focused():
+                    return
                 autoit.mouse_click("left", chat_close[0], chat_close[1], 1, speed=3)
                 time.sleep(0.8)
                 chat_toggled_by_us = True
@@ -1914,7 +1871,12 @@ class ActionsMixin:
                 self.append_log("[EdenOCR] Chat tabs not detected — chat is closed. Skipping OCR check.")
                 return
 
-            # 4. Chat is confirmed open — check the message now.
+            if not self.is_roblox_focused() or not self.detection_running:
+                return
+            autoit.mouse_click("left", *here, speed=3)
+            time.sleep(0.4)
+            if not self.is_roblox_focused() or not self.detection_running:
+                return
             text = self.extract_text_winocr(tuple(chat_box_region)).lower()
             if not text: return
             
@@ -1975,7 +1937,7 @@ class ActionsMixin:
             try:
                 if self.is_roblox_focused():
                     x, y, w, h = int(chat_box_region[0]), int(chat_box_region[1]), int(chat_box_region[2]), int(chat_box_region[3])
-                    img = pyautogui.screenshot(region=(x, y, w, h))
+                    img = screenshot_region((x, y, w, h))
                     screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
                     os.makedirs(screenshot_dir, exist_ok=True)
                     screenshot_path = os.path.join(screenshot_dir, f"eden_ocr_{int(time.time())}.png")
@@ -1996,9 +1958,9 @@ class ActionsMixin:
             # Only when the chat was (or could have been) opened, so we never
             # blind-click the toggle for a chat that stayed closed.
             try:
-                if chat_was_open or chat_toggled_by_us:
-                    chat_close = self.config.get("chat_close_button", [174, 40])
-                    if chat_close and chat_close[0]:
+                if (chat_was_open or chat_toggled_by_us) and self.is_roblox_focused():
+                    chat_close = self.config.get("chat_close_button", DEFAULT_CONFIG["chat_close_button"])
+                    if merchant_point_configured(chat_close):
                         autoit.mouse_click("left", chat_close[0], chat_close[1], 1, speed=3)
                         time.sleep(0.4)
             except Exception:
@@ -2112,7 +2074,6 @@ class ActionsMixin:
             if not can_use_chat() or not self._game_ready_for_actions():
                 return
             self._merchant_checking = True
-            print("[Merchant OCR] Starting merchant ocr check")
             chat_box_region = self.config.get("chat_box_ocr_pos", [0, 0, 0, 0])
             chat_ocr_region = self.config.get("chat_tab_ocr_pos", [0, 0, 0, 0])
             chat_hover = self.config.get("chat_hover_pos", [0, 0])
@@ -2123,15 +2084,10 @@ class ActionsMixin:
             if not all(merchant_point_configured(point) for point in (chat_hover, chat_close)):
                 return False
 
-            tab_x, tab_y, tab_width, tab_height = chat_ocr_region
-            left = min(chat_box_region[0], tab_x)
-            tab_strip = (left, tab_y, tab_x + tab_width - left, tab_height)
-            here = self.config.get("chat_here_tab_pos")
-            if not merchant_point_configured(here):
-                here = (left + max(6, tab_height * 2 // 5), tab_y + tab_height // 2)
-            if not (left <= here[0] < tab_x + tab_width and tab_y <= here[1] < tab_y + tab_height):
-                self.append_log("[Merchant OCR] The Here tab point is outside the chat tab strip.")
+            targets = self._chat_tab_targets(chat_box_region, chat_ocr_region)
+            if not targets:
                 return False
+            tab_strip, here = targets
 
             def tabs_visible():
                 for _ in range(2):
@@ -2169,7 +2125,7 @@ class ActionsMixin:
             autoit.mouse_click("left", *here, speed=3)
             if not wait(0.4) or not self.is_roblox_focused():
                 return False
-            screenshot = pyautogui.screenshot(region=tuple(chat_box_region))
+            screenshot = screenshot_region(chat_box_region)
             text = self.extract_text_winocr(chat_box_region, screenshot=screenshot, preserve_lines=True)
             current = merchant_arrivals(text)
             previous = getattr(self, "_merchant_ocr_arrivals", ())
@@ -2247,7 +2203,7 @@ class ActionsMixin:
                             pass
                     time.sleep(0.45)
 
-                inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+                inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
                 try:
                     if inventory_close_button and inventory_close_button[0]:
                         try:
@@ -2382,15 +2338,8 @@ class ActionsMixin:
                 return
 
             # 4. Camera Adjustment
-            start_x = exit_collections_button[0] if exit_collections_button and exit_collections_button[0] else 500
-            start_y = exit_collections_button[1] if exit_collections_button and exit_collections_button[1] else 500
-
-            autoit.mouse_move(start_x, start_y, 0)
-            autoit.mouse_down("right")
-            if not _eden_sleep(0.45): return
-            autoit.mouse_move(start_x, start_y + 75, 0)
-            if not _eden_sleep(0.45): return
-            autoit.mouse_up("right")
+            if not self._drag_roblox_camera(exit_collections_button, _eden_sleep, 0.45):
+                return
             try:
                 autoit.send("{I down}")
             except Exception:
@@ -2436,7 +2385,8 @@ class ActionsMixin:
                 from .custom_path_manager import load_path_for_feature_meta, resolve_walk_multiplier
                 custom_events, custom_meta = load_path_for_feature_meta("eden")
                 if custom_events:
-                    print("[Eden Pathing] Using custom Eden path.")
+                    source = "bundled" if (custom_meta or {}).get("bundled") else "custom"
+                    print(f"[Eden Pathing] Using {source} Eden path.")
                     non_vip_now = bool(self.config.get("non_vip_movement_path", False))
                     eff = resolve_walk_multiplier(custom_meta, non_vip_now)
                     # Legacy paths (no walk-speed stamp) keep the old
@@ -2483,28 +2433,23 @@ class ActionsMixin:
                 if not self.detection_running: return
                 self.activate_roblox_window()
                 time.sleep(0.15)
-            contract_btn = self.config.get("eden_contract_button", [0, 0])
-            # Optional extra click points (up to 2): the user may not have
-            # calibrated the main point exactly on the contract button, so
-            # every calibrated point is clicked in sequence each round.
-            extra_points = []
-            for _key in ("eden_contract_extra1_button", "eden_contract_extra2_button"):
-                _p = self.config.get(_key, None)
-                try:
-                    if (isinstance(_p, (list, tuple)) and len(_p) == 2
-                            and float(_p[0]) > 0 and float(_p[1]) > 0):
-                        extra_points.append((int(_p[0]), int(_p[1])))
-                except Exception:
-                    pass
+            hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+            if not hwnd or win32gui.GetForegroundWindow() != hwnd:
+                return
+            rect = get_client_rect_screen(hwnd)
+            if not rect:
+                return
             points = []
-            if contract_btn and contract_btn[0] > 0 and contract_btn[1] > 0:
-                points.append((int(contract_btn[0]), int(contract_btn[1])))
-            points.extend(extra_points)
-            if extra_points:
-                print(f"[Eden] Contract click points: {len(points)} (main + {len(extra_points)} extra).")
+            for key in ("eden_contract_button", "eden_contract_extra1_button", "eden_contract_extra2_button"):
+                point = self.config.get(key)
+                if valid_client_point(point, rect) and int(point[0]) > rect[0]:
+                    points.append(tuple(map(int, point)))
+            if not points:
+                self.append_log("[Eden] No usable contract calibration.")
+                return
 
             for _ in range(4):
-                if not self.detection_running: return
+                if not self.detection_running or win32gui.GetForegroundWindow() != hwnd: return
                 pyautogui.press('e')
                 time.sleep(0.3)
             
@@ -2600,7 +2545,7 @@ class ActionsMixin:
         finally:
             self._potion_thread_active = False
 
-    def _potion_prep_sequence(self, potion_name: str, cancelled) -> bool:
+    def _potion_prep_sequence(self, potion_name: str, cancelled, simple=False) -> bool:
         """Open Stella's crafting menu and select the potion.
 
         Shared by the RECORDING mode (replay loop) and the SIMPLE mode
@@ -2636,21 +2581,21 @@ class ActionsMixin:
                 if not self._potion_wait(0.45, cancelled): return False
 
             # Click items tab 5 times
-            if tab_pos and tab_pos[0] > 0:
+            if tab_pos and any(tab_pos):
                 for _ in range(5):
                     if cancelled(): return False
                     self.Global_MouseClick(tab_pos[0], tab_pos[1])
                     if not self._potion_wait(0.3 + mouse_extra, cancelled): return False
 
-            # Search bar: clear and type the potion name
-            if search_pos and search_pos[0] > 0:
+            key_delay = 0.35 if simple else 0.6
+            if search_pos and any(search_pos):
                 if cancelled(): return False
-                self.Global_MouseClick(search_pos[0], search_pos[1])
+                if not self.Global_MouseClick(search_pos[0], search_pos[1]): return False
                 if not self._potion_wait(0.6 + inventory_click_delay + mouse_extra, cancelled): return False
                 autoit.send("^{a}")
-                if not self._potion_wait(0.6 + inventory_click_delay, cancelled): return False
+                if not self._potion_wait(key_delay + inventory_click_delay, cancelled): return False
                 autoit.send("{BACKSPACE}")
-                if not self._potion_wait(0.6 + inventory_click_delay, cancelled): return False
+                if not self._potion_wait(key_delay + inventory_click_delay, cancelled): return False
                 if potion_name:
                     self._safe_type_text(potion_name)
                     if not self._potion_wait(0.6 + inventory_click_delay, cancelled): return False
@@ -2658,26 +2603,26 @@ class ActionsMixin:
                 if not self._potion_wait(1.5 + inventory_click_delay, cancelled): return False
 
             # Click first potion slot 3 times
-            if first_slot_pos and first_slot_pos[0] > 0:
+            if first_slot_pos and any(first_slot_pos):
                 for _ in range(3):
                     if cancelled(): return False
                     self.Global_MouseClick(first_slot_pos[0], first_slot_pos[1])
                     if not self._potion_wait(0.3 + mouse_extra, cancelled): return False
 
             # Click Auto Add button (must happen before opening recipe)
-            if auto_btn and auto_btn[0] > 0:
+            if not simple and auto_btn and any(auto_btn):
                 if cancelled(): return False
                 self.Global_MouseClick(auto_btn[0], auto_btn[1])
                 if not self._potion_wait(0.5 + mouse_extra, cancelled): return False
                 # Auto Add opens the same confirmation panel as
                 # "Add Everything" - it has to be closed again, otherwise it
                 # sits on top of the recipe button.
-                if cancel_btn and int(cancel_btn[0] or 0) > 0:
+                if cancel_btn and any(cancel_btn):
                     self.Global_MouseClick(int(cancel_btn[0]), int(cancel_btn[1]))
                     if not self._potion_wait(0.5 + mouse_extra, cancelled): return False
 
             # Click recipe button
-            if recipe_btn and recipe_btn[0] > 0:
+            if recipe_btn and any(recipe_btn):
                 if cancelled(): return False
                 self.Global_MouseClick(recipe_btn[0], recipe_btn[1])
                 if not self._potion_wait(2.0 + mouse_extra, cancelled): return False
@@ -2693,6 +2638,14 @@ class ActionsMixin:
                 return False
             time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
         return not cancelled()
+
+    def _potion_action_delay(self, setting, minimum):
+        fallback = float(DEFAULT_CONFIG[setting])
+        try:
+            delay = float(self.config.get(setting, fallback))
+        except (TypeError, ValueError):
+            return fallback
+        return max(minimum, delay) if math.isfinite(delay) else fallback
 
     def _potion_thread_launcher_impl(self, file_name, potions_directory="crafting_files_do_not_open", stop_after=None, cancel_if=None):
         try:
@@ -2812,31 +2765,16 @@ class ActionsMixin:
             print("[Potion] Loop iteration finished.")
             time.sleep(0.1)
 
-    # ── SIMPLE craft mode (new Eon 1-23 crafting UI) ───────────────
-    #
-    # The game's Auto button has THREE states that CYCLE on every click:
-    # 1) auto-add (ON, green) ->
-    # 2) auto-add + auto-craft (ON+CRAFT, dark turquoise) ->
-    # 3) OFF (dark neutral) -> back to 1. Clicking an already-active
-    # state eventually turns it OFF, so the macro never clicks blindly:
-    # the current state is classified from the calibrated
-    # `potion_auto_state_region` (median color; rule-based, with the
-    # captured reference colors as a fallback) and only the missing clicks
-    # towards the TARGET state are performed.
-    #
-    # Owner note: the Auto mode works on ONE selected item only - it cannot
-    # be armed on several potions at once, so the state is re-ensured after
-    # EVERY potion selection.
+    # Auto applies to the selected potion and cycles through these states.
     _POTION_AUTO_ORDER = ("off", "on", "on_craft")
 
     def _potion_region_mean_rgb(self, region):
         """Median RGB of a screen region (the Auto-state sampler)."""
         try:
-            import pyautogui as _pg
             x, y, w, h = (int(v) for v in region)
             if w <= 0 or h <= 0:
                 return None
-            img = _pg.screenshot(region=(x, y, w, h)).convert("RGB")
+            img = screenshot_region((x, y, w, h)).convert("RGB")
             arr = np.asarray(img).astype(float)
             med = np.median(arr.reshape(-1, 3), axis=0)
             return tuple(round(float(v), 1) for v in med)
@@ -2875,7 +2813,7 @@ class ActionsMixin:
         None = unrecognizable - the caller must NOT click in that case."""
         try:
             region = self.config.get("potion_auto_state_region") or []
-            if len(region) != 4 or any(float(v) <= 0 for v in region):
+            if len(region) != 4 or any(float(v) <= 0 for v in region[2:]):
                 return None
             rgb = self._potion_region_mean_rgb(region)
             if rgb is None:
@@ -2884,20 +2822,14 @@ class ActionsMixin:
         except Exception:
             return None
 
-    def _ensure_potion_auto_state(self, target: str) -> bool:
-        """Bring the crafting Auto button to `target` ('on' or 'on_craft').
-
-        The button CYCLES through off -> on -> on_craft on every click, so
-        the number of clicks is derived from the DETECTED current state and
-        every click is verified afterwards. An unknown current state is
-        never clicked blindly (that could disable the user's auto-add)."""
+    def _ensure_potion_auto_state(self, target: str, cancelled=lambda: False) -> bool:
         try:
             target = str(target or "on").strip().lower()
             if target not in self._POTION_AUTO_ORDER:
                 target = "on"
             auto_btn = self.config.get("potion_auto_add_button",
                                        self.config.get("potion_auto_button", [0, 0]))
-            if not auto_btn or int(auto_btn[0] or 0) <= 0:
+            if not auto_btn or not any(auto_btn):
                 self.append_log("[Potion] Auto button not calibrated - cannot manage the Auto state.")
                 return False
             state = self._potion_auto_state()
@@ -2909,23 +2841,23 @@ class ActionsMixin:
                     "not calibrated) - NOT clicking it. Calibrate the Auto Button "
                     "State Region on the Calibration page.")
                 return False
-            clicks = (self._POTION_AUTO_ORDER.index(target)
-                      - self._POTION_AUTO_ORDER.index(state)) % 3
-            for _ in range(max(1, clicks)):
-                self.Global_MouseClick(int(auto_btn[0]), int(auto_btn[1]))
-                time.sleep(0.6)
-                new_state = self._potion_auto_state()
-                if new_state == target:
-                    return True
-                if new_state is None or new_state == state:
-                    # The click did not move the state as expected - stop
-                    # before the button cycles somewhere unintended.
-                    self.append_log(
-                        f"[Potion] Auto state did not move to '{target}' as expected "
-                        f"(now: {new_state}) - stopping Auto management for safety.")
+            order = self._POTION_AUTO_ORDER
+            while state != target:
+                expected = order[(order.index(state) + 1) % len(order)]
+                if cancelled() or self.Global_MouseClick(int(auto_btn[0]), int(auto_btn[1])) is False:
                     return False
-                state = new_state
-            return self._potion_auto_state() == target
+                deadline = time.monotonic() + 1.8
+                while time.monotonic() < deadline:
+                    if not self._potion_wait(0.12, cancelled):
+                        return False
+                    if self._potion_auto_state() == expected:
+                        state = expected
+                        break
+                else:
+                    self.append_log(
+                        f"[Potion] Auto did not change from {state} to {expected}.")
+                    return False
+            return True
         except Exception as e:
             try:
                 self.error_logging(e, "ensure_potion_auto_state")
@@ -2935,13 +2867,6 @@ class ActionsMixin:
 
     def _potion_simple_session(self, potion_name: str, duration=None, cancelled=None,
                                manage_flag: bool = True) -> None:
-        """One SIMPLE crafting session: prep -> Auto state -> Add Everything + Craft loop.
-
-        Works for BOTH Auto states the user may target: with plain auto-add
-        the clicks do the crafting, and on top of ON+AUTOCRAFT they are
-        harmless (: keep cycling anyway). `manage_flag=False`
-        lets a caller (the scheduled session) own _potion_thread_active so
-        the exclusivity also covers the walk to/from the station."""
         def _cancelled():
             if callable(cancelled) and cancelled():
                 return True
@@ -2959,26 +2884,19 @@ class ActionsMixin:
             add_btn = self.config.get("potion_add_everything_button", [0, 0])
             craft_btn = self.config.get("potion_craft_button", [0, 0])
             cancel_btn = self.config.get("potion_add_cancel_button", [0, 0])
-            if (not add_btn or int(add_btn[0] or 0) <= 0
-                    or not craft_btn or int(craft_btn[0] or 0) <= 0):
+            if not add_btn or not any(add_btn) or not craft_btn or not any(craft_btn):
                 self.append_log(
                     "[Potion] SIMPLE mode needs the 'Add Everything' and 'Craft' "
                     "button calibrations (Calibration -> Potion Crafting).")
                 return
-            try:
-                add_wait = max(0.3, float(self.config.get("potion_add_wait", "1.0") or 1.0))
-            except (TypeError, ValueError):
-                add_wait = 1.0
-            try:
-                craft_wait = max(1.0, float(self.config.get("potion_craft_wait", "4.0") or 4.0))
-            except (TypeError, ValueError):
-                craft_wait = 4.0
+            add_wait = self._potion_action_delay("potion_add_wait", 0.3)
+            craft_wait = self._potion_action_delay("potion_craft_wait", 1.0)
 
             print(f"[Potion] SIMPLE session for {potion_name} starting")
-            if not self._potion_prep_sequence(potion_name, _cancelled):
+            if not self._potion_prep_sequence(potion_name, _cancelled, True):
                 return
-            self._ensure_potion_auto_state(
-                str(self.config.get("potion_auto_target_state", "on") or "on"))
+            target = str(self.config.get("potion_auto_target_state", "on") or "on")
+            self._ensure_potion_auto_state(target, _cancelled)
 
             session_start = time.perf_counter()
             cycle = 0
@@ -2987,24 +2905,23 @@ class ActionsMixin:
                     print("[Potion] Session duration reached.")
                     break
                 cycle += 1
-                self.Global_MouseClick(int(add_btn[0]), int(add_btn[1]))
+                if self.Global_MouseClick(int(add_btn[0]), int(add_btn[1])) is False: break
                 if not self._potion_wait(add_wait, _cancelled): break
                 # The game asks to confirm the addition - the panel stays open
                 # over the Craft button, so it has to be closed again first.
-                if cancel_btn and int(cancel_btn[0] or 0) > 0:
-                    self.Global_MouseClick(int(cancel_btn[0]), int(cancel_btn[1]))
+                if cancel_btn and any(cancel_btn):
+                    if self.Global_MouseClick(int(cancel_btn[0]), int(cancel_btn[1])) is False: break
                     if not self._potion_wait(add_wait, _cancelled): break
-                self.Global_MouseClick(int(craft_btn[0]), int(craft_btn[1]))
+                if self.Global_MouseClick(int(craft_btn[0]), int(craft_btn[1])) is False: break
                 if not self._potion_wait(craft_wait, _cancelled): break
                 if cycle % 10 == 1:
                     print(f"[Potion] SIMPLE: {cycle} craft cycle(s) done for {potion_name}")
                 # Periodic Auto-state re-check: the state must never silently
                 # drift (one stray click disables auto-add entirely).
                 if cycle % 10 == 0 and not self._potion_yield_pending():
-                    if self._potion_auto_state() not in (
-                            None, str(self.config.get("potion_auto_target_state", "on") or "on")):
-                        self._ensure_potion_auto_state(
-                            str(self.config.get("potion_auto_target_state", "on") or "on"))
+                    target = str(self.config.get("potion_auto_target_state", "on") or "on")
+                    if self._potion_auto_state() not in (None, target):
+                        self._ensure_potion_auto_state(target, _cancelled)
         finally:
             if manage_flag:
                 self._potion_thread_active = False
@@ -3170,7 +3087,8 @@ class ActionsMixin:
                         or str(self.config.get("potion_occupancy", "full") or "full") != "partial"):
                     time.sleep(10)
                     continue
-                if self.is_fishing_mode_enabled() or getattr(self, "reconnecting_state", False):
+                if (self.config.get("enable_idle_mode", False) or self.is_fishing_mode_enabled()
+                        or getattr(self, "reconnecting_state", False)):
                     time.sleep(10)
                     continue
                 if self._macro_busy_reason():
@@ -3186,10 +3104,11 @@ class ActionsMixin:
                 if time.time() - last_run < interval:
                     time.sleep(30)
                     continue
-                last_run = time.time()
-                self.append_log("[Potion] Scheduled crafting session starting.")
-                self._action_scheduler.enqueue_action(
-                    self._potion_partial_session, name="potion:partial_session", priority=4)
+                if self._action_scheduler.enqueue_action(
+                    self._potion_partial_session, name="potion:partial_session", priority=4, coalesce=True
+                ):
+                    last_run = time.time()
+                    self.append_log("[Potion] Scheduled crafting session starting.")
                 time.sleep(5)
             except Exception as e:
                 try:
@@ -3392,7 +3311,8 @@ class ActionsMixin:
 
     def start_capture_thread(self, config_key, coord_vars):
         snipping_tool = SnippingWidget(self.root, config_key=config_key,
-                                       callback=lambda region: self.update_coordinates(config_key, region, coord_vars))
+                                       callback=lambda region: self.update_coordinates(config_key, region, coord_vars),
+                                       mode="point")
         snipping_tool.start()
 
     def update_coordinates(self, config_key, region, coord_vars):
@@ -4292,7 +4212,7 @@ class ActionsMixin:
         try:
             self.set_title_threadsafe(
                 f"""EndSol Macro {current_ver} (Reconnecting - In Main Menu)""")
-            reconnect_start_button = self.config.get("reconnect_start_button", [954, 876])
+            reconnect_start_button = self.config.get("reconnect_start_button", DEFAULT_CONFIG["reconnect_start_button"])
 
             for _ in range(10):
                 if not self.detection_running: return False
@@ -4729,10 +4649,10 @@ class ActionsMixin:
                 self.activate_roblox_window()
                 if not self._sleep_with_cancel(0.8):
                     return
-            search_bar = self.config.get("search_bar", [855, 358])
-            inventory_menu = self.config.get("inventory_menu", [36, 535])
-            items_tab = self.config.get("items_tab", [1272, 329])
-            inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+            search_bar = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
+            inventory_menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
+            items_tab = self.config.get("items_tab", DEFAULT_CONFIG["items_tab"])
+            inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
             if inventory_menu and inventory_menu[0]:
                 try:
                     autoit.mouse_click("left", inventory_menu[0], inventory_menu[1], 1, speed=3)
@@ -4816,12 +4736,20 @@ class ActionsMixin:
             pass
 
     def Global_MouseClick(self, x, y, click=1):
+        from .coordinates import get_client_rect_screen, valid_client_point
+
         try:
             self._ensure_main_window_before_action()
         except Exception:
             pass
         time.sleep(0.335)
+        hwnd = win32gui.GetForegroundWindow()
+        if not hwnd or not self.is_roblox_focused() or not valid_client_point((x, y), get_client_rect_screen(hwnd)):
+            return False
+        if self._mi_window_mode() and hwnd != self._preferred_main_hwnd(self._find_roblox_hwnds()):
+            return False
         autoit.mouse_click("left", x, y, click, speed=3)
+        return True
 
     def use_portable_crack(self):
         try:
@@ -4864,13 +4792,13 @@ class ActionsMixin:
             if not _do_sleep(1.3): return
 
             inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-            inventory_menu = self.config.get("inventory_menu", [36, 535])
-            items_tab = self.config.get("items_tab", [1272, 329])
-            search_bar = self.config.get("search_bar", [855, 358])
-            first_item_slot = self.config.get("first_item_inventory_slot_pos", [845, 460])
-            amount_box = self.config.get("amount_box", [594, 570])
-            use_button = self.config.get("use_button", [710, 573])
-            inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+            inventory_menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
+            items_tab = self.config.get("items_tab", DEFAULT_CONFIG["items_tab"])
+            search_bar = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
+            first_item_slot = self.config.get("first_item_inventory_slot_pos", DEFAULT_CONFIG["first_item_inventory_slot_pos"])
+            amount_box = self.config.get("amount_box", DEFAULT_CONFIG["amount_box"])
+            use_button = self.config.get("use_button", DEFAULT_CONFIG["use_button"])
+            inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
 
             for _ in range(3):
                 if _cancelled(): return
@@ -5040,13 +4968,13 @@ class ActionsMixin:
                 return
 
             inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-            inventory_menu = self.config.get("inventory_menu", [36, 535])
-            items_tab = self.config.get("items_tab", [1272, 329])
-            search_bar = self.config.get("search_bar", [855, 358])
-            first_item_slot = self.config.get("first_item_inventory_slot_pos", [845, 460])
-            amount_box = self.config.get("amount_box", [594, 570])
-            use_button = self.config.get("use_button", [710, 573])
-            inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+            inventory_menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
+            items_tab = self.config.get("items_tab", DEFAULT_CONFIG["items_tab"])
+            search_bar = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
+            first_item_slot = self.config.get("first_item_inventory_slot_pos", DEFAULT_CONFIG["first_item_inventory_slot_pos"])
+            amount_box = self.config.get("amount_box", DEFAULT_CONFIG["amount_box"])
+            use_button = self.config.get("use_button", DEFAULT_CONFIG["use_button"])
+            inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
 
             for _ in range(5):
                 if _cancelled():
@@ -5092,7 +5020,7 @@ class ActionsMixin:
                 return
             try:
                 if not self._ocr_first_slot_matches(item_name):
-                    inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
+                    inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
                     self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
                     _do_sleep(0.15 + inventory_click_delay)
                     return
@@ -5137,7 +5065,7 @@ class ActionsMixin:
         finally:
             if _inventory_opened and not self.reconnecting_state and self.is_roblox_focused():
                 try:
-                    _inv_close = self.config.get("inventory_close_button", [1418, 298])
+                    _inv_close = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
                     if self._owned_window_close_visible(_inv_close):
                         autoit.mouse_click("left", *_inv_close, speed=3)
                 except Exception:
@@ -5197,6 +5125,8 @@ class ActionsMixin:
         return merchant_shop_matches(text, name, exchange=exchange)
 
     def Merchant_Handler(self):
+        from .coordinates import get_client_rect_screen, valid_client_point
+
         shop_open = False
         shop_is_exchange = False
         try:
@@ -5225,8 +5155,9 @@ class ActionsMixin:
             self.on_auto_merchant_state = True
             merchant_name_ocr_pos = self.config["merchant_name_ocr_pos"]
             merchant_open_button = self.config["merchant_open_button"]
-            merchant_close_button = self.config.get("merchant_close_button", [1809, 346])
-            first_item_slot_pos = self.config.get("first_item_merchant_slot_pos", [954, 696])
+            merchant_close_button = self.config.get("merchant_close_button", DEFAULT_CONFIG["merchant_close_button"])
+            first_item_slot_pos = self.config.get("first_item_merchant_slot_pos", DEFAULT_CONFIG["first_item_merchant_slot_pos"])
+            second_item_slot_pos = self.config.get("second_item_merchant_slot_pos")
             item_name_ocr_pos = self.config["item_name_ocr_pos"]
             merchant_dialogue_box = self.config["merchant_dialogue_box"]
             shop_points = (merchant_open_button, merchant_close_button, first_item_slot_pos, merchant_dialogue_box)
@@ -5352,15 +5283,24 @@ class ActionsMixin:
                     stock_seen = set()
                     return_value = True
                     total_slots = 5 + merchant_extra_slot
+                    hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+                    rect = get_client_rect_screen(hwnd) if hwnd else None
+                    x, y = first_item_slot_pos
+                    if merchant_point_configured(second_item_slot_pos) and second_item_slot_pos[0] > x:
+                        step_x, step_y = second_item_slot_pos[0] - x, second_item_slot_pos[1] - y
+                    else:
+                        step_x = round(193 * rect[2] / 1920) if rect else 193
+                        step_y = 0
                     for slot_index in range(total_slots):
                         if _cancelled():
                             return
                         if self._biome_action_pending():
                             return True
 
-                        x, y = first_item_slot_pos
-                        slot_x = x + (slot_index * 193)
-                        self.Global_MouseClick(slot_x, y)
+                        slot = x + slot_index * step_x, y + slot_index * step_y
+                        if rect and not valid_client_point(slot, rect):
+                            break
+                        self.Global_MouseClick(*slot)
                         if not wait(0.35 + inventory_click_delay):
                             return
 
@@ -5401,7 +5341,7 @@ class ActionsMixin:
                                             max_btn = self.config.get("jester_exchange_set_to_max_button", [0, 0])
                                         else:
                                             max_btn = self.config.get("autobuy_set_to_max_button", [0, 0])
-                                        if max_btn and max_btn[0] > 0 and max_btn[1] > 0:
+                                        if max_btn and tuple(max_btn) != (0, 0) and (not rect or valid_client_point(max_btn, rect)):
                                             autoit.mouse_click("left", *max_btn)
                                             if not wait(0.3):
                                                 return
@@ -5451,7 +5391,7 @@ class ActionsMixin:
                     shop_open = False
                     if not wait(0.67) or not open_dialogue(expected="Jester"):
                         return False
-                    exchange_button = self.config.get("jester_exchange_button", [851, 880])
+                    exchange_button = self.config.get("jester_exchange_button", DEFAULT_CONFIG["jester_exchange_button"])
                     if not merchant_point_configured(exchange_button):
                         self.append_log("[Jester Exchange] Exchange button is not calibrated.")
                         return False
@@ -5459,7 +5399,7 @@ class ActionsMixin:
                         return False
                     shop_open = True
                     shop_is_exchange = True
-                    material_anchor = self.config.get("first_item_merchant_slot_pos", [954, 696])
+                    material_anchor = self.config.get("first_item_merchant_slot_pos", DEFAULT_CONFIG["first_item_merchant_slot_pos"])
                     autoit.mouse_move(material_anchor[0], material_anchor[1], speed=0)
                     try:
                         # Reset to the beginning, then move the horizontal
@@ -5513,7 +5453,7 @@ class ActionsMixin:
     def _ocr_first_slot_matches(self, expected, *, strict=False):
         if not strict and not self.config.get("enable_ocr_failsafe", False):
             return True
-        ocr_pos = self.config.get("first_item_slot_ocr_pos", [0, 0, 80, 80])
+        ocr_pos = self.config.get("first_item_slot_ocr_pos", DEFAULT_CONFIG["first_item_slot_ocr_pos"])
         region = None
         try:
             region = tuple(map(int, ocr_pos[:4]))
@@ -5553,9 +5493,9 @@ class ActionsMixin:
         try:
             if not force and not self.config.get("auto_chat_close", False): return
 
-            chat_hover = self.config.get("chat_hover_pos", [272, 252])
-            chat_ocr_region = self.config.get("chat_tab_ocr_pos", [341, 83, 210, 40])
-            chat_close = self.config.get("chat_close_button", [174, 40])
+            chat_hover = self.config.get("chat_hover_pos", DEFAULT_CONFIG["chat_hover_pos"])
+            chat_ocr_region = self.config.get("chat_tab_ocr_pos", DEFAULT_CONFIG["chat_tab_ocr_pos"])
+            chat_close = self.config.get("chat_close_button", DEFAULT_CONFIG["chat_close_button"])
 
             if not (chat_hover and chat_hover[0] and chat_close and chat_close[0]):
                 self.append_log("[WinOcr] You haven't calibrated chat failsafe so auto close chat will not running (WARNING)")
@@ -5565,8 +5505,8 @@ class ActionsMixin:
                 self.activate_roblox_window()
                 time.sleep(0.2)
 
-            sw = pyautogui.size()
-            autoit.mouse_move(sw.width // 2, sw.height // 2, speed=3)
+            if not self._park_mouse_in_roblox():
+                return
             time.sleep(0.85)
             autoit.mouse_move(chat_hover[0], chat_hover[1], speed=3)
             time.sleep(0.85)
@@ -5595,163 +5535,75 @@ class ActionsMixin:
             self.error_logging(e, "close_chat_if_open error")
 
 
-    def _calibration_requires_fullscreen(self) -> bool:
-        """True when the active calibration was made in a fullscreen client.
+    def _park_mouse_in_roblox(self) -> bool:
+        from .coordinates import get_client_rect_screen
 
-        The bundled preset is Fullscreen, so an old config without the mode
-        key is treated the same way. A calibration that names another window
-        mode (windowed/borderless) is left in that mode - its normalized
-        points were captured against a different client area.
-        """
-        try:
-            mode = str(self.config.get("calibration_preset_mode", "") or "").strip().lower()
-        except Exception:
-            mode = ""
-        if not mode:
-            return True
-        return "full" in mode
-
-    def _ensure_roblox_window_ready(self, require_fullscreen=False):
-        """Restore and validate the active Roblox window after reconnect/startup."""
-        try:
-            hwnds = self._find_roblox_hwnds()
-            if not hwnds:
-                self.append_log("[Roblox] Reconnect validation failed: no visible Roblox window.")
-                return False
-            foreground = win32gui.GetForegroundWindow()
-            if self._mi_window_mode():
-                hwnd = self._preferred_main_hwnd(hwnds)
-            else:
-                hwnd = foreground if foreground in hwnds else self._preferred_main_hwnd(hwnds)
-            if hwnd is None:
-                self.append_log("[Roblox] Reconnect validation failed: the main client window "
-                                "(multi-instance) could not be resolved.")
-                return False
-            if win32gui.IsIconic(hwnd):
-                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-                time.sleep(0.3)
-            self._focus_window_hwnd(hwnd, max_attempts=5, sleep_between=0.1)
-            # The calibration decides the expected window mode. A relaunched
-            # client comes back windowed, and a fullscreen calibration would
-            # then click into the wrong place even though Auto Fullscreen is
-            # off — so fullscreen is restored here too.
-            want_fullscreen = (
-                bool(self.config.get("auto_roblox_fullscreen", False))
-                or bool(require_fullscreen)
-                or self._calibration_requires_fullscreen()
-            )
-            if want_fullscreen:
-                self._force_roblox_fullscreen()
-                if not self._roblox_monitor_filled(hwnd):
-                    # F11 may reach the freshly launched client before it is
-                    # ready to accept input; one delayed retry fixes that.
-                    time.sleep(0.6)
-                    self._force_roblox_fullscreen()
-            # A minimized/tiny client is never safe for calibrated coordinates.
-            monitor = win32api.MonitorFromWindow(hwnd, 2)
-            mr = win32api.GetMonitorInfo(monitor)["Monitor"]
-            wl, wt, wr, wb = win32gui.GetWindowRect(hwnd)
-            mw, mh = max(1, mr[2] - mr[0]), max(1, mr[3] - mr[1])
-            ready = (wr - wl) >= int(mw * 0.80) and (wb - wt) >= int(mh * 0.80)
-            if not ready:
-                win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
-                time.sleep(0.4)
-                wl, wt, wr, wb = win32gui.GetWindowRect(hwnd)
-                ready = (wr - wl) >= int(mw * 0.80) and (wb - wt) >= int(mh * 0.80)
-            fullscreen_ok = self._roblox_monitor_filled(hwnd) if want_fullscreen else True
-            if want_fullscreen and not fullscreen_ok:
-                self.append_log(
-                    "[Roblox] The active calibration expects a fullscreen client, but the window "
-                    "is still windowed - calibrated clicks may be off until it is restored.")
-            self.append_log(
-                f"[Roblox] Window validation after reconnect: {'ready' if ready else 'not ready'} "
-                f"({wr-wl}x{wb-wt}, monitor {mw}x{mh}"
-                + (", fullscreen" if fullscreen_ok and want_fullscreen else "") + ")")
-            return ready
-        except Exception as e:
-            self.error_logging(e, "Roblox reconnect window validation failed")
+        hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        if not hwnd or win32gui.GetForegroundWindow() != hwnd:
             return False
+        rect = get_client_rect_screen(hwnd)
+        if not rect:
+            return False
+        x, y, width, height = rect
+        autoit.mouse_move(x + width // 2, y + height // 2, speed=3)
+        return True
+
+    def _auto_fullscreen_enabled(self) -> bool:
+        return bool(self.config.get("auto_roblox_fullscreen", False)
+                    and not self.config.get("enable_idle_mode", False)
+                    and not self._windowed_preset_active())
+
+    def _windowed_preset_active(self) -> bool:
+        return str(self.config.get("calibration_preset_mode", "")).strip().casefold() == "windowed"
+
+    def _window_needs_maximize(self, hwnd) -> bool:
+        if not self._windowed_preset_active() or self.config.get("enable_idle_mode", False):
+            return False
+        style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        if style & win32con.WS_CAPTION != win32con.WS_CAPTION:
+            return False
+        return win32gui.GetWindowPlacement(hwnd)[1] != win32con.SW_SHOWMAXIMIZED
+
+    def _ensure_roblox_window_ready(self):
+        return self.ensure_roblox_window_state(reason="reconnect")
 
     def ensure_roblox_window_state(self, reason: str = "") -> bool:
-        """Full readiness check for calibrated actions: focus + geometry + mode.
+        from .coordinates import apply_calibrations, get_client_rect_screen
 
-        Roblox may restart into a small windowed client, the user may minimize
-        or shrink the window (or accidentally leave fullscreen when the
-        calibration was made windowed). Before important actions — and
-        periodically through activate_roblox_window — this helper verifies the
-        target window is foreground and covers its monitor (the calibrated
-        geometry), restoring/focusing/maximizing as needed. Never raises.
-        """
         try:
-            hwnds = self._find_roblox_hwnds()
-            if not hwnds:
-                return False
-            hwnd = self._preferred_main_hwnd(hwnds)
+            hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
             if hwnd is None:
                 return False
-            fixed = []
-            if win32gui.IsIconic(hwnd):
+            if self._window_needs_maximize(hwnd):
+                win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
+                for _ in range(8):
+                    if not win32gui.IsIconic(hwnd) and not self._window_needs_maximize(hwnd):
+                        break
+                    time.sleep(0.1)
+            elif win32gui.IsIconic(hwnd):
                 win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
                 time.sleep(0.3)
-                fixed.append("restored from minimized")
             if win32gui.GetForegroundWindow() != hwnd:
                 self._focus_window_hwnd(hwnd, max_attempts=5, sleep_between=0.1)
-                if win32gui.GetForegroundWindow() == hwnd:
-                    fixed.append("focused")
-            ready = self._window_geometry_ready(hwnd)
-            want_fullscreen = (
-                bool(self.config.get("auto_roblox_fullscreen", False))
-                or self._calibration_requires_fullscreen()
-            )
-            if not ready:
-                if want_fullscreen:
-                    self._force_roblox_fullscreen()
-                    fixed.append("fullscreen re-applied")
-                else:
-                    # Windowed calibration: the client must simply fill its
-                    # monitor again (maximize), F11 would invalidate geometry.
-                    win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
-                    time.sleep(0.4)
-                    if not self._window_geometry_ready(hwnd):
-                        monitor = win32api.MonitorFromWindow(hwnd, 2)
-                        left, top, right, bottom = win32api.GetMonitorInfo(monitor)["Monitor"]
-                        win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, left, top, right-left, bottom-top, win32con.SWP_SHOWWINDOW | win32con.SWP_FRAMECHANGED)
-                        time.sleep(0.35)
-                    fixed.append("window maximized")
-                ready = self._window_geometry_ready(hwnd)
-            elif want_fullscreen and not self._roblox_monitor_filled(hwnd):
-                # A maximized windowed client passes the 80% geometry check,
-                # but a fullscreen calibration still expects the real
-                # fullscreen client area. Snap it back before clicking.
+            if win32gui.GetForegroundWindow() != hwnd or not self._window_geometry_ready(hwnd):
+                return False
+            if self._auto_fullscreen_enabled() and not self._roblox_monitor_filled(hwnd):
                 self._force_roblox_fullscreen()
-                fixed.append("fullscreen restored for calibration")
-            if fixed:
-                try:
-                    self.append_log(
-                        "[Roblox] Window state fixed"
-                        + (f" for {reason}" if reason else "")
-                        + f": {', '.join(fixed)} -> {'ready' if ready else 'NOT ready'}"
-                    )
-                except Exception:
-                    pass
-            return ready
-        except Exception as e:
-            try:
-                self.error_logging(e, "ensure_roblox_window_state failed")
-            except Exception:
-                pass
+            rect = get_client_rect_screen(hwnd)
+            if rect and self.config.get("_calibration_runtime_rect") != list(rect):
+                apply_calibrations(self.config, rect)
+            return True
+        except Exception as error:
+            self.error_logging(error, f"Roblox window validation failed: {reason or 'foreground'}")
             return False
 
     def _window_geometry_ready(self, hwnd) -> bool:
-        """True when the window covers >=80% of its monitor in both axes."""
-        try:
-            monitor = win32api.MonitorFromWindow(hwnd, 2)
-            mr = win32api.GetMonitorInfo(monitor)["Monitor"]
-            wl, wt, wr, wb = win32gui.GetWindowRect(hwnd)
-            mw, mh = max(1, mr[2] - mr[0]), max(1, mr[3] - mr[1])
-            return (wr - wl) >= int(mw * 0.80) and (wb - wt) >= int(mh * 0.80)
-        except Exception:
+        from .coordinates import get_client_rect_screen
+
+        if win32gui.IsIconic(hwnd) or self._window_needs_maximize(hwnd):
             return False
+        rect = get_client_rect_screen(hwnd)
+        return bool(rect and rect[2] > 1 and rect[3] > 1)
 
     def _mi_window_mode(self) -> bool:
         """True when the Multiple-Instances preference is on."""
@@ -5841,15 +5693,7 @@ class ActionsMixin:
             print("Roblox window not found.")
             return
 
-        # Auto fullscreen / fullscreen calibration — try on each activate if
-        # not yet fullscreened. The cached flag is re-verified at most once a
-        # minute, so a manual exit from fullscreen is picked up again without
-        # extra F11 spam.
-        want_fullscreen = (
-            bool(self.config.get("auto_roblox_fullscreen", False))
-            or self._calibration_requires_fullscreen()
-        )
-        if want_fullscreen:
+        if self._auto_fullscreen_enabled():
             now_ts = time.time()
             if not getattr(self, "_roblox_fullscreened", False):
                 # Do not spam F11 when the last attempt just failed; the
@@ -5866,6 +5710,12 @@ class ActionsMixin:
                         self._force_roblox_fullscreen()
                 except Exception:
                     pass
+        if win32gui.GetForegroundWindow() == hwnd and not win32gui.IsIconic(hwnd):
+            from .coordinates import apply_calibrations, get_client_rect_screen
+
+            rect = get_client_rect_screen(hwnd)
+            if rect and self.config.get("_calibration_runtime_rect") != list(rect):
+                apply_calibrations(self.config, rect)
 
     def _roblox_monitor_filled(self, window_handle):
         """True when the window rectangle covers its monitor (3px tolerance)."""
@@ -5892,6 +5742,8 @@ class ActionsMixin:
         Only the foreground/current Roblox window is considered; secondary
         instances are never resized by this helper.
         """
+        if not self._auto_fullscreen_enabled():
+            return
         try:
             self._roblox_fullscreen_last_try = time.time()
             hwnds = self._find_roblox_hwnds()
@@ -5920,8 +5772,9 @@ class ActionsMixin:
                 self._roblox_fullscreened = True
                 return
 
-            style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
             self._focus_window_hwnd(hwnd, max_attempts=3, sleep_between=0.08)
+            if win32gui.GetForegroundWindow() != hwnd or not self._auto_fullscreen_enabled():
+                return
 
             # Preferred path: real fullscreen via F11, VERIFIED afterwards.
             # If the toggle did not fill the monitor it is undone immediately,
@@ -6321,15 +6174,6 @@ class ActionsMixin:
             autoit.mouse_click("left", posX, posY, 2, speed=2)
             time.sleep(0.1)
 
-    def get_scaled_coordinates(self, original_x, original_y):
-        original_width = 1920
-        original_height = 1080
-        current_width, current_height = pyautogui.size()
-
-        x_scale = current_width / original_width
-        y_scale = current_height / original_height
-        return int(original_x * x_scale), int(original_y * y_scale)
-
     def _get_auto_pop_biome_entry(self, biome_name):
         try:
             all_biomes = self.config.get("auto_pop_biomes", {})
@@ -6443,13 +6287,13 @@ class ActionsMixin:
                     if warp_enabled:
                         additional_wait_time *= 0.12
 
-                inventory_menu = self.config.get("inventory_menu", [36, 535])
-                inventory_close_button = self.config.get("inventory_close_button", [1418, 298])
-                items_tab = self.config.get("items_tab", [1272, 329])
-                search_bar = self.config.get("search_bar", [855, 358])
-                first_item_slot = self.config.get("first_item_inventory_slot_pos", [845, 460])
-                amount_box = self.config.get("amount_box", [594, 570])
-                use_button = self.config.get("use_button", [710, 573])
+                inventory_menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
+                inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
+                items_tab = self.config.get("items_tab", DEFAULT_CONFIG["items_tab"])
+                search_bar = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
+                first_item_slot = self.config.get("first_item_inventory_slot_pos", DEFAULT_CONFIG["first_item_inventory_slot_pos"])
+                amount_box = self.config.get("amount_box", DEFAULT_CONFIG["amount_box"])
+                use_button = self.config.get("use_button", DEFAULT_CONFIG["use_button"])
 
                 self.Global_MouseClick(*inventory_menu)
                 inventory_open = True

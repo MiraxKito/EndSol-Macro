@@ -5,7 +5,7 @@ export const RU_P4: Record<string, string> = {
     "ONLY USE THIS IF YOU ARE NON PHOTOSENSITIVE": "ИСПОЛЬЗУЙТЕ ТОЛЬКО ЕСЛИ У ВАС НЕТ ФОТОЧУВСТВИТЕЛЬНОСТИ",
     "Auto-Start Macro After Inactivity": "Автостарт макроса после бездействия",
     "Enable Idle Mode": "Включить режим простоя",
-    "Disable all automated actions except biome/aura detection and anti-afk.": "Отключает все автоматизации, кроме детекта биомов/аур и anti-afk.",
+    "Pause scheduled game actions. Biome and aura detection, Anti-AFK, Auto Reconnect and manual commands stay available.": "Приостанавливает запланированные игровые действия. Детект биомов и аур, Anti-AFK, Auto Reconnect и ручные команды остаются доступны.",
     "Idle timeout (minutes):": "Таймаут простоя (минуты):",
     "AZERTY Keyboard Mode (experimental)": "Раскладка AZERTY (эксперимент)",
     "Enable this if you currently using AZERTY keyboard layout :aga:": "Включите, если используете раскладку AZERTY :aga:",

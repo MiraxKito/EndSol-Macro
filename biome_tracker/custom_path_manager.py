@@ -361,7 +361,7 @@ def load_path_for_feature_meta(feature: str) -> tuple[list[dict], dict | None]:
 
     bundled = BUNDLED_PATHS_DIR / default_filename
     default_file = DEFAULT_PATHS_DIR / default_filename
-    if wanted in {"memory_match", "fishing", "potion_station"} or not default_file.is_file():
+    if wanted in {"memory_match", "fishing", "potion_station", "eden"} or not default_file.is_file():
         if bundled.is_file():
             default_file = bundled
     if not default_file.exists():
@@ -469,7 +469,7 @@ def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
     keys = set()
     buttons = set()
     point = None
-    playback_at = time.monotonic()
+    playback_at = time.perf_counter()
     try:
         rows = [(float(event["t"]), event) for event in events]
         rows.sort(key=lambda row: row[0])
@@ -482,22 +482,29 @@ def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
             moving = bool(keys.intersection({"w", "a", "s", "d"}))
             playback_at += (stamp - last) * (walk_multiplier if moving else 1)
             last = stamp
-            while can_run():
-                left = playback_at - time.monotonic()
-                if left <= 0:
-                    break
-                time.sleep(min(left, 0.03))
-            if not can_run():
-                return False
             if kind in {"key_down", "key_up"}:
                 if not key or "+" in key or key in {"f1", "f2", "f3", "f4", "windows", "left windows", "right windows"}:
                     continue
-                if kind == "key_down" and key not in keys:
-                    keyboard.press(key)
-                    keys.add(key)
-                elif kind == "key_up" and key in keys:
-                    keyboard.release(key)
-                    keys.remove(key)
+                if (kind == "key_down") == (key in keys):
+                    continue
+            left = playback_at - time.perf_counter()
+            # Python 3.10's Windows sleep can round up by a full timer tick.
+            while left > 0.020:
+                if not can_run():
+                    return False
+                time.sleep(min(left - 0.017, 0.03))
+                left = playback_at - time.perf_counter()
+            while left > 0:
+                time.sleep(0)
+                left = playback_at - time.perf_counter()
+            if not can_run():
+                return False
+            if kind == "key_down":
+                keyboard.press(key)
+                keys.add(key)
+            elif kind == "key_up":
+                keyboard.release(key)
+                keys.remove(key)
             elif kind in {"mouse_move", "mouse_down", "mouse_up", "mouse_wheel"}:
                 coordinates = (int(event.get("x", 0)), int(event.get("y", 0)))
                 if kind == "mouse_move" or coordinates != (0, 0):

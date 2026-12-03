@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import { isTrackedBiome } from "../data/biomes";
-import { looksLikeWebhookUrl, getWebhookWarning } from "../utils/webhookGuard";
+import { getWebhookWarning, looksLikeWebhookUrl, moveWebhookJoinRestriction, updateWebhookJoinRestriction } from "../utils/webhookGuard";
+import { useT } from "../i18n";
 
 const ROBLOX_USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
 
@@ -53,6 +54,7 @@ type BiomePingEntry = { id: string; type: "userid" | "roleid" };
 
 export default function WebhookPage() {
     const { config, saveConfig, error, biomeColors, biomeCatalog } = useConfig();
+    const t = useT();
     const [testing, setTesting] = useState(false);
     const [visible, setVisible] = useState<Record<number, boolean>>({});
     const [usernameCheck, setUsernameCheck] = useState<{ state: "idle" | "checking" | "ok" | "warn" | "fail"; message: string }>({ state: "idle", message: "" });
@@ -88,7 +90,13 @@ export default function WebhookPage() {
 
     if (!config) return <div style={{ padding: "20px" }}>Loading config...</div>;
 
-    const urls = (config.webhook_url && config.webhook_url.length > 0) ? config.webhook_url : [""];
+    const savedUrls = Array.isArray(config.webhook_url)
+        ? config.webhook_url.filter(value => typeof value === "string")
+        : [String(config.webhook_url || "")];
+    const urls = savedUrls.length ? savedUrls : [""];
+    const restrictedUrls: string[] = Array.isArray(config.webhook_rare_join_only_urls) ? config.webhook_rare_join_only_urls : [];
+    const disabledUrls: string[] = Array.isArray(config.webhook_disabled_urls) ? config.webhook_disabled_urls : [];
+    const dedicatedUrl = String(config.multi_instance_webhook_url || "");
     const biomes = config.biome_notifier || {};
     const biomePings: Record<string, BiomePingEntry> = config.biome_pings || {};
 
@@ -128,8 +136,9 @@ export default function WebhookPage() {
         return biomeColors[biome] || FALLBACK_BIOME_COLORS[biome] || "#9ca3af";
     }
 
-    const updateUrls = (newUrls: string[]) => {
-        saveConfig({ ...config, webhook_url: newUrls });
+    const updateUrls = (newUrls: string[], joinRestrictions = restrictedUrls, disabled = disabledUrls) => {
+        saveConfig({ ...config, webhook_url: newUrls, webhook_urls: newUrls,
+            webhook_rare_join_only_urls: joinRestrictions, webhook_disabled_urls: disabled });
     };
 
     const addUrl = () => updateUrls([...urls, ""]);
@@ -139,13 +148,19 @@ export default function WebhookPage() {
             delete next[i];
             return next;
         });
-        updateUrls(urls.filter((_: string, idx: number) => idx !== i));
+        const remaining = urls.filter((_: string, idx: number) => idx !== i);
+        const other = [...remaining, dedicatedUrl];
+        updateUrls(remaining, moveWebhookJoinRestriction(restrictedUrls, urls[i], "", other),
+            moveWebhookJoinRestriction(disabledUrls, urls[i], "", other));
     };
 
     const updateUrl = (i: number, val: string) => {
         const next = [...urls];
         next[i] = val;
-        updateUrls(next);
+        const otherUrls = urls.filter((_: string, idx: number) => idx !== i);
+        const other = [...otherUrls, dedicatedUrl];
+        updateUrls(next, moveWebhookJoinRestriction(restrictedUrls, urls[i], val, other),
+            moveWebhookJoinRestriction(disabledUrls, urls[i], val, other));
     };
 
     const toggleVisible = (i: number) => {
@@ -275,8 +290,9 @@ export default function WebhookPage() {
                                     fontSize: "12px",
                                     padding: "4px 8px",
                                 }}
-                                placeholder="User/Role ID"
-                                value={pingEntry.id}
+                                placeholder={t("Discord IDs, comma-separated")}
+                                title={t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}
+                                value={String(pingEntry.id || "")}
                                 onChange={(e) => updateBiomePing(biome, "id", e.target.value)}
                             />
 
@@ -384,6 +400,28 @@ export default function WebhookPage() {
                             <button className="btn-remove" onClick={() => removeUrl(i)}>
                                 ×
                             </button>
+                            <div className="webhook-options">
+                                <label className="webhook-join-option">
+                                    <input
+                                        type="checkbox"
+                                        aria-label={`${t("Join Server only for rare biomes")} (${t("Webhook URL")} ${i + 1})`}
+                                        disabled={!url.trim()}
+                                        checked={restrictedUrls.includes(url.trim())}
+                                        onChange={(e) => updateUrls(urls, updateWebhookJoinRestriction(restrictedUrls, url, e.target.checked))}
+                                    />
+                                    {t("Join Server only for rare biomes")}
+                                </label>
+                                <label className="webhook-join-option">
+                                    <input
+                                        type="checkbox"
+                                        aria-label={`${t("Enabled")} (${t("Webhook URL")} ${i + 1})`}
+                                        disabled={!url.trim()}
+                                        checked={!disabledUrls.includes(url.trim())}
+                                        onChange={(e) => updateUrls(urls, restrictedUrls, updateWebhookJoinRestriction(disabledUrls, url, !e.target.checked))}
+                                    />
+                                    {t("Enabled")}
+                                </label>
+                            </div>
                         </div>
                     ))}
                 </div>
