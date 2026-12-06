@@ -8,7 +8,7 @@
 
 Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · Sol's Sim sandbox · Memory Match · Quest Board · Fishing · Potion Crafting · Multi-instance main/secondary windows
 
-[Download](https://github.com/MiraxKito/EndSol-Macro/releases/latest) · [Report an issue](https://github.com/MiraxKito/EndSol-Macro/issues) · [Discussions](https://github.com/MiraxKito/EndSol-Macro/discussions)
+[Download](https://github.com/MiraxKito/EndSol-Macro/releases/latest) · [EndSol Discord](https://discord.gg/JxWAVRY8Xj) · [GitHub Issues](https://github.com/MiraxKito/EndSol-Macro/issues) · [Discussions](https://github.com/MiraxKito/EndSol-Macro/discussions)
 
 <p align="center"><img width="971" height="513" alt="image" src="https://github.com/user-attachments/assets/5c362477-af4e-4aea-9d40-704cb3380ad0" /></p>
 
@@ -29,6 +29,7 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 - **Memory Match** — auto-plays the Memory Match minigame: reveals tiles, remembers items and quantities as images (no OCR for tiles, including white/gray items), prioritizes high-value rewards, and verifies every pair.
 - **Quest Board** — accepts or dismisses quests according to your preferences, tolerant to OCR noise.
 - **Fishing** — fully automatic fishing with selling, merchant runs and failsafes.
+- **Auto Jake Craft** — stand near Jake with his workshop closed for Full busy mode. Scheduled mode walks to Jake, adds ingredients, and returns to spawn. It supports a custom route.
 - **Daily Check-In** — claims the Sol's RNG daily check-in automatically right after the reset (00:00 UTC).
 - **Custom paths** — record your own walk routes (fishing spot, obby, egg routes, Memory Match, Quest Board, crafting station); playback compensates for the walk-speed mode automatically.
 - **Potion Crafting** — rebuilt for the new (Eon 1-23) crafting UI: Simple mode drives the Auto button safely (state is detected and switched with verification) and clicks Add Everything + Craft; Full-time or Partial occupancy (the macro walks to the station on a schedule, crafts for the set duration, then resets back to spawn). Recording mode stays as a fallback.
@@ -56,9 +57,11 @@ Biome tracking · Discord webhooks · Sol's Book wiki (incl. Achievements) · So
 - **Remote control** — Discord bot integration: check status and control the macro from your phone.
 - **Status page** — feature schedule, per-module states and runtime diagnostics.
 
-- **Window state auto-repair** — a Windowed calibration maximizes the main Roblox window through Windows when it opens small or minimized. For Fullscreen calibrations, enable Roblox auto-fullscreen if you want the macro to enter fullscreen.
+- **Window mode** — presets use their saved Fullscreen or Windowed mode. For custom calibrations, **Make Roblox instance on fullscreen** on uses fullscreen and off uses a maximized window. The macro checks the mode on start, reconnect and focus, and warns if the window geometry differs from the saved coordinates.
 
 ## Installation
+
+Windows 10 and Windows 11 desktop builds use Microsoft Edge WebView2. If the runtime is missing, install [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ### Ready EXE (recommended)
 
@@ -92,6 +95,7 @@ See [BUILD_EXE.md](BUILD_EXE.md) for build details.
 
 - Windows OCR is used to read game text — run Windows in your display language and keep the game in **English**.
 - The built-in presets are for **1920×1080, 100% scaling**. Choose **Windowed** for a maximized Roblox window with the Windows taskbar visible.
+- Use an imported calibration only with the same window geometry and display scaling. To troubleshoot reconnect, verify the Start button on the game's landing screen in that mode.
 - Use of automation may violate Roblox ToS — use at your own risk on your own account.
 - Never share your `config.json`: it contains your Discord webhook URL and bot token.
 
@@ -110,7 +114,7 @@ Running a non-standard setup (different resolution, scaling, or window mode)? Sh
 
 ## ✔ Safety
 
-EndSol Macro does not contain any virus or tracker. Feel free to scan the files at [VirusTotal](https://www.virustotal.com/gui/home/upload). If you see Windows Defender screen, just click "See more" and Run anyway", it is just because of unsigned exe file (buying of digital license is not what I can do now).
+Download the EXE from the official GitHub Releases page. Before running a signed build, open **Properties → Digital Signatures** and verify the publisher. An unsigned build can be blocked by Windows 11 Smart App Control. Microsoft Defender SmartScreen can also warn about a new signed build while it establishes reputation. If Windows blocks the download or launch, keep protection enabled and use a release with a verified publisher. [Smart App Control](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview) · [SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
 ## 💜 Support
 

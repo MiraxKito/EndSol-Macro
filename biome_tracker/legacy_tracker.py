@@ -8,6 +8,7 @@ from .mixin_recorder import RecorderMixin
 from .mixin_memory_match import MemoryMatchMixin
 from .mixin_quest_board import QuestBoardMixin
 from .mixin_extras import ExtrasMixin
+from .jake_craft import JakeCraftMixin
 
 class LegacyBiomeTracker(
     LifecycleMixin,
@@ -20,5 +21,6 @@ class LegacyBiomeTracker(
     MemoryMatchMixin,
     QuestBoardMixin,
     ExtrasMixin,
+    JakeCraftMixin,
 ):
     pass

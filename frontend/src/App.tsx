@@ -19,6 +19,7 @@ import MerchantPage from "./pages/MerchantPage";
 import AutoPopBuffPage from "./pages/AutoPopBuffPage";
 import AurasPage from "./pages/AurasPage";
 import PotionCraftPage from "./pages/PotionCraftPage";
+import JakeCraftPage from "./pages/JakeCraftPage";
 import StatusPage from "./pages/StatusPage";
 import StatsPage from "./pages/StatsPage";
 import SolsBookPage from "./pages/SolsBookPage";
@@ -84,6 +85,7 @@ const pages: Record<string, React.ComponentType<{ active?: boolean }>> = {
   movements: MovementsPage,
   custompaths: CustomPathsPage,
   potioncraft: PotionCraftPage,
+  jakecraft: JakeCraftPage,
   stats: StatsPage,
   solbook: SolsBookPage,
   solsim: SolSimPage,

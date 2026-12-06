@@ -34,29 +34,30 @@ class RecorderMixin:
 
     # ── Camera alignment ─────────────────────────────────────────────
     def align_camera(self):
-        def _align():
-            self.activate_roblox_window()
-            hwnd = win32gui.GetForegroundWindow()
-            rect = get_client_rect_screen(hwnd) if hwnd and self.is_roblox_focused() else None
-            if not rect:
-                return
-            print("[Camera] Aligning camera...")
-            collections_btn = self.config.get("collections_button", [0, 0])
-            exit_collections_btn = self.config.get("exit_collections_button", [0, 0])
+        self.activate_roblox_window()
+        hwnd = win32gui.GetForegroundWindow()
+        rect = get_client_rect_screen(hwnd) if hwnd and self.is_roblox_focused() else None
+        if not rect:
+            return {"success": False, "error": "Could not focus Roblox."}
+        points = [self.config.get("collections_button"), self.config.get("exit_collections_button")]
+        if not all(valid_client_point(point, rect) for point in points):
+            return {"success": False, "error": "Check the Collections and Exit Collections calibrations."}
 
-            if valid_client_point(collections_btn, rect):
-                autoit.mouse_click("left", collections_btn[0], collections_btn[1])
-                time.sleep(0.3)
+        def window_ready():
+            return win32gui.GetForegroundWindow() == hwnd and get_client_rect_screen(hwnd) == rect
 
-            if valid_client_point(exit_collections_btn, rect):
-                autoit.mouse_click("left", exit_collections_btn[0], exit_collections_btn[1])
-                time.sleep(0.3)
+        print("[Camera] Aligning camera...")
+        for point in points:
+            if not window_ready():
+                return {"success": False, "error": "The Roblox window changed during camera alignment."}
+            autoit.mouse_click("left", *point, speed=0)
+            time.sleep(0.3)
 
-            if self._drag_roblox_camera(exit_collections_btn, time.sleep, 0.1):
-                time.sleep(0.2)
-                print("[Camera] Alignment finished.")
-
-        threading.Thread(target=_align, daemon=True).start()
+        if not window_ready() or not self._drag_roblox_camera(points[-1], time.sleep, 0.1):
+            return {"success": False, "error": "The Roblox window changed during camera alignment."}
+        time.sleep(0.2)
+        print("[Camera] Alignment finished.")
+        return {"success": True}
 
     # ── Recording ────────────────────────────────────────────────────
     def start_recording_path(self, *, custom=False):

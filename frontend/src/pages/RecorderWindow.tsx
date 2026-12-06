@@ -181,10 +181,8 @@ export default function RecorderWindow({ initialMode, onClose }: RecorderWindowP
         setStatusMsg("Aligning...");
         setIsReplaying(true); // Lock UI
         try {
-            if (window.pywebview && window.pywebview.api) {
-                await window.pywebview.api.align_camera();
-            }
-            setStatusMsg("Aligned!");
+            const result = await window.pywebview?.api.align_camera();
+            setStatusMsg(result?.success ? "Aligned!" : (result?.error || "Could not align the camera."));
         } catch (e) {
             setStatusMsg(`Error: ${e} `);
         } finally {

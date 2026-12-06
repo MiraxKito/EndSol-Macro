@@ -31,9 +31,23 @@ def webhook_mentions(value, default_type="userid"):
 
 
 def webhook_allowed_mentions(content):
+    if content == "@everyone":
+        return {"parse": ["everyone"]}
     users = list(dict.fromkeys(re.findall(r"<@([0-9]{1,20})>", content)))
     roles = list(dict.fromkeys(re.findall(r"<@&([0-9]{1,20})>", content)))
-    return {"parse": ["everyone"] if content == "@everyone" else [], "users": users, "roles": roles}
+    return {"parse": [], "users": users, "roles": roles}
+
+
+def biome_webhook_content(config, biome, event_type, message_type):
+    if event_type != "start" or message_type == "Test":
+        return ""
+    if biome in {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}:
+        return "@everyone"
+    pings = config.get("biome_pings")
+    entry = pings.get(biome) if isinstance(pings, dict) else None
+    if isinstance(entry, dict):
+        return webhook_mentions(entry.get("id"), str(entry.get("type") or "userid").strip().lower())
+    return webhook_mentions(entry)
 
 
 def webhook_join_link(config, webhook_url, server_link, *, rare_biome=False):
@@ -63,15 +77,11 @@ _RARITY_FRAGMENT_PATTERNS = (
     re.compile(r"\b1\s*/\s*[\d.,]+\b"),
     re.compile(r"\b1\s+in\s+[\d.,]+\b", re.IGNORECASE),
 )
+_AURA_ODDS_RE = re.compile(r"\b1\s*(?:/|in\s+)\s*[\d,]+", re.I)
 
 
 def _strip_rarity_fragments(text):
-    """Remove "1 in N" / "1/N" chance fragments from a source blurb.
-
-    Rarity numbers belong in the Rarity / Native webhook lines only; the
-    Source line must describe WHERE an aura comes from, never repeat its
-    odds (e.g. "From Oblivion Potion (1 in 100)" -> "From Oblivion Potion").
-    """
+    """Remove a chance already displayed on the Rarity line."""
     out = str(text or "")
     for pattern in _RARITY_FRAGMENT_PATTERNS:
         out = pattern.sub("", out)
@@ -127,72 +137,72 @@ def _clean_obtainment_text(text) -> str:
 
 
 def _aura_source_condition_lines(aura_info, cls_type: str):
-    """
-    Build complementary Source / Condition webhook lines for an aura.
-
-    Source    = where the aura comes from (biome, workshop, potion, event...).
-    Condition = an extra rule that is NOT already stated by the Source line,
-                so the two sections never repeat the same phrase.
-
-    Returns (source_text, condition_text); either may be "".
-    """
     info = aura_info if isinstance(aura_info, dict) else {}
     obtainment = _clean_obtainment_text(info.get("obtainment"))
     obtain_low = obtainment.lower()
+    if "obtainment not verified" in obtain_low or "obtainment details unavailable" in obtain_low:
+        obtainment = obtain_low = ""
     excl_list = info.get("exclusive_biome") if isinstance(info.get("exclusive_biome"), list) else []
     excl = str(excl_list[0]).strip() if excl_list and excl_list[0] not in (None, "", "None") else ""
     native_list = info.get("native_biome") if isinstance(info.get("native_biome"), list) else []
     native = str(native_list[0]).strip() if native_list and native_list[0] not in (None, "", "None") else ""
-    native_rarity = info.get("native_rarity")
     cls_type = str(cls_type or "normal").strip().lower()
-
-    # Legacy raw values like "CYBERSPACE UNAFFECTED BY LUCK": the suffix is a
-    # rule, not a place — split it into the Condition line.
-    luck_exempt = bool(info.get("luck_exempt"))
+    luck_exempt = bool(info.get("luck_exempt") or info.get("luck_exempt_note"))
     if excl and "UNAFFECTED BY LUCK" in excl.upper():
         luck_exempt = True
         excl = re.sub(r"UNAFFECTED BY LUCK", "", excl, flags=re.IGNORECASE).strip(" -–—")
-    if info.get("luck_exempt_note"):
-        luck_exempt = True
+    luck_rule = "Unaffected by luck boosts" if luck_exempt else ""
 
-    # Biome-exclusive: Source names the world. The in-biome chance is
-    # reported by the Exclusive Rarity line, never here.
+    if obtain_low.startswith("limited") and "from " in obtain_low:
+        # Limited auras can also come from a potion with separate odds.
+        return f"👑 {obtainment}", ""
+
     if excl:
-        if luck_exempt:
-            return f"🌀 Exclusive to {excl}", "Unaffected by luck boosts"
-        if "breakthrough" in obtain_low or " bt" in f" {obtain_low} " or obtain_low.endswith(" bt"):
-            return f"🌀 Exclusive to {excl}", "Breakthrough rolls don't apply"
-        return f"🌀 Exclusive to {excl}", ""
+        rules = [luck_rule] if luck_rule else []
+        if re.search(r"\b(?:cannot|can't|can not|does not|no)\b[^.;]{0,40}\b(?:breakthrough|bt)\b", obtain_low):
+            rules.append("Breakthrough rolls don't apply")
+        if obtainment and not obtain_low.startswith(("exclusive to", "native to", "limited")) and not re.match(
+            r"^1\s*(?:in\s+|/)\s*\d", obtain_low
+        ):
+            if excl.lower() in obtain_low:
+                return f"🌀 {_strip_rarity_fragments(obtainment)}", ""
+            rules.insert(0, _strip_rarity_fragments(obtainment))
+        return f"🌀 Exclusive to {excl}", " · ".join(rules)
 
-    # Biome-native: Source names the world only. The boosted chance is
-    # reported by the dedicated Native line, never repeated here.
     if native:
-        return f"🌐 Native to {native}", ""
+        source = "" if _parse_rarity_value(info.get("native_rarity")) else f"🌐 Native to {native}"
+        if re.search(r"\bonly rolls? while\b", obtain_low):
+            return source, obtainment
+        return source, luck_rule
 
     if cls_type == "crafted" or any(k in obtain_low for k in ("craft", "workshop", "jake")):
-        return (f"🔨 {_strip_rarity_fragments(obtainment)}" if obtainment else "🔨 Crafted at Jake's Workshop",
-                "Cannot be rolled — craft only")
+        detail = obtainment
+        if _parse_rarity_value(info.get("rarity")) and len(_AURA_ODDS_RE.findall(obtainment)) == 1:
+            detail = _strip_rarity_fragments(detail)
+        return (f"🔨 {detail}" if detail else "🔨 Crafted at Jake's Workshop", "")
 
     if cls_type == "potion_required" or "potion" in obtain_low:
-        return (f"🧪 {_strip_rarity_fragments(obtainment)}" if obtainment else "🧪 Requires a potion",
-                "Only rolls while the potion is active")
+        detail = obtainment
+        if _parse_rarity_value(info.get("rarity")) and len(_AURA_ODDS_RE.findall(obtainment)) == 1:
+            detail = _strip_rarity_fragments(detail)
+        if "unaffected by luck" in obtain_low or "not affected by luck" in obtain_low:
+            luck_rule = ""
+        return (f"🧪 {detail}" if detail else "🧪 Requires a potion", luck_rule)
 
     if cls_type == "shop" or any(k in obtain_low for k in ("shop", "buy", "purchase", "merchant")):
-        return (f"🏪 {_strip_rarity_fragments(obtainment)}" if obtainment else "🏪 Shop purchase",
-                "Purchased, not rolled")
+        return (f"🏪 {_strip_rarity_fragments(obtainment)}" if obtainment else "🏪 Shop purchase", "")
 
     if cls_type == "quest_reward" or "quest" in obtain_low:
         return (f"🎁 {_strip_rarity_fragments(obtainment)}" if obtainment else "🎁 Quest reward", "")
 
     if cls_type == "event_exclusive" or "event" in obtain_low or "limited" in obtain_low:
-        return (f"👑 {_strip_rarity_fragments(obtainment)}" if obtainment else "👑 Limited event aura",
-                "Available only during its event window")
+        return (f"👑 {_strip_rarity_fragments(obtainment)}" if obtainment else "👑 Limited event aura", "")
 
     if cls_type == "limbo" or "limbo" in obtain_low:
         return "🌑 Limbo-exclusive aura", ""
 
     if cls_type == "breakthrough" or "breakthrough" in obtain_low:
-        return "🎲 Any biome (Breakthrough roll)", "Only obtainable through Breakthrough"
+        return "🎲 Breakthrough roll", ""
 
     if "standard roll" in obtain_low or "any biome" in obtain_low:
         return "🎲 Any biome (standard roll)", ""
@@ -204,20 +214,7 @@ def _aura_source_condition_lines(aura_info, cls_type: str):
 
 
 def _aura_rarity_lines(aura_info, cls_type, rarity_value, rarity_name_field):
-    """
-    Build the Rarity / Exclusive Rarity / Native webhook lines for an aura.
-
-    Rules (v1.0.5):
-      - Numeric rarity is ONLY ever shown in a rarity line, never inside
-        Source or Native.
-      - Biome-exclusive auras (e.g. Astraios, only in SINGULARITY) report
-        their single chance as "Exclusive Rarity" instead of "Rarity".
-      - Native auras with both a normal and a boosted chance show the
-        normal chance as "Rarity" and the boosted chance on a separate
-        "Native" line together with its biome/time requirement.
-      - Crafted/potion/... auras without a numeric rarity simply get no
-        rarity line; Source still explains how they are obtained.
-    """
+    """Display general odds and any distinct native odds."""
     info = aura_info if isinstance(aura_info, dict) else {}
     excl_list = info.get("exclusive_biome") if isinstance(info.get("exclusive_biome"), list) else []
     excl = str(excl_list[0]).strip() if excl_list and excl_list[0] not in (None, "", "None") else ""
@@ -227,8 +224,11 @@ def _aura_rarity_lines(aura_info, cls_type, rarity_value, rarity_name_field):
     cls_type = str(cls_type or "normal").strip().lower()
     is_exclusive = bool(excl) or cls_type == "biome_exclusive"
 
+    source_has_own_odds = cls_type in {"crafted", "potion_required"} and len(
+        _AURA_ODDS_RE.findall(str(info.get("obtainment") or ""))
+    ) > 1
     lines = []
-    if rarity_value is not None:
+    if rarity_value is not None and not source_has_own_odds:
         label = "Exclusive Rarity" if is_exclusive else "Rarity"
         line = f"> **{label}:** 1 in {rarity_value:,}"
         if rarity_name_field and isinstance(rarity_name_field, str) and rarity_name_field.strip():
@@ -689,13 +689,7 @@ class WebhookMixin:
         if unix_ts is None:
             unix_ts = int(time.time())
         timestamp_title = f"<t:{unix_ts}:F> (<t:{unix_ts}:R>)"
-        content = ""
-
-        # Per-biome individual ping support
-        biome_pings = self.config.get("biome_pings", {})
-        biome_ping_entry = biome_pings.get(biome, {})
-        ping_id = str(biome_ping_entry.get("id", "") or "").strip()
-        ping_type = str(biome_ping_entry.get("type", "userid") or "userid").strip().lower()
+        content = biome_webhook_content(self.config, biome, event_type, message_type)
 
         # Classify the biome and load all custom fields before building the
         # message. These values must exist for both start and end events.
@@ -734,12 +728,6 @@ class WebhookMixin:
             join_link = webhook_join_link(self.config, webhook_url, private_server_link, rare_biome=is_rare)
             if join_link:
                 join_section = f"> ### **[Join Server]({join_link})**"
-
-        if event_type == "start" and message_type != "Test":
-            if biome in {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}:
-                content = "@everyone"
-            else:
-                content = webhook_mentions(ping_id, ping_type)
 
         def _without_duplicate_title(text, title):
             """Keep custom rare copy, but never print its title twice."""
@@ -805,7 +793,7 @@ class WebhookMixin:
             if custom_rare and (is_rare or is_admin or is_event):
                 unique_title = (user_rare_overrides.get("title_start") if user_rare_overrides else None) or (custom_rare.get("title_start") if custom_rare else None)
                 unique_desc = (user_rare_overrides.get("desc_start") if user_rare_overrides else None) or (custom_rare.get("desc_start") if custom_rare else None)
-                unique_desc = self._fill_rare_biome_facts(biome_meta, unique_desc, biome)
+                unique_desc = self._fill_rare_biome_facts(biome_meta, str(unique_desc or "")[:3500], biome)
 
                 has_custom = bool(custom_title_value or custom_description_value)
 
@@ -826,7 +814,7 @@ class WebhookMixin:
                     # Original message — use RARE_BIOME_CUSTOM directly
                     parts = [timestamp_title, f"> ## {unique_title}"]
                     if unique_desc:
-                        desc_lines = unique_desc.strip().splitlines()
+                        desc_lines = str(unique_desc).strip().splitlines()
                         heading_lower = " ".join(str(unique_title or "").split()).casefold()
                         for line in desc_lines:
                             raw = line.strip()
@@ -897,7 +885,7 @@ class WebhookMixin:
                 else:
                     parts = [timestamp_title, f"> ## {unique_title}"]
                     if unique_desc:
-                        desc_lines = unique_desc.strip().splitlines()
+                        desc_lines = str(unique_desc).strip().splitlines()
                         heading_lower = " ".join(str(unique_title or "").split()).casefold()
                         for line in desc_lines:
                             raw = line.strip()
@@ -924,7 +912,10 @@ class WebhookMixin:
                 embed_color = int(str(color_override).replace("#", "").replace("0x", ""), 16)
             except (TypeError, ValueError):
                 pass
-        return {"description": description, "color": embed_color, "content": content}
+        if len(description) > 4000:
+            suffix = f"\n\n{join_section}" if join_section else ""
+            description = description[:4000 - len(suffix)].rstrip() + suffix
+        return {"description": description, "color": int(embed_color or 0) & 0xFFFFFF, "content": content}
 
     def _post_alert_embed(self, url, content, embed, label, attachments=()):
         with_files = dict(embed)
@@ -962,10 +953,13 @@ class WebhookMixin:
             self.append_log(f"Sent {label} to webhook")
         else:
             self.append_log(f"Webhook rejected for {label}: HTTP {response.status_code}")
+        return response.status_code if response is not None else None
 
     def send_webhook(self, biome, message_type, event_type, screenshot_path=None):
         biome = canonical_biome_name(biome)
         if biome not in self.biome_data:
+            return
+        if str(message_type).casefold() == "none" and biome not in WEBHOOK_SPECIAL_MESSAGE_BIOMES:
             return
         urls = self.get_webhook_list()
 
@@ -973,12 +967,8 @@ class WebhookMixin:
             self.append_log("Webhook URL is missing/not included in the config")
             return
 
-        # Only rare and developer/admin biomes use the special custom embeds.
-        # Ordinary weather/event biomes obey their per-biome Message/None setting.
-        if message_type == "None" and biome not in WEBHOOK_SPECIAL_MESSAGE_BIOMES:
-            return
-
         biome_info = self.biome_data.get(biome, {})
+        rare_start = event_type == "start" and (biome in rare_biomes or biome_info.get("category") == "rare")
         current_utc_time = discord_timestamp()
         unix_ts = int(time.time())
         icon_url = MACRO_FOOTER_ICON_URL
@@ -1003,13 +993,27 @@ class WebhookMixin:
             attachments.append(("image", "biome-screenshot.png", screenshot_path))
 
         for webhook_url in urls:
+            label = f"{biome} - {event_type}"
             try:
                 built = self.build_biome_webhook_description(
                     biome, event_type, message_type, unix_ts=unix_ts, webhook_url=webhook_url
                 )
                 alert = {**embed, "description": built["description"], "color": built["color"]}
-                self._post_alert_embed(webhook_url, built["content"], alert, f"{biome} - {event_type}", attachments)
-            except requests.exceptions.RequestException as error:
+            except Exception as error:
+                self.append_log(f"Could not format {label}: {type(error).__name__}")
+                if not rare_start:
+                    continue
+                alert = None
+            try:
+                status = self._post_alert_embed(webhook_url, built["content"], alert, label, attachments) if alert else 400
+                if rare_start and status == 400:
+                    link = webhook_join_link(self.config, webhook_url, self.config.get("private_server_link"), rare_biome=True)
+                    description = f"**Rare biome started: {biome_display_name(biome)}**"
+                    if link:
+                        description += f"\n[Join Server]({link})"
+                    content = biome_webhook_content(self.config, biome, event_type, message_type)
+                    self._post_alert_embed(webhook_url, content, {**embed, "description": description}, label)
+            except Exception as error:
                 self.append_log(f"Failed to send {biome} - {event_type}: {type(error).__name__}")
 
     def send_merchant_webhook(self, merchant_name, screenshot_path=None, source="ocr", *, screenshot=None):
@@ -1192,6 +1196,8 @@ class WebhookMixin:
         if real_key and isinstance(aura_info, dict) and aura_info:
             rarity_name_field = aura_info.get("rarity_name") if isinstance(aura_info, dict) else None
             source_text, condition_text = _aura_source_condition_lines(aura_info, _cls_type)
+            source_text = source_text if len(source_text) <= 350 else source_text[:347].rstrip() + "…"
+            condition_text = condition_text if len(condition_text) <= 350 else condition_text[:347].rstrip() + "…"
             source_line = f"> **Source:** {source_text}" if source_text else ""
             condition_line = f"> **Condition:** 🔒 {condition_text}" if condition_text else ""
 
@@ -1211,16 +1217,6 @@ class WebhookMixin:
             _detail_parts = [*rarity_lines]
             if source_line:
                 _detail_parts.append(source_line)
-            # Obtainment stays: exclusive/native auras otherwise show only the
-            # biome. The long "About" blurb was removed on request.
-            obtainment_text = _clean_obtainment_text(aura_info.get("obtainment"))
-            if obtainment_text.lower().startswith("native to ") or "obtainment not verified" in obtainment_text.lower():
-                obtainment_text = ""
-            already_shown = f"{source_text} {condition_text}".lower()
-            if obtainment_text and obtainment_text.lower()[:48] not in already_shown:
-                if len(obtainment_text) > 300:
-                    obtainment_text = obtainment_text[:297].rstrip() + "…"
-                _detail_parts.append(f"> **Obtainment:** 📜 {obtainment_text}")
             if condition_line:
                 _detail_parts.append(condition_line)
             description = f"> ## ✨ Aura equipped: {aura_name}\n" + "\n".join(_detail_parts)
@@ -1258,7 +1254,6 @@ class WebhookMixin:
         color = 0xffffff
         real_key, aura_info = self._resolve_aura_info_for_webhook(aura_name)
 
-        obtainment_field = aura_info.get("obtainment") if isinstance(aura_info, dict) else None
         data_rarity = aura_info.get("rarity") if isinstance(aura_info, dict) else None
         rarity_value = _parse_rarity_value(rarity) if rarity is not None else _parse_rarity_value(data_rarity)
         minimum_value = _parse_rarity_value(self.config.get("aura_webhook_minimum_rarity", "0"))

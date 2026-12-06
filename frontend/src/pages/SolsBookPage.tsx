@@ -142,31 +142,6 @@ const canonicalRarity = (raw: any) => {
 const entryRarityType = (info: Entry) =>
   canonicalRarity(info?.category || info?.rarity_name || (info?.rarity ? rarityClass(info.rarity) : "Other"));
 
-/** Numbers that already sit on the dedicated Rarity line (the global odds and
- *  the in-biome odds) are stripped from prose so the same figure never shows
- *  up twice — but potion/craftable per-source odds are kept whole, those only
- *  live in the prose. */
-const stripShownRarities = (s: string, e: Entry) => {
-  const forms = new Set<string>();
-  const g = Number(e?.rarity);
-  if (Number.isFinite(g) && g > 0) { forms.add(fmtNum(g)); forms.add(String(g)); }
-  const nr = Number(e?.native_rarity);
-  if (Number.isFinite(nr) && nr > 0) { forms.add(fmtNum(nr)); forms.add(String(nr)); }
-  let out = String(s || "");
-  for (const form of forms) {
-    const esc = form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    out = out.replace(new RegExp(`\\(?\\s*1\\s*(?:in|/)\\s*${esc}\\s*\\)?`, "gi"), "");
-  }
-  return out
-    .replace(/\(\s*\)/g, "")
-    .replace(/\s{2,}/g, " ")
-    .replace(/\s+([,.;:])/g, "$1")
-    .replace(/^[\s,.;:]+/, "")
-    .trim();
-};
-
-/** Deterministic variant picker — the same aura always reads the same way,
- *  while different auras don't all repeat one template sentence. */
 const hashName = (s: string) => {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
@@ -174,114 +149,48 @@ const hashName = (s: string) => {
 };
 const pick = <T,>(variants: T[], seed: string): T => variants[hashName(seed) % variants.length];
 
-/** "How to get it" — the condition prose. Numbers already shown on the
- *  Rarity line or in the biome sentence are stripped; crafted/potion auras
- *  keep every number because their per-source odds only exist here. The
- *  biome detail itself is left to biomeStory() so the two never repeat. */
-const obtainmentProse = (e: Entry, name: string) => {
-  const raw = String(e?.obtainment || "").trim();
-  if (isCraftableAura(e) || isPotionAura(e) || e?.rarity_is_potion) {
-    return raw || (isCraftableAura(e) ? "Crafted at Jake's Workshop — not rolled." : "Fixed-chance potion roll — luck does not touch it.");
+const auraObtainment = (e: Entry) => {
+  const raw = String(e.obtainment || "").trim();
+  if (isCraftableAura(e)) return raw || "Craft at Jake's Workshop.";
+  if (isPotionAura(e) || e.rarity_is_potion) return raw || "Fixed-chance potion roll.";
+  if (/^limited\b/i.test(raw)) {
+    const value = raw.replace(/^limited[\s:—-]*/i, "");
+    const details = value.startsWith("(") && value.endsWith(")") ? value.slice(1, -1) : value;
+    const event = details.replace(/\(limited\)/gi, "").replace(/\s{2,}/g, " ").trim();
+    return event ? `Limited event: ${event.replace(/\.$/, "")}.` : "Limited event aura.";
   }
-  const lower = raw.toLowerCase();
-  if (lower.startsWith("limited") || (/\bevent\b/.test(lower) && !lower.startsWith("exclusive to"))) {
-    const detail = stripShownRarities(raw, e)
-      .replace(/\(limited\)/gi, "")
-      .replace(/^limited\s*[:—-]?\s*/i, "")
-      .replace(/^\(+/, "").replace(/\)+$/, "")
-      .replace(/\(\s*\)/g, " ")
-      .replace(/\s{2,}/g, " ")
-      .trim();
-    return pick([
-      `A limited event aura — ${detail || "available only while its event runs"}.`,
-      `Event gear — ${detail || "it only drops during its season"}.`,
-    ], name);
+  const native = Array.isArray(e.native_biome) ? e.native_biome : [];
+  const nativeName = native[0] && native[0] !== "None" ? prettyName(native[0]) : "";
+  const exclusive = Array.isArray(e.exclusive_biome) ? String(e.exclusive_biome[0] || "") : "";
+  const worlds = new Set<string>();
+  if (exclusive && exclusive !== "None") exclusive.split(/\s+OR\s+/i).map(prettyName).forEach(world => worlds.add(world));
+  if (Array.isArray(e.exclusive_biomes)) e.exclusive_biomes.map(prettyName).filter(Boolean).forEach(world => worlds.add(world));
+  const location = Array.from(worlds).join(" or ");
+  const generic = !raw || /^(?:(?:any biome|standard roll)(?: \(standard roll\))?\.?|obtainment (?:details unavailable|not verified)\.?)$/i.test(raw);
+  if (location) {
+    if (/^exclusive to\b/i.test(raw)) {
+      const rate = Number(e.rarity);
+      const note = /cannot be rolled through breakthrough/i.test(raw) ? " Breakthrough does not apply." : "";
+      const method = raw.replace(/\s*[;·]\s*cannot be rolled through breakthrough.*$/i, "").replace(/\.$/, "");
+      const odds = rate > 0 ? new RegExp(`\\s*\\(1\\s*(?:in|/)\\s*(?:${rate}|${fmtNum(rate)})\\)`, "i") : null;
+      return `${odds ? method.replace(odds, "") : method}.${note}`;
+    }
+    if (generic) return `Exclusive to ${location}.`;
+    return Array.from(worlds).some(world => raw.toLowerCase().includes(world.toLowerCase()))
+      ? raw
+      : `${raw.replace(/\.$/, "")}. Biome: ${location}.`;
   }
-  if (lower.startsWith("exclusive to") || (Array.isArray(e?.exclusive_biome) && e.exclusive_biome[0] && e.exclusive_biome[0] !== "None")) {
-    return pick([
-      "Not a global roll — it belongs to one world.",
-      "A biome-bound roll, not a global one.",
-      "This one does not travel: its drop is tied to a single place.",
-    ], name);
+  if (nativeName && (generic || /^native to\b/i.test(raw))) {
+    const odds = Number(e.native_rarity);
+    if (odds > 0) return `1 in ${fmtNum(odds)} in ${nativeName}.`;
+    return /^native to\b/i.test(raw) ? raw : `Native to ${nativeName}.`;
   }
-  if (lower.startsWith("native to") || (Array.isArray(e?.native_biome) && e.native_biome[0] && e.native_biome[0] !== "None")) {
-    return pick([
-      "A standard roll anywhere — its home biome just answers better.",
-      "Ordinary rolling luck produces it; the home biome improves the odds.",
-      "Rolled like any aura, with a clear favourite place to stand.",
-    ], name);
+  const breakthrough = raw.match(/^1 in ([\d,]+) anywhere \(breakthrough\)\s*·\s*(.+)$/i);
+  if (breakthrough && Number(breakthrough[1].replace(/,/g, "")) === Number(e.rarity)) {
+    return `${breakthrough[2].replace(/\.$/, "")}. Available elsewhere through Breakthrough.`;
   }
-  if (!raw || lower.includes("obtainment details unavailable") || lower.includes("obtainment not verified")) {
-    return pick([
-      "A plain roll — no ritual, no requirement.",
-      "Just rolling: nothing unlocks it besides luck.",
-      "It comes from the roll button like most auras — no special condition.",
-    ], name);
-  }
-  if (lower.includes("standard roll") || lower.includes("any biome")) {
-    return pick([
-      "A standard roll — any biome, any time.",
-      "No conditions attached: every roll can hit it.",
-      "Rolled like any common aura, wherever you stand.",
-    ], name);
-  }
-  if (lower.includes("effect is active") || lower.includes("only rolls while")) {
-    return stripShownRarities(raw, e) || raw;
-  }
-  const cleaned = stripShownRarities(raw, e);
-  return cleaned || raw;
+  return generic ? (e.obtainment_type === "standard" ? "Standard roll." : "") : raw;
 };
-
-/** The biome sentence — the one place the in-biome odds are allowed to show. */
-const biomeStory = (e: Entry, name: string) => {
-  const nb = Array.isArray(e?.native_biome) ? e.native_biome : null;
-  const nativeName = nb && nb[0] && nb[0] !== "None" ? prettyName(nb[0]) : "";
-  const exclList = Array.isArray(e?.exclusive_biomes) && e.exclusive_biomes.length ? e.exclusive_biomes.map(prettyName) : [];
-  const exclRaw = Array.isArray(e?.exclusive_biome) && e.exclusive_biome[0] && e.exclusive_biome[0] !== "None" ? prettyName(e.exclusive_biome[0]) : "";
-  const worlds = exclList.length ? exclList : (exclRaw ? [exclRaw] : []);
-  const globalN = Number(e?.rarity);
-  const nativeN = Number(e?.native_rarity);
-  if (worlds.length) {
-    const where = worlds.length > 1 ? `${worlds.slice(0, -1).join(", ")} and ${worlds[worlds.length - 1]}` : worlds[0];
-    const btLocked = /breakthrough/i.test(String(e?.obtainment || ""));
-    return pick([
-      btLocked
-        ? `Its only home is ${where} — Breakthrough will not smuggle it out.`
-        : `Its only home is ${where}; elsewhere it needs a Breakthrough roll to appear.`,
-      btLocked
-        ? `Find ${where} or find nothing: outside it the aura simply never drops.`
-        : `Listed as ${where}-bound — outside those walls only Breakthrough can reach it.`,
-    ], name);
-  }
-  if (nativeName) {
-    const nativeTxt = Number.isFinite(nativeN) && nativeN > 0 ? `1 in ${fmtNum(nativeN)}` : `×${nb![1] ?? 1} luck`;
-    const anywhere = Number.isFinite(globalN) && globalN > 0 ? `1 in ${fmtNum(globalN)}` : "";
-    return pick([
-      anywhere
-        ? `${nativeName} is its home biome — the roll tightens to ${nativeTxt} there, against ${anywhere} anywhere else.`
-        : `${nativeName} is its home biome, with odds of ${nativeTxt}.`,
-      anywhere
-        ? `Anywhere it takes ${anywhere}; stand in ${nativeName} and the hunt shrinks to ${nativeTxt}.`
-        : `${nativeName} boosts it to ${nativeTxt}.`,
-      anywhere
-        ? `Global rolls pay ${anywhere} — but ${nativeName} answers better, at ${nativeTxt}.`
-        : `${nativeName} is where this one thrives: ${nativeTxt}.`,
-    ], name);
-  }
-  return pick([
-    "No biome holds special rights to it — it rolls anywhere.",
-    "It is a global roll: any biome, any time.",
-    "No home biome recorded, so every roll counts the same.",
-  ], name);
-};
-
-/** Archive notes fallback — honest and varied instead of one canned line. */
-const archiveNotes = (e: Entry, name: string) =>
-  String(e?.description || e?.notes || "").trim() || pick([
-    "Nothing has been written about this one yet — the numbers above are all that is known.",
-    "No notes so far. The rarity and the source are all that is confirmed.",
-    "No description yet — it will appear here as soon as one is written.",
-  ], name);
 
 const rarityClassFull = (rarityName: string | undefined, value: any) => {
   if (rarityName && rarityName.trim()) return rarityName.trim();
@@ -316,20 +225,15 @@ const sourceLabel = (value: any) => {
   return SOURCE_LABELS[key] || "Wiki";
 };
 
-/** Rarity fact: the GLOBAL odds only. The in-biome odds live in the biome
- *  sentence ("How to get it"), and per-source odds of crafted/potion auras
- *  live in their own prose — nothing is ever printed twice. */
 const auraRarityText = (e: Entry) => {
   if (!e) return "Unknown";
   if (isCraftableAura(e) || isPotionAura(e)) {
     const rn = e.rarity_name ? canonicalRarity(e.rarity_name) : "";
-    // Potion auras roll with a FIXED chance (luck does not apply) — they
-    // are not crafted, so keep the wording honest for each badge.
-    const kind = isCraftableAura(e) ? "Crafted — see How to get it" : "Fixed chance — see How to get it";
+    const kind = isCraftableAura(e) ? "Crafted" : "Fixed chance";
     return `${rn ? rn + " · " : ""}${kind}`;
   }
   const global = Number(e.rarity);
-  if (e.is_exclusive && !Number.isFinite(global)) return "N/A — exclusive";
+  if (e.is_exclusive && !(global > 0)) return "Exclusive";
   if (Number.isFinite(global) && global > 0) return `1 in ${fmtNum(global)}`;
   return "Unknown";
 };
@@ -452,6 +356,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
     ? (section === "auras" ? auraDetailOverrides[selected] : section === "biomes" ? biomeDetailOverrides[selected] : undefined)
     : undefined;
   const entry = entryBase ? { ...entryBase, ...(entryOverride || {}) } : null;
+  const auraHowToGet = section === "auras" && entry ? auraObtainment(entry) : "";
   const accent = entryAccent(entry, section);
   const selectEntry = useCallback((name: string) => setSelected(name), []);
 
@@ -816,12 +721,14 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                 <Fact label="Rarity class" value={rarityClassFull(entry.rarity_name, entry.rarity)} />
                 <Fact label="Rarity" value={auraRarityText(entry)} />
               </div>
-              <Section title="How to get it">
-                <p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>
-                  {obtainmentProse(entry, entryDisplayName(selected, entry))} {biomeStory(entry, entryDisplayName(selected, entry))}
-                </p>
-              </Section>
-              <Section title="Archive notes"><p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{archiveNotes(entry, entryDisplayName(selected, entry))}</p></Section>
+              {auraHowToGet && (
+                <Section title="How to get it">
+                  <p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{auraHowToGet}</p>
+                </Section>
+              )}
+              {(entry.description || entry.notes) && (
+                <Section title="Archive notes"><p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{String(entry.description || entry.notes)}</p></Section>
+              )}
               {entry.appearance && (
                 <Section title="Appearance">
                   <p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{String(entry.appearance)}</p>

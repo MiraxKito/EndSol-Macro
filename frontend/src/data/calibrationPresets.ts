@@ -4,9 +4,6 @@ export const BUILTIN_CALIBRATION_PRESETS = [
     "scale": "100%",
     "mode": "Fullscreen",
     "monitor": "1920x1080 (16:9) - the reference monitor",
-    // The client area the coordinates were measured on. The macro re-projects
-    // them onto the client area of the machine that applies the preset, so the
-    // same file works on another resolution, scale or window mode.
     "client_rect": [
       0,
       0,
@@ -92,8 +89,8 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         666
       ],
       "autobuy_set_to_max_button": [
-        1000,
-        446
+        1338,
+        613
       ],
       "jester_exchange_set_to_max_button": [
         1220,
@@ -125,12 +122,12 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         658
       ],
       "glitched_settings_button": [
-        0,
-        0
+        951,
+        584
       ],
       "glitched_buff_enable_button": [
-        0,
-        0
+        927,
+        654
       ],
       "aura_menu": [
         28,
@@ -210,30 +207,23 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       ],
       "memory_match_start_button": [
         963,
-        596
+        614
       ],
       "memory_match_close_button": [
         956,
         812
       ],
       "autoroll_status_region": [
-        0,
-        0,
-        0,
-        0
+        689,
+        976,
+        133,
+        29
       ],
       "autoroll_toggle_button": [
-        0,
-        0
+        761,
+        986
       ],
-      "eden_contract_extra1_button": [
-        0,
-        0
-      ],
-      "eden_contract_extra2_button": [
-        0,
-        0
-      ],
+      "eden_contract_button": [705, 921],
       "inventory_menu": [
         32,
         515
@@ -280,6 +270,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         200,
         815
       ],
+      "potion_auto_button": [424, 821],
       "potion_auto_add_button": [
         426,
         813
@@ -297,7 +288,19 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "potion_add_everything_button": [845, 689],
       "potion_add_cancel_button": [822, 639],
       "potion_craft_button": [1066, 686],
-      "potion_auto_state_region": [368, 803, 129, 36]
+      "potion_auto_state_region": [368, 803, 129, 36],
+      "jake_dialogue_box": [1046, 782],
+      "jake_open_button": [616, 938],
+      "jake_gear_tab": [1472, 223],
+      "jake_aura_tab": [1632, 223],
+      "jake_item_tab": [1791, 223],
+      "jake_search_bar": [1490, 265],
+      "jake_first_recipe": [1630, 319],
+      "jake_open_recipe_button": [213, 820],
+      "jake_add_everything_button": [845, 689],
+      "jake_add_cancel_button": [822, 639],
+      "jake_craft_button": [1066, 686],
+      "jake_workshop_close_button": [1850, 181]
     }
   },
   {
@@ -358,8 +361,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "memory_match_close_button": [962, 813],
       "autoroll_status_region": [686, 932, 140, 39],
       "autoroll_toggle_button": [753, 952],
-      "eden_contract_extra1_button": [710, 866],
-      "eden_contract_extra2_button": [736, 830],
+      "eden_contract_button": [705, 890],
       "inventory_menu": [33, 495],
       "items_tab": [1271, 328],
       "search_bar": [809, 355],
@@ -385,7 +387,19 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "potion_add_everything_button": [848, 669],
       "potion_add_cancel_button": [818, 640],
       "potion_craft_button": [1075, 668],
-      "potion_auto_state_region": [349, 775, 123, 42]
+      "potion_auto_state_region": [349, 775, 123, 42],
+      "jake_dialogue_box": [965, 792],
+      "jake_open_button": [661, 913],
+      "jake_gear_tab": [1495, 233],
+      "jake_aura_tab": [1645, 233],
+      "jake_item_tab": [1797, 233],
+      "jake_search_bar": [1496, 272],
+      "jake_first_recipe": [1646, 323],
+      "jake_open_recipe_button": [204, 797],
+      "jake_add_everything_button": [847, 669],
+      "jake_add_cancel_button": [818, 640],
+      "jake_craft_button": [1074, 669],
+      "jake_workshop_close_button": [1852, 193]
     }
   }
 ] as const;

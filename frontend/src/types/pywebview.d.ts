@@ -1,5 +1,6 @@
 interface PyWebViewApi {
   get_config(): Promise<Record<string, unknown>>;
+  get_jake_recipes(): Promise<Record<"gear" | "aura" | "item", string[]>>;
   save_config(config: Record<string, unknown>): Promise<void>;
   get_developer_notice_seen?(): Promise<boolean>;
   dismiss_developer_notice?(): Promise<boolean>;
@@ -33,6 +34,7 @@ interface PyWebViewApi {
   take_calibration_screenshot(): Promise<[string, number, number]>;
   emit_calibration_result(data: Record<string, unknown>): Promise<void>;
   save_calibration_value(key: string, value: number[]): Promise<{ success: boolean; error?: string }>;
+  align_camera(): Promise<{ success: boolean; error?: string }>;
   close_window(): Promise<void>;
   minimize_window(): Promise<void>;
   toggle_maximize(): Promise<void>;

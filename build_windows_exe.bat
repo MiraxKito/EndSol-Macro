@@ -3,6 +3,21 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 title EndSol Macro - Windows EXE Builder
 
+set "ENDSOL_SIGN_RELEASE="
+set "NO_PAUSE="
+:parse_args
+if "%~1"=="" goto :args_done
+if /i "%~1"=="--no-pause" (
+  set "NO_PAUSE=1"
+) else if /i "%~1"=="--signed-release" (
+  set "ENDSOL_SIGN_RELEASE=1"
+) else (
+  echo Usage: build_windows_exe.bat [--signed-release] [--no-pause]
+  exit /b 1
+)
+shift
+goto :parse_args
+:args_done
 set "PY_EXE="
 set "PY_ARGS="
 set "VENV_PY=.venv\Scripts\python.exe"
@@ -55,6 +70,11 @@ if not defined PY_EXE goto :fail_python
 
 :found_python
 echo Using "%PY_EXE%" %PY_ARGS%
+if defined ENDSOL_SIGN_RELEASE (
+  set "BUILD_STEP=Checking Windows release signing configuration"
+  "%PY_EXE%" %PY_ARGS% "%~dp0sign_windows_artifacts.py" --check
+  if errorlevel 1 goto :fail
+)
 set "BUILD_STEP=Preparing Python virtual environment"
 echo [2/6] %BUILD_STEP%...
 if exist "%VENV_PY%" (
@@ -97,6 +117,11 @@ if not exist assets\endsol-macro.ico goto :fail_icon
 "%VENV_PY%" -m PyInstaller --noconfirm --clean --distpath "build\output" EndSolMacro.spec
 if errorlevel 1 goto :fail
 if not exist "build\output\EndSolMacro.exe" goto :fail_no_exe
+if defined ENDSOL_SIGN_RELEASE (
+  set "BUILD_STEP=Signing and verifying EndSolMacro.exe"
+  "%VENV_PY%" "%~dp0sign_windows_artifacts.py" --file "%~dp0build\output\EndSolMacro.exe"
+  if errorlevel 1 goto :fail
+)
 set "BUILD_STEP=Moving EndSolMacro.exe to dist"
 if not exist "dist\" mkdir "dist"
 move /y "build\output\EndSolMacro.exe" "dist\EndSolMacro.exe" >nul
@@ -115,7 +140,8 @@ echo.
 
 echo.
 echo SUCCESS: dist\EndSolMacro.exe
-if /i not "%~1"=="--no-pause" pause
+if not defined ENDSOL_SIGN_RELEASE echo Unsigned build. Use --signed-release for a signed distribution.
+if not defined NO_PAUSE pause
 endlocal
 exit /b 0
 
@@ -139,6 +165,6 @@ echo.
 echo ERROR: %BUILD_STEP% failed. Read the error above.
 goto :pause_fail
 :pause_fail
-if /i not "%~1"=="--no-pause" pause
+if not defined NO_PAUSE pause
 endlocal
 exit /b 1

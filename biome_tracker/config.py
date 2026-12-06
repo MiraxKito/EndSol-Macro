@@ -373,16 +373,27 @@ def _safe_backup(path: Path, suffix: str = ".preserve") -> None:
 
 def _write_config(path: Path, cfg: dict, *, keep_last_good: bool = True) -> None:
     """Write JSON atomically, optionally keeping a copy of the previous file."""
+    from .coordinates import minimized_window_origin
+
+    payload = json.dumps(cfg, indent=4, ensure_ascii=False) + "\n"
     try:
-        if keep_last_good and _try_read_json_lenient(path):
-            import shutil as _shutil
-            _shutil.copy2(path, path.with_name(path.name + ".last_good"))
+        if keep_last_good:
+            previous = _try_read_json_lenient(path)
+            if previous == cfg and path.read_text(encoding="utf-8") == payload:
+                return
+            if previous and previous != cfg and not any(
+                isinstance(value, (list, tuple)) and len(value) in (2, 4)
+                and minimized_window_origin(*value[:2])
+                for value in previous.values()
+            ):
+                import shutil as _shutil
+                _shutil.copy2(path, path.with_name(path.name + ".last_good"))
     except Exception:
         pass
     fd, tmp = _tempfile.mkstemp(prefix="config_", suffix=".tmp", dir=path.parent)
     try:
         with _os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(json.dumps(cfg, indent=4, ensure_ascii=False) + "\n")
+            stream.write(payload)
             stream.flush()
             _os.fsync(stream.fileno())
         _os.replace(tmp, path)
@@ -401,6 +412,9 @@ def _restore_config(path: Path) -> dict:
             return backup
     portable = _try_read_json_lenient(EXE_CONFIG) if not path.exists() and EXE_CONFIG != path else None
     data = portable or get_default_config()
+    if not portable:
+        data["_calibration_source"] = "preset"
+        data["_calibration_reference_rect"] = [0, 0, 1920, 1080]
     _safe_backup(path, ".broken_preserved")
     _write_config(path, data, keep_last_good=False)
     return data
@@ -451,6 +465,40 @@ def parse_webhook_urls(value) -> list[str]:
     return normalize_webhook_join_restrictions(value)
 
 
+def _load_missing_jake_calibrations(data, defaults):
+    from .jake_catalog import JAKE_CALIBRATIONS, JAKE_WINDOWED_CALIBRATIONS
+
+    missing = JAKE_CALIBRATIONS.keys() - data.keys()
+    if not missing:
+        return False
+
+    reference = data.get("_calibration_reference_rect")
+    reference_windowed = (
+        data.get("_calibration_source") == "preset"
+        and str(data.get("calibration_preset_mode", "")).casefold() == "windowed"
+        and data.get("calibration_preset_resolution") == "1920x1080"
+        and data.get("calibration_preset_scale") == "100%"
+        and isinstance(reference, (list, tuple)) and tuple(reference) == (0, 23, 1920, 1017)
+    )
+    reference_fullscreen = (
+        str(data.get("calibration_preset_mode", "Fullscreen")).casefold() == "fullscreen"
+        and data.get("calibration_preset_resolution", "1920x1080") == "1920x1080"
+        and data.get("calibration_preset_scale", "100%") == "100%"
+        and ((isinstance(reference, (list, tuple)) and tuple(reference) == (0, 0, 1920, 1080))
+             or (not reference and all(data.get(key, defaults[key]) == defaults[key]
+                                       for key in ("collections_button", "inventory_menu",
+                                                   "potion_search_bar", "potion_recipe_button"))))
+    )
+    for key in missing:
+        if reference_windowed:
+            data[key] = list(JAKE_WINDOWED_CALIBRATIONS[key])
+        elif reference_fullscreen:
+            data[key] = list(defaults[key])
+        else:
+            data[key] = [0] * len(defaults[key])
+    return True
+
+
 def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     """Add missing defaults while preserving legacy user settings.
 
@@ -471,9 +519,11 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     data["webhook_disabled_urls"] = normalize_webhook_join_restrictions(data.get("webhook_disabled_urls"))
     if "enable_auto_obby" in data:
         data.setdefault("enable_obby_path", data["enable_auto_obby"])
+    calibrations_changed = False
     try:
         from .defaults import get_default_config, normalize_panel_effect_quality, normalize_sol_book_cache_mb
         defaults = get_default_config()
+        calibrations_changed = _load_missing_jake_calibrations(data, defaults)
         for k, v in defaults.items():
             if k not in data:
                 data[k] = v
@@ -522,7 +572,7 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
             icons_migrated = True
     except Exception:
         pass
-    if retired_removed or icons_migrated:
+    if retired_removed or icons_migrated or calibrations_changed:
         if persist:
             try:
                 _write_config(get_config_file(), data)

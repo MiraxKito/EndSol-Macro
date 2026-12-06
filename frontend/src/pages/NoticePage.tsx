@@ -12,7 +12,19 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
-    <div className="card"><div className="card-header"><div><h3>v1.1.6-hotfix - OCR and functions polishing</h3><p>EndSol Macro Discord server is here. Join to get faster answers and update notfifications</p></div></div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.7 — Auto Jake Craft</h3><p>Smoother fish sales, more reliable reconnects, and fixes for rare biome alerts</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Auto Jake Craft:</b> repeats a workshop recipe while the game is free or adds ingredients on a schedule. Includes gear, auras, and items such as Condensed Memory.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Fishing:</b> improved fish sale confirmation and recovery when the sale cannot complete.</li>
+        <li><b>Keyboard layout:</b> the macro keeps running if Windows cannot confirm the active layout.</li>
+        <li><b>Reconnect and calibrations:</b> improved the Roblox window and Start button checks. Saved points stay where they were set.</li>
+        <li><b>Rare biome alerts:</b> improved delivery with custom webhook settings.</li>
+        <li><b>Sol's Book and aura alerts:</b> updated the catalog, fixed NPC tables and removed repeated obtainment text.</li>
+      </ul></div>
+    </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.6-hotfix - OCR and functions polishing</h3><p>EndSol Macro Discord server is here. Join to get faster answers and update notifications</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li>The header links to the EndSol Discord community.</li>
         <li><b>Reverse Fishing:</b> visit the fish shop before the first catch of a session.</li>
@@ -112,9 +124,9 @@ export default function NoticePage() {
         <li><b>The daily summary shows only the date:</b> no timezone clutter in the Discord message anymore.</li>
       </ul></div>
     </div>
-    <div className="card"><div className="card-header"><div><h3>v1.1.2 — Calibration polish & non-minor fixes</h3><p>Calibrations follow your screen, a calmer music player, more remote controls</p></div></div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.2 — Calibration polish & non-minor fixes</h3><p>Calibration sharing, music player improvements and remote controls</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
-        <li><b>Calibrations follow your screen:</b> the points you calibrate now stay where they belong when you change the resolution, the window size or the Windows scaling. A calibration file or preset from someone else is fitted to your own screen when you import it.</li>
+        <li><b>Calibration profiles:</b> export your points to share with users who play at the same resolution, window mode and Windows scaling.</li>
         <li><b>Remote Control gets new commands:</b> <code>/toggle</code> switches a feature on or off (fishing, Dry mode, potion crafting, …), <code>/logs</code> sends the last lines of the macro log, <code>/biome</code> shows the current biome and the last aura, <code>/stats</code> shows today's totals and <code>/restart_macro</code> restarts the macro without closing Roblox.</li>
         <li><b>Aura preview in the webhook page:</b> type an aura name in Discord Webhook Customization and see exactly how the announcement will look in Discord before it ever fires.</li>
         <li><b>Sol's Sim — two more one-roll potions:</b> Popping Potion and Godlike Potion are in the sandbox with their real luck values.</li>

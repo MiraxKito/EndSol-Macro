@@ -28,8 +28,6 @@ IN_GAME_DROP_MARKERS = (
 # only the bytes appended since the previous one.
 CLIENT_STATE_INIT_BYTES = 32 * 1024 * 1024
 CLIENT_STATE_MAX_DELTA = 8 * 1024 * 1024
-CLIENT_STATE_MENU_MARKER = b'"state":"In Main Menu"'
-CLIENT_STATE_EQUIPPED_RE = re.compile(rb'"state"\s*:\s*"Equipped', re.IGNORECASE)
 
 class DetectionMixin:
     def load_logs(self):
@@ -793,34 +791,6 @@ class DetectionMixin:
             # the session ( a mid-session aura never
             # reached the webhook). Every detection is announced now.
 
-        # ── Auto-switch to an English keyboard layout ──
-        # Every macro action that types a literal symbol (chat commands like
-        # "/aura", button hotkeys, OCR-trusted input) needs the English layout
-        # active; on a Cyrillic/RU layout the same keystrokes would produce
-        # the wrong characters. If no English layout is installed on the
-        # machine we abort before any background threads spin up, so the
-        # user sees a clear explanation instead of silent misclicks.
-        if not is_english_layout_active() and not find_english_hkl():
-            err = "No English keyboard layout installed"
-            try:
-                messagebox.showerror(
-                    "EndSol Macro — Keyboard Layout Required",
-                    "No English (US/UK/...) keyboard layout is installed on this system.\n\n"
-                    "EndSol Macro types literal characters for in-game actions and chat commands, "
-                    "which only work correctly under an English layout. Without one, every action "
-                    "would send the wrong key.\n\n"
-                    "Add an English layout in Windows Settings → Time & Language → Language, "
-                    "then restart the macro.\n\n"
-                    f"Details: {err}"
-                )
-            except Exception:
-                print(f"[start_detection] Cannot start — {err}")
-            self.detection_running = False
-            try:
-                self.set_title_threadsafe(f"EndSol Macro {current_ver} (Stopped — English keyboard layout required)")
-            except Exception:
-                pass
-            return
         self.start_time = now
         self.current_session = 0
         self.has_started_once = True
@@ -849,8 +819,8 @@ class DetectionMixin:
 
         if not self.config.get("enable_idle_mode", False):
             self.activate_roblox_window()
-            if self.is_roblox_focused() and not ensure_english_layout_silent():
-                self.append_log("[Roblox] Could not switch to English. Select ENG in Roblox with Win+Space.")
+            if self.is_roblox_focused():
+                ensure_english_layout_silent()
 
         if not self.session_window_start:
             self.session_window_start = now
@@ -906,6 +876,7 @@ class DetectionMixin:
             _latest_log = self.get_latest_log_file()
             if _latest_log and os.path.exists(_latest_log):
                 self.last_position = os.path.getsize(_latest_log)
+                self._last_biome_log = _latest_log
                 self.last_position_aura = os.path.getsize(_latest_log)
                 self._last_read_log_file_main = _latest_log
                 self._last_read_log_file_last_position_aura = _latest_log
@@ -930,6 +901,7 @@ class DetectionMixin:
             (self.quest_board_loop, "Quest Board"),
             (self.obby_path_loop, "Obby Path"),
             (self.custom_paths_loop, "Custom Paths"),
+            (self.jake_craft_loop, "Jake Craft"),
             (self.eden_ocr_check_loop, "Eden OCR Check"),
             (self.merchant_ocr_check_loop, "Merchant OCR Check"),
             (self.eden_contract_loop, "Eden Contract"),
@@ -1019,6 +991,7 @@ class DetectionMixin:
             self._remote_rejoin_requested = False
             self._pending_fishing_failsafe_rejoin = False
             self._potion_return_to_station = False
+            self._jake_return_to_station = False
             self.has_sent_disconnected_message = False
             self._ingame_lost_since = 0.0
         except Exception:
@@ -1042,16 +1015,9 @@ class DetectionMixin:
             except Exception:
                 pass
 
-        caller_stack = traceback.extract_stack()
-        if len(caller_stack) >= 2:
-            caller = caller_stack[-2]
-            stop_reason = f"[TRACEBACK] Macro stopped by {caller.filename}:{caller.lineno} in {caller.name}()"
-        else:
-            stop_reason = "[TRACEBACK] Macro stopped (unknown caller)"
         try:
-            self.append_log(stop_reason)
+            self.append_log("Macro stopped.")
         except Exception: pass
-        print(stop_reason)
 
         now = datetime.now()
         if getattr(self, "timer_paused_by_disconnect", False):
@@ -1333,9 +1299,9 @@ class DetectionMixin:
         except Exception:
             return False
 
-    def _scan_client_session_state(self) -> str:
+    def _scan_client_session_state(self, log_path=None) -> str:
         try:
-            log_path = self.get_latest_log_file()
+            log_path = log_path or self.get_latest_log_file()
             if not log_path or not os.path.exists(log_path):
                 self._client_state_scan = None
                 return "unknown"
@@ -1366,17 +1332,27 @@ class DetectionMixin:
         except OSError:
             return str(scan.get("state") or "unknown")
 
+        cut = data.rfind(b"\n")
+        if cut < 0:
+            return str(scan.get("state") or "unknown")
+        data = data[:cut + 1]
         scan["offset"] = start + len(data)
         events = []
-        for match in CLIENT_STATE_EQUIPPED_RE.finditer(data):
-            events.append((match.start(), "in_game"))
-        for marker in IN_GAME_DROP_MARKERS + (CLIENT_STATE_MENU_MARKER,):
+        for match in IN_GAME_STATE_RE.finditer(data):
+            state = match.group(1).strip().lower()
+            if state.startswith(b"equipped"):
+                events.append((match.start(), "in_game"))
+            elif state == b"in main menu":
+                events.append((match.start(), "menu"))
+        for marker in IN_GAME_DROP_MARKERS:
             pos = data.rfind(marker)
             if pos >= 0:
-                events.append((pos, "menu"))
+                events.append((pos, "disconnect"))
         if events:
             events.sort()
-            scan["state"] = events[-1][1]
+            pos, event = events[-1]
+            scan["state"] = "menu" if event == "disconnect" else event
+            scan["menu_marker"] = (log_path, start + pos) if event == "menu" else None
         return str(scan.get("state") or "unknown")
 
     def _extract_log_account_userid(self, line):
@@ -1560,6 +1536,8 @@ class DetectionMixin:
         if getattr(self, "_last_read_log_file_main", None) != log_file_path:
             self._last_read_log_file_main = log_file_path
             self.last_position = 0
+        if not self._consume_log_username_validation(log_file_path):
+            return []
 
         # Line-safe incremental read (binary): the offset is only advanced
         # past COMPLETE "\n"-terminated lines. A text-mode
@@ -1581,15 +1559,11 @@ class DetectionMixin:
         cut = data.rfind(b"\n")
         if cut == -1:
             # No complete line yet - do not advance the offset.
-            if not self._consume_log_username_validation(log_file_path):
-                return []
             return []
         consumed = data[:cut + 1]
         self.last_position = pos + cut + 1
         lines = consumed.decode("utf-8", errors="ignore").splitlines()
 
-        if not self._consume_log_username_validation(log_file_path):
-            return []
         return [line for line in lines if not is_chat_log(line)]
 
     def read_log_file_for_detector(self, log_file_path, pos_attr='last_position', filter_chat=False):
@@ -3019,7 +2993,7 @@ class DetectionMixin:
             name = ""
             if template or raw in {"Normal", "Time"} or (level == 3 and (group or in_concert_tab)):
                 name = cls._biome_canonical_name(template[1] if template else raw)
-                if name in NON_BIOME_DIMENSIONS or name in NON_BIOME_STATES:
+                if name in NON_BIOME_DIMENSIONS or name in NON_BIOME_STATES or name == "TIME":
                     name = ""
                 if name:
                     category = get_biome_category(name)
@@ -3157,15 +3131,13 @@ class DetectionMixin:
                 entry["spawn_chance"] = "Admin-only"
             if name_canon == "NORMAL" and not entry["spawn_chance"]:
                 entry["spawn_chance"] = "Default biome (always available)"
-            if name_canon == "TIME" and not entry["spawn_chance"]:
-                entry["spawn_chance"] = "Passive — cycles between Daytime and Nighttime"
             event_lines = re.findall(r"(?im)^In Halloween\s+(\d{4}),([^\n]+)", body)
             if event_lines:
                 year, statement = max(event_lines, key=lambda item: int(item[0]))
                 current_chance = re.search(r"\bhas\s+a\s+1\s+in\s+([\d,]+).*?night", statement, re.I)
                 if current_chance:
                     entry["spawn_chance"] = f"1 in {current_chance.group(1)} per night (Halloween {year})"
-            if not entry["spawn_chance"]:
+            if not entry["spawn_chance"] and not concert:
                 mech = mechanics_sentence()
                 if mech:
                     entry["spawn_chance"] = mech[:260]
@@ -3194,8 +3166,6 @@ class DetectionMixin:
                             entry["duration"] = "Until " + self._biome_clean_text(m.group(1))
             if name_canon in self._BIOME_CATEGORY_SETS["admin"] and not entry["duration"]:
                 entry["duration"] = "Admin-controlled"
-            if name_canon == "TIME" and not entry["duration"]:
-                entry["duration"] = "Passive"
 
             m = re.search(r"Breakthrough Multiplier of (\d+)x", body, re.I)
             if m:
@@ -3661,6 +3631,9 @@ class DetectionMixin:
                 except ValueError: pass
 
             biome = biome_raw.upper().replace("SANDSTORM", "SAND STORM") if biome_raw else None
+            if limited and biome:
+                biome = next((concert for concert, title in CONCERT_NAMES.items()
+                              if title.casefold() == aura_name.casefold()), biome)
             obtainment = clean(fields.get("obtainment", "")) or None
             forced_type = None
             # NOTE: search the RAW template block, not raw_fields["chance"]:
@@ -4054,45 +4027,55 @@ class DetectionMixin:
                 return
             log_lines = self.read_log_file(log_file_path)
 
-            for line in reversed(log_lines):
-                if "[BloxstrapRPC]" not in line or '"largeImage"' not in line:
+            previous_log = getattr(self, "_last_biome_log", None)
+            first_read = previous_log is None
+            self._last_biome_log = log_file_path
+            if previous_log and previous_log != log_file_path:
+                self.current_biome = None
+                self._previous_confirmed_biome = None
+            observations = []
+            for line in log_lines:
+                if "[BloxstrapRPC]" not in line:
+                    continue
+                if re.search(r'"state"\s*:\s*"In Main Menu"', line):
+                    observations.append(None)
+                    continue
+                if '"largeImage"' not in line:
                     continue
                 if not re.search(r'"state"\s*:\s*"Equipped', line):
-                    self._pending_biome_observation = None
-                    return
-                biome = canonical_biome_name(biome_label_from_presence(line))
-                if not biome:
                     continue
-                if biome in NON_BIOME_STATES | {"TIME"}:
-                    break
-                if biome in NON_BIOME_DIMENSIONS:
-                    self._pending_biome_observation = None
-                    self._suspend_biome_actions()
-                    return
-                self._pending_biome_observation = (log_file_path, biome)
-                break
+                biome = canonical_biome_name(biome_label_from_presence(line))
+                if biome and biome not in NON_BIOME_STATES | {"TIME"}:
+                    observations.append(biome)
 
             pending = getattr(self, "_pending_biome_observation", None)
-            if not pending or pending[0] != log_file_path:
-                return
-            biome = pending[1]
-            if biome not in self.biome_data:
-                self._suspend_biome_actions()
-                self._request_biome_refresh(unknown=True)
-                return
-
             self._pending_biome_observation = None
-            previous = getattr(self, "_previous_confirmed_biome", None)
-            self._previous_confirmed_biome = None
-            if biome == previous and self.current_biome is None:
-                self.current_biome = biome
-                callback = getattr(self, "on_biome_update", None)
-                if callable(callback):
-                    callback(biome)
-            elif biome != self.current_biome:
-                if previous is None:
-                    self.handle_biome_detection(biome)
-                else:
+            if first_read:
+                observations = observations[-1:]
+            elif pending and pending[0] == log_file_path and (not observations or pending[1] in self.biome_data):
+                observations.insert(0, pending[1])
+            for biome in observations:
+                self._pending_biome_observation = None
+                if biome is None:
+                    self.current_biome = None
+                    self._previous_confirmed_biome = None
+                    continue
+                if biome in NON_BIOME_DIMENSIONS:
+                    self._suspend_biome_actions()
+                    continue
+                if biome not in self.biome_data:
+                    self._pending_biome_observation = (log_file_path, biome)
+                    self._suspend_biome_actions()
+                    self._request_biome_refresh(unknown=True)
+                    continue
+                previous = getattr(self, "_previous_confirmed_biome", None)
+                self._previous_confirmed_biome = None
+                if biome == previous and self.current_biome is None:
+                    self.current_biome = biome
+                    callback = getattr(self, "on_biome_update", None)
+                    if callable(callback):
+                        callback(biome)
+                elif biome != self.current_biome:
                     self.handle_biome_detection(biome, last_biome=previous)
 
         except Exception as exc:
@@ -4220,10 +4203,6 @@ class DetectionMixin:
             return
 
         detected_at = time.monotonic()
-        crafting = getattr(self, "_potion_thread_active", False) or (
-            self.config.get("enable_potion_crafting", False) and not self.is_fishing_mode_enabled()
-        )
-
         def current():
             return self.detection_running and not self.reconnecting_state and self.current_biome == biome
 
@@ -4241,8 +4220,7 @@ class DetectionMixin:
                         self.stop_detection()
                         return
                 if reset and current() and self._reset_on_rare_impl(target_biome=biome):
-                    if crafting:
-                        self._potion_return_to_station = True
+                    self._mark_station_return_needed()
                     time.sleep(5.5)
                 if pop and current():
                     self._auto_pop_buffs_for_current_biome_impl(target_biome=biome)
@@ -4306,15 +4284,17 @@ class DetectionMixin:
             self.append_log(f"Detected Biome: {biome_display_name(biome)}")
 
             self.current_biome = biome
-            notifier = self.config.get("biome_notifier", {})
+            notifier = self.config.get("biome_notifier") or {}
+            if not isinstance(notifier, dict):
+                notifier = {}
             if last_biome and last_biome != biome and last_biome != "NORMAL":
-                prev_message_type = notifier.get(last_biome, "None")
-                if prev_message_type != "None":
+                prev_message_type = notifier.get(last_biome, "Message" if previous_rare else "None")
+                if prev_message_type != "None" or last_biome in {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}:
                     self._dispatch_biome_webhook(last_biome, prev_message_type, "end")
 
             if biome != "NORMAL":
-                message_type = notifier.get(biome, "None")
-                if biome in rare_biomes:
+                message_type = notifier.get(biome, "Message" if rare else "None")
+                if biome in {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}:
                     message_type = "Ping"
                 elif biome in admin_biomes:
                     message_type = "Message"
@@ -4381,15 +4361,8 @@ class DetectionMixin:
                                f"Error in handle_biome_detection for biome: {biome}")
 
     def biome_loop_check(self):
-        last_log_file = None
-
         while self.detection_running:
             try:
-                current_log_file = self.get_latest_log_file()
-                if current_log_file != last_log_file:
-                    self.last_position = 0
-                    last_log_file = current_log_file
-
                 self.check_biome_in_logs()
                 self._request_biome_refresh()
                 self.update_session_time()
@@ -4422,6 +4395,14 @@ class DetectionMixin:
             except Exception as e:
                 self.error_logging(e, "Error in biome_itemchange_loop function.")
 
+    def _mark_station_return_needed(self):
+        if self.config.get("enable_idle_mode") or self.is_fishing_mode_enabled():
+            return
+        if self.config.get("enable_potion_crafting") and self.config.get("potion_occupancy") != "partial":
+            self._potion_return_to_station = True
+        if self.config.get("enable_jake_craft") and self.config.get("jake_craft_mode") == "full":
+            self._jake_return_to_station = True
+
     def _resume_timer_after_reconnect(self):
         try:
             if getattr(self, "timer_paused_by_disconnect", False):
@@ -4435,6 +4416,7 @@ class DetectionMixin:
             else:
                 if not self.start_time:
                     self.start_time = datetime.now()
+            self._mark_station_return_needed()
             self.reconnecting_state = False
             self.has_sent_disconnected_message = False
             # a disconnect line right after this is the tail of the same
@@ -4541,20 +4523,21 @@ class DetectionMixin:
             _startup_gate = getattr(self, "_items_startup_gate", datetime.min)
             if datetime.now() < _startup_gate:
                 return
+            jake_busy = getattr(self, "_jake_full_owns_game", lambda: False)()
 
-            if self.config.get("teleport_portable_crack") and datetime.now() - getattr(self, 'last_crack_time', datetime.min) >= crack_cooldown and not getattr(self, '_br_sc_running', False) and not getattr(self, '_portable_crack_running', False) and not getattr(self, '_mt_running', False) and not getattr(self, '_remote_running', False) and not (getattr(self, '_eden_running', False) or getattr(self, '_potion_thread_active', False)) and not getattr(self, 'auto_pop_state', False) and datetime.now() >= getattr(self, '_cancel_next_actions_until', datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason():
+            if not jake_busy and self.config.get("teleport_portable_crack") and datetime.now() - getattr(self, 'last_crack_time', datetime.min) >= crack_cooldown and not getattr(self, '_br_sc_running', False) and not getattr(self, '_portable_crack_running', False) and not getattr(self, '_mt_running', False) and not getattr(self, '_remote_running', False) and not (getattr(self, '_eden_running', False) or getattr(self, '_potion_thread_active', False)) and not getattr(self, 'auto_pop_state', False) and datetime.now() >= getattr(self, '_cancel_next_actions_until', datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason(for_queue=True):
                 try:
                     self.use_portable_crack()
                     self.append_log("[Items] Portable Crack fired.")
                 finally:
                     self.last_crack_time = datetime.now()
 
-            if not self.is_fishing_mode_enabled() and self.mt_var.get() and datetime.now() - self.last_mt_time >= mt_cooldown and not getattr(self,
+            if not jake_busy and not self.is_fishing_mode_enabled() and self.mt_var.get() and datetime.now() - self.last_mt_time >= mt_cooldown and not getattr(self,
                                                                                                         '_br_sc_running',
                                                                                                         False) and not getattr(self, '_portable_crack_running', False) and not getattr(
                             self, '_mt_running', False) and not getattr(self, '_remote_running', False) and not getattr(
                             self, '_br_sc_running', False) and not getattr(self, 'auto_pop_state', False) and datetime.now() >= getattr(self, '_cancel_next_actions_until',
-                                                                                datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason():
+                                                                                datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason(for_queue=True):
                 try:
                     self.use_merchant_teleporter()
                     self.last_mt_time = datetime.now()
@@ -4571,13 +4554,13 @@ class DetectionMixin:
                                                                                                         False) and not getattr(self, '_portable_crack_running', False) and not getattr(
                             self, '_mt_running', False) and not getattr(self, '_remote_running', False) and not getattr(
                             self, '_br_sc_running', False) and not getattr(self, 'auto_pop_state', False) and datetime.now() >= getattr(self, '_cancel_next_actions_until',
-                                                                                    datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason():
+                                                                                    datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason(for_queue=True):
                     # Pre-check the same conditions the implementation will check
                     # when it runs. If blocked (e.g. disabled biome), do NOT
                     # enqueue and do NOT consume the cooldown — retry on the
                     # next tick instead, so the item is used as soon as the
                     # block clears.
-                    _sc_blocked = self.br_sc_blocked_reason()
+                    _sc_blocked = self.br_sc_blocked_reason(for_queue=True)
                     if _sc_blocked:
                         self._log_item_postponed("Strange Controller", _sc_blocked)
                     else:
@@ -4596,8 +4579,8 @@ class DetectionMixin:
                                                                                                         False) and not getattr(self, '_portable_crack_running', False) and not getattr(
                             self, '_mt_running', False) and not getattr(self, '_remote_running', False) and not getattr(
                             self, '_br_sc_running', False) and not getattr(self, 'auto_pop_state', False) and datetime.now() >= getattr(self, '_cancel_next_actions_until',
-                                                                                    datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason():
-                    _br_blocked = self.br_sc_blocked_reason()
+                                                                                    datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason(for_queue=True):
+                    _br_blocked = self.br_sc_blocked_reason(for_queue=True)
                     if _br_blocked:
                         self._log_item_postponed("Biome Randomizer", _br_blocked)
                     else:
@@ -4676,6 +4659,8 @@ class DetectionMixin:
             self.error_logging(e, "Error in perform_periodic_aura_screenshot_sync")
 
     def use_merchant_teleporter(self):
+        if getattr(self, "_jake_full_owns_game", lambda: False)():
+            return
         try:
             if self.config.get("enable_idle_mode", False):
                 return
@@ -4693,6 +4678,8 @@ class DetectionMixin:
     def _merchant_teleporter_impl(self):
         self._last_merchant_sequence_ran = False
         self._last_merchant_sequence_requires_reset = False
+        if getattr(self, "_jake_full_owns_game", lambda: False)():
+            return
         fishing = bool(getattr(self, "_fishing_br_sc_override", False))
         if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False):
             return
@@ -4711,7 +4698,8 @@ class DetectionMixin:
 
         def cancelled():
             return (not self.detection_running or self.reconnecting_state
-                    or self.auto_pop_state or self.on_auto_merchant_state or not self.is_roblox_focused())
+                    or self.auto_pop_state or self.on_auto_merchant_state or not self.is_roblox_focused()
+                    or getattr(self, "_jake_full_owns_game", lambda: False)())
 
         def wait(seconds):
             return self._merchant_wait(seconds, cancelled)
@@ -4722,8 +4710,8 @@ class DetectionMixin:
             self.activate_roblox_window()
             if cancelled():
                 return
-            if not ensure_english_layout_silent() or cancelled():
-                self.append_log("[Merchant] English input is required; skipping the teleporter.")
+            ensure_english_layout_silent()
+            if cancelled():
                 return
             delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
             menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
@@ -4761,7 +4749,7 @@ class DetectionMixin:
             self._safe_type_text("1")
             if not wait(0.2 + delay): return
 
-            if not ensure_english_layout_silent() or cancelled():
+            if cancelled():
                 return
             # A missing shop does not prove the player stayed at the fishing spot.
             self._last_merchant_sequence_requires_reset = fishing

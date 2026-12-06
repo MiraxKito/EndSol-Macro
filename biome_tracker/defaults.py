@@ -1,13 +1,4 @@
-# Default config. On first run this dict is copied verbatim to
-# %LOCALAPPDATA%/EndSolMacro/config.json; after that the panel mutates
-# only that local copy, never this file.
-# Personal stuff (webhook urls, server link, user ids, accounts, cookies,
-# roblox username) starts EMPTY — the user fills it in. Everything else
-# runs out of the box, except Roblox coordinates: they default to 0/0
-# and the macro warns until calibrated.
-
-# Master default config. Keep in sync with ConfigVar definitions in
-# mixin_lifecycle.py and mixin_config.py.
+from .jake_catalog import JAKE_CALIBRATIONS
 
 def _default_biome_overrides() -> dict:
     """Default biome icon overrides (colors + CDN icon URLs).
@@ -37,6 +28,7 @@ def normalize_panel_effect_quality(value):
 
 
 DEFAULT_CONFIG: dict = {
+    **JAKE_CALIBRATIONS,
     # ── Webhook / Private server (user must fill) ────────────────────
     "webhook_urls": [],                 # list[str] — Discord webhook URLs
     "webhook_rare_join_only_urls": [],
@@ -50,7 +42,7 @@ DEFAULT_CONFIG: dict = {
     # ── Anti-AFK ──────────────────────────────────────────────────────
     "anti_afk": True,
     "anti_afk_interval": "5",
-    "auto_roblox_fullscreen": False,
+    "auto_roblox_fullscreen": True,
     "rare_biome_confirmation_popup": False,
     "auto_chat_close": True,
 
@@ -94,13 +86,13 @@ DEFAULT_CONFIG: dict = {
     "eden_path_interval": "35",
     "go_to_eden_spawn": False,
     "auto_eden_contract": False,
-    "eden_contract_button": [737, 941],
+    "eden_contract_button": [705, 921],
     "eden_contract_extra1_button": [0, 0],
     "eden_contract_extra2_button": [0, 0],
     "auto_roll_biome_enabled": False,
     "auto_roll_biome_list": [],
-    "autoroll_status_region": [0, 0, 0, 0],
-    "autoroll_toggle_button": [0, 0],
+    "autoroll_status_region": [689, 976, 133, 29],
+    "autoroll_toggle_button": [761, 986],
     "eden_contract_interval": "3",
 
     # ── Multi-instance monitor (alerts from secondary Roblox windows) ──
@@ -149,6 +141,11 @@ DEFAULT_CONFIG: dict = {
 
     # ── Potion crafting / switching ─────────────────────────────────
     "enable_potion_crafting": False,
+    "enable_jake_craft": False,
+    "jake_craft_mode": "scheduled",
+    "jake_craft_category": "gear",
+    "jake_craft_recipe": "",
+    "jake_craft_interval_min": 60,
     "enable_potion_switching": False,
     "potion_switch_interval": "60",
     "potion_last_file": "",
@@ -230,7 +227,7 @@ DEFAULT_CONFIG: dict = {
     "memory_match_play_on_fishing": True,
     "memory_match_cell_padding": 4,
     "memory_match_grid_region": [779, 326, 534, 434],
-    "memory_match_start_button": [963, 596],
+    "memory_match_start_button": [963, 614],
     "memory_match_close_button": [956, 812],
     "memory_match_playback_multiplier": 1.0,
     "memory_match_last_played": "",
@@ -388,7 +385,7 @@ DEFAULT_CONFIG: dict = {
     "mari_user_id": "",
     "rin_user_id": "",
     "ping_rin": False,
-    "autobuy_set_to_max_button": [1000, 446],
+    "autobuy_set_to_max_button": [1338, 613],
     "jester_exchange_set_to_max_button": [1220, 445],
     "first_item_merchant_slot_pos": [952, 719],
     "second_item_merchant_slot_pos": [0, 0],
@@ -399,8 +396,8 @@ DEFAULT_CONFIG: dict = {
     "amount_box": [566, 577],
     "use_button": [687, 581],
     "glitched_menu_button": [37, 658],
-    "glitched_settings_button": [0, 0],
-    "glitched_buff_enable_button": [0, 0],
+    "glitched_settings_button": [951, 584],
+    "glitched_buff_enable_button": [927, 654],
     # ── Quests (daily quest claim + reroll + Quest Board controls) ────
     "claim_quest_button": [618, 770],
     "quest_menu": [38, 624],
@@ -454,7 +451,7 @@ DEFAULT_CONFIG: dict = {
     "potion_add_cancel_button": [822, 639],
     "potion_add_wait": "0.9",
     "potion_craft_wait": "3.5",
-    "potion_auto_target_state": "on",          # "on" | "on_craft"
+    "potion_auto_target_state": "on",          # "on" | "on_craft" | "none"
     "potion_auto_state_region": [368, 803, 129, 36],
     "potion_partial_interval_min": "60",       # minutes between scheduled sessions
     "potion_partial_duration_min": "10",       # crafting time per session

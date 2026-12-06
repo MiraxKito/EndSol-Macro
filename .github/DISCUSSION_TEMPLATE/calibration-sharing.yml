@@ -6,7 +6,7 @@ body:
       value: |
         Thanks for sharing your calibration with the community!
 
-        **How to export:** open the panel -> Macro Calibrations -> **Export** -> attach the resulting `EndSol-calibration.json` to this post (or paste its contents below).
+        Open **Macro Calibrations → Export** and attach the resulting JSON. Include your resolution, Windows scaling, and whether Roblox is fullscreen or maximized windowed.
 
         Verified presets are added to the built-in calibration picker, where everyone can download them by resolution/scale/mode.
   - type: input

@@ -622,8 +622,7 @@ export default function MiscPage() {
               className="form-hint"
               style={{ marginTop: "6px", marginBottom: "8px" }}
             >
-              Supports both private server code links and Roblox share links
-              (for example: /share?code=...&type=Server).
+              Private server code links and Roblox share links work here. Calibrate Start on the game's landing screen after opening Roblox in the same mode you will use for reconnect.
             </div>
             <div
               style={{
@@ -641,7 +640,7 @@ export default function MiscPage() {
                 Join Button in Sol&apos;s RNG Calibration
               </button>
               <span className="form-hint">
-                {JSON.stringify(config.reconnect_start_button || [954, 876])}
+                {config.reconnect_start_button?.some(Boolean) ? JSON.stringify(config.reconnect_start_button) : "Uncalibrated"}
               </span>
             </div>
           </>

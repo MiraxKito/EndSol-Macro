@@ -4,8 +4,8 @@
     "category": "Special / Misc",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/9/95/Adele_Doll.png/revision/latest?cb=20241124094533",
     "how_to_get": "",
-    "usage": "???",
-    "description": "...",
+    "usage": "",
+    "description": "",
     "flags": [
       "fandom"
     ]
@@ -608,8 +608,8 @@
     "category": "Special / Misc",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/6/68/MandooMan_Doll.png/revision/latest?cb=20241124094627",
     "how_to_get": "",
-    "usage": "???",
-    "description": "...",
+    "usage": "",
+    "description": "",
     "flags": [
       "fandom"
     ]
@@ -644,7 +644,7 @@
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/8a/Mind_Control_Minion.gif/revision/latest?cb=20240521215243",
     "how_to_get": "",
     "usage": "Consistently zaps players, damaging them. A picture of the minion can be seen when you get zapped and says \"You Mind Controlled\" at the bottom left of the image",
-    "description": "???",
+    "description": "",
     "flags": [
       "fandom"
     ]
@@ -990,7 +990,7 @@
     "category": "Special / Misc",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/38/Shoney_pillow.png/revision/latest?cb=20240221115713",
     "how_to_get": "",
-    "usage": "???",
+    "usage": "",
     "description": "The end of a Samsung engineer, This might give you some luck...",
     "flags": [
       "fandom"
@@ -1200,7 +1200,7 @@
     "category": "Special / Misc",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/5f/Word%27s_Hat.png/revision/latest?cb=20240221115148",
     "how_to_get": "",
-    "usage": "None",
+    "usage": "",
     "description": "...; Crafted at Jake's Workshop.; 5x Gear Basing",
     "flags": [
       "fandom"
@@ -1211,8 +1211,8 @@
     "category": "Special / Misc",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4d/XC_Signiture.png/revision/latest?cb=20241122144309",
     "how_to_get": "",
-    "usage": "???",
-    "description": "???",
+    "usage": "",
+    "description": "",
     "flags": [
       "fandom"
     ]
@@ -1967,7 +1967,7 @@
       "fandom"
     ],
     "effects": "Gives the player a random Egg upon usage.",
-    "drops": "Point Egg I — 15.00% Total; (All Unknown); Point Egg V — 10.00%; Point Egg VI — 5.00%; ? Potion Egg — 3.00%; ??? Potion Egg — 2.00%; Hatch Egg — 34.81%; Royal Egg — 17.41%; Andromeda Egg — 4.53%; Angelic Egg — 2.16%; Blooming Egg — 1.98%; Forest Egg — 1.39%; The Egg of the Sky — 1.22%; Egg V2.0 — 0.80%; Dreamer Egg — 0.70%"
+    "drops": "Point Egg I — 15.00% Total; (All Unknown); Point Egg II — 15.00% Total; (All Unknown); Point Egg III — 15.00% Total; (All Unknown); Point Egg IV — 15.00% Total; (All Unknown); Point Egg V — 10.00%; Point Egg VI — 5.00%; ? Potion Egg — 3.00%; ??? Potion Egg — 2.00%; Hatch Egg — 34.81%; Royal Egg — 17.41%; Andromeda Egg — 4.53%; Angelic Egg — 2.16%; Blooming Egg — 1.98%; Forest Egg — 1.39%; The Egg of the Sky — 1.22%; Egg V2.0 — 0.80%; Dreamer Egg — 0.70%"
   },
   "Random Rune Chest": {
     "name": "Random Rune Chest",
@@ -2167,10 +2167,10 @@
   "Conductor Pumpkin": {
     "name": "Conductor Pumpkin",
     "category": "Potions",
-    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/47/Placeholder.png/revision/latest?cb=20240701012621",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/59/Conductor_Pumpkin.gif/revision/latest?cb=20261125215317",
     "how_to_get": "",
     "usage": "",
-    "description": "TBA",
+    "description": "A relic left behind by the one who conducted the orchestra of the eerie moon. Perhaps it could even call his soul back once more. Jack: \"But all the reward's are just for yours, my friend.\"",
     "flags": [
       "fandom"
     ],
@@ -2192,7 +2192,7 @@
     "name": "Hallow Point",
     "category": "Materials",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ec/BountyPoint.gif/revision/latest?cb=20261111181701",
-    "how_to_get": "Hallow Point can be Obtained from killing Biome Orbs, killing Sinister S., Memory Match, Fischl's Shop, and the Season IX Season Pass.",
+    "how_to_get": "Hallow Point can be Obtained from killing Biome Orbs, killing Sinister S., killing Sinister P., Memory Match, Fischl's Shop, and the Season IX Season Pass.",
     "usage": "",
     "description": "[2026 Halloween] A coin minted to celebrate a Spooky Day.(This item will be removed after the Halloween event ends)",
     "flags": [
@@ -2210,5 +2210,395 @@
     "flags": [
       "fandom"
     ]
+  },
+  "Concert Ticket (Ado)": {
+    "name": "Concert Ticket (Ado)",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/54/Concert_Ticket.png/revision/latest?cb=20261130232508",
+    "how_to_get": "The Concert Ticket (Ado) can be obtained by Memory Match, Lime's quest, Ado's concert box (with a chance of 0.65%, or approx. 1/150), Season Pass, Ado's TAKEOVER Voucher (I,II).",
+    "usage": "",
+    "description": "[Ado Concert] Presents you with a magnificent performance.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "VIP Concert Ticket (Ado)": {
+    "name": "VIP Concert Ticket (Ado)",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/cb/VIP_Concert_Ticket_%28Ado%29.png/revision/latest?cb=20261130091050",
+    "how_to_get": "The VIP Concert Ticket (Ado) can be obtained by Lime's concert questline, Ado's concert box (with a chance of 0.55% or approx. 1/180), Season Pass, Ado's TAKEOVER Voucher (II,III).",
+    "usage": "",
+    "description": "[Ado Concert] Presents you with a magnificent performance. \"Only for you.\"",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Heavenly Potion II": {
+    "name": "Heavenly Potion II",
+    "category": "Potions",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ea/Heavenly2Potion.png/revision/latest?cb=20261119032339",
+    "how_to_get": "Unobtainable; Former recipe:; 2x Heavenly Potion I; 125x Lucky Potion; 75x Divinus; 50x Gilded; 1x Exotic; Obtained from traveling merchant, Jester.; Obtained from finishing the achievements Heavenly Potion II]]), \"When is payday???\" (2x Heavenly Potion II), \"#DAY100\" (15x Heavenly Potion II) and \"Perfect Attendance Award\" (5x Heavenly Potion II) achievements.; Obtained as a drop in the Dreamspace biome.",
+    "usage": "+20,000,000% (+200,000) Luck for the next roll after consumed.",
+    "description": "",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Fish?": {
+    "name": "Fish?",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/ba/Fish%3F.gif/revision/latest?cb=20250617192308",
+    "how_to_get": "Talk to Lime when doing Dave's second quest",
+    "usage": "",
+    "description": "Fish? is a miscellaneous yet important item that is obtained during Dave’s second quest; more specifically, it’s obtained by talking to Lime after asking her about the “Man in the Diver Helmet”, to which she gives the player the Fish? after a series of dialogue.; The Fish? item simply appears to be a grayscale fish with a fairly spiky back part, and most notably a giant head with the default Roblox smile. Said fish is sealed inside of a damp glass jar with a brown lid.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Pumpkin Potion Chest": {
+    "name": "Pumpkin Potion Chest",
+    "category": "Chests",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/9/95/PumpkinBox.gif/revision/latest?cb=20261031083837",
+    "how_to_get": "TBA",
+    "usage": "Gives Potions.",
+    "description": "",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Rare Pumpkin Potion Chest": {
+    "name": "Rare Pumpkin Potion Chest",
+    "category": "Chests",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/0/04/RarePumpkinBox.gif/revision/latest?cb=20261031083838",
+    "how_to_get": "TBA",
+    "usage": "Gives Potions.",
+    "description": "",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Mega Pumpkin Potion Chest": {
+    "name": "Mega Pumpkin Potion Chest",
+    "category": "Chests",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/7a/MegaPumpkinBox.gif/revision/latest?cb=20261031083834",
+    "how_to_get": "TBA",
+    "usage": "Gives Potions.",
+    "description": "",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Blood Pack": {
+    "name": "Blood Pack",
+    "category": "Potions",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3f/BloodPack.png/revision/latest?cb=20261119072335",
+    "how_to_get": "",
+    "usage": "+250% — lasts 20 minutes",
+    "description": "2025 Halloween A packaged vial of someone's blood. Judging by the color, it looks very fresh... >:D Gives you 15 minutes of [Blood Drain]: +100% Luck",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Blood Drain +"
+  },
+  "Thunder Cookie": {
+    "name": "Thunder Cookie",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/88/ThunderCookieView.gif/revision/latest?cb=20251101155446",
+    "how_to_get": "During Lime's first Halloween 2025 quest.",
+    "usage": "",
+    "description": "The Thunder Cookie is an item that was added in the Halloween 2025 Part Two Update. It is used for Lime's first Halloween 2025 Quest where Lime gets Jake into eating the cookie and gets electrocuted.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Bubble Ball": {
+    "name": "Bubble Ball",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/88/ThunderCookieView.gif/revision/latest?cb=20251101155446",
+    "how_to_get": "During Lime's second Halloween 2025 quest. Roll Aquamarine 1 time. Roll Aquatic 1 time Roll Nautilus 1 time Roll Bounded 1 time.",
+    "usage": "",
+    "description": "The Bubble Ball is an item that was added on the Halloween 2025 Part Two Update. It is used for Lime's second Halloween 2025 Quest where it is thrown on Fischl, trapping her inside it for a bit of time.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Constellation Hologram": {
+    "name": "Constellation Hologram",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/c5/ConstellationHologramInGame.gif/revision/latest?cb=20251101201252",
+    "how_to_get": "During Lime's third Halloween 2025 quest.",
+    "usage": "",
+    "description": "The Constellation Hologram is an item that was added on the Halloween 2025 Part Two Update. It is used for Lime's third Halloween 2025 Quest where it is gifted to Stella. After gifting it to Stella, the player can receive the Candy Corn effect, which gives +75,000 luck for one roll.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Boost Module V1": {
+    "name": "Boost Module V1",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4c/ModuleV1.gif/revision/latest?cb=20260905091854",
+    "how_to_get": "",
+    "usage": "",
+    "description": "The Basic Module! Increases the weapon's power by 20%. This item can be used in the Weapon's Control Panel. It can be obtained by completing Lime's minigame and daily quests.",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Increases the weapon's power by 20%."
+  },
+  "Boost Module V2": {
+    "name": "Boost Module V2",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a4/ModuleV2.gif/revision/latest?cb=20260905091857",
+    "how_to_get": "",
+    "usage": "",
+    "description": "The Higher version Module! Increases the weapon's power by 40%. This item can be used in the Weapon's Control Panel.",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Increases the weapon's power by 40%."
+  },
+  "Boost Module V3": {
+    "name": "Boost Module V3",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/d/d4/ModuleV3.gif/revision/latest?cb=20260905091858",
+    "how_to_get": "",
+    "usage": "",
+    "description": "The great version Module! Increases the weapon's power by 60%. This item can be used in the Weapon's Control Panel.",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Increases the weapon's power by 60%."
+  },
+  "Boost Module V4": {
+    "name": "Boost Module V4",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/73/ModuleV4.gif/revision/latest?cb=20260905091858",
+    "how_to_get": "",
+    "usage": "",
+    "description": "The best version Module! Increases the weapon's power by 80%. This item can be used in the Weapon's Control Panel.",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Increases the weapon's power by 80%."
+  },
+  "Soul-Scooping Shovel": {
+    "name": "Soul-Scooping Shovel",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/41/SSShovel.gif/revision/latest?cb=20261103232144",
+    "how_to_get": "1/200 from Sinister S.",
+    "usage": "",
+    "description": "Rest this shovel on your shoulder and swing it at grave robbers, just like Sinister S. does. (Consume this item to obtain an Aura. This feature will be enabled in the Part 2 update.)",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Baton of Ruin": {
+    "name": "Baton of Ruin",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/47/Placeholder.png/revision/latest?cb=20240701012621",
+    "how_to_get": "1/200 from Sinister P.",
+    "usage": "",
+    "description": "TBA",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Miracle Rose": {
+    "name": "Miracle Rose",
+    "category": "Potions",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/80/Miracle_Rose.png/revision/latest?cb=20261129010719",
+    "how_to_get": "The Miracle Rose can be obtained in the following ways:; 7th day of the Daily Rewards for the duration of the Ado event.; Ado's TAKEOVER Packages, which can be bought from the Robux Shop or Codes.; Lime's Concert Quest.; Memory match.",
+    "usage": "+20,000,000% Luck (+200,000 Luck) — lasts 1 Roll",
+    "description": "[Ado Concert] The blue rose. Its meaning: [Miracle] and [Overcoming the Impossible]. Gives you [Miracle Rose]. [Miracle Rose]: +200,000 Luck for Next 1 Roll. Additionally, you will have a fixed chance to obtain the following auras. Usseewa (うっせえわ) - 1 in 100 Show (唱) - 1 in 75 Odo (踊) - 1 in 50 Vivarium (ビバリウム) - 1 in 50 Monstruo (モンストロ) - 1 in 50 Locks other buffs, except VIP Luck, VIP+ Luck, Ado concert buffs, and Admin Abuse buffs.",
+    "flags": [
+      "fandom"
+    ],
+    "effects": "Miracle Rose"
+  },
+  "Sea Pearl": {
+    "name": "Sea Pearl",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/6/6f/Seapearlinventory.jpg/revision/latest?cb=20260316182242",
+    "how_to_get": "Fishing.",
+    "usage": "",
+    "description": "Sea Pearls are items quite rare to obtain from fishing. They look to be a light cyan ball with no texture.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Abyssal Sea Pearl": {
+    "name": "Abyssal Sea Pearl",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/58/Abyssalseapearlinventory.jpg/revision/latest?cb=20260316182458",
+    "how_to_get": "Fishing.",
+    "usage": "",
+    "description": "Abyssal Sea Pearls are rarer than regular Sea Pearls. They look to be a medium blue ball with no texture.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Snowman": {
+    "name": "Snowman",
+    "category": "Materials",
+    "thumbnail_url": "",
+    "how_to_get": "",
+    "usage": "",
+    "description": "The Snowman is an item that was added on the Christmas 2025 update. It is received after completing Lime's second quest, along with 750 Snowflakes. After obtaining it, the player can use it once every 2 hours for 250 Snowflakes.; The Snowman is a white snowman with twigs for arms, black buttons, and with melted snow on the ground with a twig. He has a smile on his face.; After obtaining the Snowman, the player must wait 2 hours to use it for 250 Snowflakes.",
+    "flags": [
+      "fandom"
+    ]
+  },
+  "Raging Gale Drive": {
+    "name": "Raging Gale Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b6/RagingGaleDrive.gif/revision/latest?cb=20260118134154",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains raging winds.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Wind Essence",
+    "recipe_lines": [
+      "5x Wind Essence"
+    ],
+    "effects": "Spawns Windy biome."
+  },
+  "Chilling Frost Drive": {
+    "name": "Chilling Frost Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4e/ChillingFrostDrive.gif/revision/latest?cb=20260118134134",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains chilling cold.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Icicle",
+    "recipe_lines": [
+      "5x Icicle"
+    ],
+    "effects": "Spawns Snowy biome."
+  },
+  "Abyss Curse Drive": {
+    "name": "Abyss Curse Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/d/d0/AbyssCurseDrive.gif/revision/latest?cb=20260118134105",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains the curse of the abyss.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Rainy Bottle",
+    "recipe_lines": [
+      "5x Rainy Bottle"
+    ],
+    "effects": "Spawns Rainy biome."
+  },
+  "Golden Dune Drive": {
+    "name": "Golden Dune Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a7/GoldenDuneDrive.gif/revision/latest?cb=20260118134037",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains a golden desert.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Hour Glass",
+    "recipe_lines": [
+      "5x Hour Glass"
+    ],
+    "effects": "Spawns Sandstorm biome."
+  },
+  "Infernal Flame Drive": {
+    "name": "Infernal Flame Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/f1/InfernalFlameDrive.gif/revision/latest?cb=20260118134013",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains hell's fire.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Eternal Flame",
+    "recipe_lines": [
+      "5x Eternal Flame"
+    ],
+    "effects": "Spawns Hell biome."
+  },
+  "Radiant Star Drive": {
+    "name": "Radiant Star Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e9/RadiantStarDrive.gif/revision/latest?cb=20260118133931",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains starlight.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Piece of Star",
+    "recipe_lines": [
+      "5x Piece of Star"
+    ],
+    "effects": "Spawns Starfall biome."
+  },
+  "Angelic Hymn Drive": {
+    "name": "Angelic Hymn Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/8/8e/AngelicHymnDrive.gif/revision/latest?cb=20260118133906",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains the song of angels.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Feather Vial",
+    "recipe_lines": [
+      "5x Feather Vial"
+    ],
+    "effects": "Spawns Heaven biome."
+  },
+  "Corrupt Ruin Drive": {
+    "name": "Corrupt Ruin Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a4/CorruptRuinDrive.gif/revision/latest?cb=20260118133843",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains ruin and corruption.",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x Curruptaine",
+    "recipe_lines": [
+      "5x Curruptaine"
+    ],
+    "effects": "Spawns Corruption biome."
+  },
+  "Unknown Void Drive": {
+    "name": "Unknown Void Drive",
+    "category": "Materials",
+    "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/d/d9/UnknownVoidDrive.gif/revision/latest?cb=20260118133819",
+    "how_to_get": "",
+    "usage": "",
+    "description": "A disk drive that records all information about a specific biome. It can be used with a Biome Selector to load that biome. This disk contains an (unidentifiable entity).",
+    "flags": [
+      "fandom",
+      "craftable"
+    ],
+    "recipe": "5x NULL?",
+    "recipe_lines": [
+      "5x NULL?"
+    ],
+    "effects": "Spawns Null biome."
   }
 }

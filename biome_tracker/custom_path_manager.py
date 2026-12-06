@@ -49,6 +49,7 @@ FEATURE_PATH_MAP = {
     "obby": "obby.json",
     "eden": "eden.json",
     "potion_station": "potion_station.json",
+    "jake_workshop": "jake_workshop.json",
 }
 
 FEATURE_LABELS = {
@@ -61,6 +62,7 @@ FEATURE_LABELS = {
     # (Stella). The bundled default is paths/potion_station.json (recorded
     # by the owner). The way back is a character reset, not a walk.
     "potion_station": "Potion Crafting Station",
+    "jake_workshop": "Jake's Workshop",
 }
 
 
@@ -361,7 +363,7 @@ def load_path_for_feature_meta(feature: str) -> tuple[list[dict], dict | None]:
 
     bundled = BUNDLED_PATHS_DIR / default_filename
     default_file = DEFAULT_PATHS_DIR / default_filename
-    if wanted in {"memory_match", "fishing", "potion_station", "eden"} or not default_file.is_file():
+    if wanted in {"memory_match", "fishing", "potion_station", "eden", "jake_workshop"} or not default_file.is_file():
         if bundled.is_file():
             default_file = bundled
     if not default_file.exists():

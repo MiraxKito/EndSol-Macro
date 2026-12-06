@@ -50,6 +50,7 @@ def merchant_option_matches(text, option):
 
 def merchant_item_name(text):
     name = " ".join(text.split("|", 1)[0].replace("’", "'").casefold().split())
+    name = re.sub(r"[li1]\s*<", "k", name)
     return _ITEM_RARITY.sub("", name)
 
 

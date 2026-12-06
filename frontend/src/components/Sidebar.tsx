@@ -69,6 +69,7 @@ const navItems = [
   { id: "movements", label: "Movements", icon: "🗺️" },
   { id: "custompaths", label: "Custom Functions", icon: "🛤️" },
   { id: "potioncraft", label: "Potion Crafting", icon: "🧪" },
+  { id: "jakecraft", label: "Auto Jake Craft", icon: "⚒️" },
   { id: "otherfeatures", label: "Other Features", icon: "🔧" },
   { id: "multiinstances", label: "Multiple-Instances", icon: "🖥️", disabled: false },
   { id: "customization", label: "Discord Webhook Customization", icon: "🔧" },

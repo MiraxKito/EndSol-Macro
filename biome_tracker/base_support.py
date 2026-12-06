@@ -1,4 +1,5 @@
 import traceback
+from ctypes import wintypes
 import socket
 import pygetwindow as gw
 from tkinter import messagebox, filedialog, simpledialog
@@ -20,7 +21,7 @@ import json, requests, time, os, threading, re, webbrowser, random, keyboard, ps
 import autoit
 import pyautogui
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.6-hotfix")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.7")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -34,7 +35,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.6-hotfix")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.7")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -261,13 +262,33 @@ def discord_color(value) -> int:
 
 
 # ── Keyboard layout helpers ──────────────────────────────
-# Macro actions that send literal characters (e.g. "/aura", chat commands)
-# only produce the expected keys when the active Windows input language is
-# English. We auto-switch on macro start so symbols are never typed in the
-# wrong script (Cyrillic/etc. layouts turn "/aura" into "...").
 _LAYOUT_SWITCH_LOCK = threading.Lock()
 _LAYOUT_RETRY_SECONDS = 30.0
 _layout_retry = (None, 0.0)
+
+class _GuiThreadInfo(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("hwndActive", wintypes.HWND),
+        ("hwndFocus", wintypes.HWND),
+        ("hwndCapture", wintypes.HWND),
+        ("hwndMenuOwner", wintypes.HWND),
+        ("hwndMoveSize", wintypes.HWND),
+        ("hwndCaret", wintypes.HWND),
+        ("rcCaret", wintypes.RECT),
+    ]
+
+
+_get_gui_thread_info = ctypes.windll.user32.GetGUIThreadInfo
+_get_gui_thread_info.argtypes = (wintypes.DWORD, ctypes.POINTER(_GuiThreadInfo))
+_get_gui_thread_info.restype = wintypes.BOOL
+_get_keyboard_layout = ctypes.windll.user32.GetKeyboardLayout
+_get_keyboard_layout.argtypes = (wintypes.DWORD,)
+_get_keyboard_layout.restype = wintypes.HANDLE
+_get_keyboard_layout_list = ctypes.windll.user32.GetKeyboardLayoutList
+_get_keyboard_layout_list.argtypes = (ctypes.c_int, ctypes.POINTER(wintypes.HANDLE))
+_get_keyboard_layout_list.restype = ctypes.c_int
 
 
 def _is_english_layout(layout) -> bool:
@@ -277,24 +298,27 @@ def _is_english_layout(layout) -> bool:
 def get_active_keyboard_lcid(hwnd=None) -> int:
     try:
         hwnd = hwnd or win32gui.GetForegroundWindow()
-        if hwnd:
-            tid, _ = win32process.GetWindowThreadProcessId(hwnd)
-        else:
-            tid = win32api.GetCurrentThreadId()
-        return win32api.GetKeyboardLayout(tid) & 0xFFFF
+        if not hwnd:
+            return 0
+        tid, _ = win32process.GetWindowThreadProcessId(hwnd)
+        if not tid:
+            return 0
+        info = _GuiThreadInfo(cbSize=ctypes.sizeof(_GuiThreadInfo))
+        if (_get_gui_thread_info(tid, ctypes.byref(info)) and info.hwndFocus
+                and info.hwndFocus != hwnd and win32gui.IsChild(hwnd, info.hwndFocus)):
+            focused_tid, _ = win32process.GetWindowThreadProcessId(info.hwndFocus)
+            tid = focused_tid or tid
+        return (_get_keyboard_layout(tid) or 0) & 0xFFFF
     except Exception:
         return 0
 
 
-def is_english_layout_active() -> bool:
-    return _is_english_layout(get_active_keyboard_lcid())
-
-
-def find_english_hkl():
-    try:
-        return next((layout for layout in win32api.GetKeyboardLayoutList() if _is_english_layout(layout)), None)
-    except Exception:
-        return None
+def _installed_keyboard_layouts():
+    count = _get_keyboard_layout_list(0, None)
+    if count <= 0:
+        return []
+    layouts = (wintypes.HANDLE * count)()
+    return layouts[:_get_keyboard_layout_list(count, layouts)]
 
 
 def switch_to_english_layout() -> dict:
@@ -311,10 +335,14 @@ def switch_to_english_layout() -> dict:
             if not hwnd or win32gui.GetForegroundWindow() != hwnd:
                 result["error"] = "No stable foreground window"
                 return result
-            if _is_english_layout(get_active_keyboard_lcid(hwnd)):
+            active = get_active_keyboard_lcid(hwnd)
+            if _is_english_layout(active):
                 if _layout_retry[0] == hwnd:
                     _layout_retry = (None, 0.0)
                 result.update(ok=True, already_english=True, english_available=True)
+                return result
+            if not (active & 0x03FF):
+                result["error"] = "Could not read the active keyboard language"
                 return result
             if _layout_retry[0] == hwnd and time.monotonic() < _layout_retry[1]:
                 result.update(english_available=True, error="Waiting before retrying Win+Space")
@@ -322,28 +350,53 @@ def switch_to_english_layout() -> dict:
             if not any(window["hwnd"] == hwnd for window in roblox_top_windows()):
                 result["error"] = "Roblox does not have focus"
                 return result
-            layouts = win32api.GetKeyboardLayoutList()
+            layouts = _installed_keyboard_layouts()
             if not any(_is_english_layout(layout) for layout in layouts):
                 result["error"] = "No English keyboard layout installed on this system"
                 return result
             result["english_available"] = True
             _layout_retry = (hwnd, time.monotonic() + _LAYOUT_RETRY_SECONDS)
-            for _ in range(max(1, len(layouts) - 1)):
+            for _ in range(min(3, max(1, len(layouts) - 1))):
                 if win32gui.GetForegroundWindow() != hwnd:
                     break
                 keyboard.press_and_release("left windows+space")
                 deadline = time.monotonic() + 0.6
-                while time.monotonic() < deadline:
-                    if (win32gui.GetForegroundWindow() == hwnd
-                            and _is_english_layout(get_active_keyboard_lcid(hwnd))):
+                while win32gui.GetForegroundWindow() == hwnd and time.monotonic() < deadline:
+                    active = get_active_keyboard_lcid(hwnd)
+                    if _is_english_layout(active):
                         _layout_retry = (None, 0.0)
                         result["ok"] = True
                         return result
                     time.sleep(0.025)
+                if not (active & 0x03FF):
+                    break
             result["error"] = "Win+Space did not switch Roblox to English"
     except Exception as e:
         result["error"] = str(e)
     return result
+
+
+def ensure_english_layout_silent() -> bool:
+    return bool(switch_to_english_layout()["ok"])
+
+
+def send_game_text(text, *, paste=False):
+    text = str(text)
+    active = get_active_keyboard_lcid()
+    if paste or not text.isascii() or ((active & 0x03FF) and not _is_english_layout(active)):
+        try:
+            import win32clipboard
+            win32clipboard.OpenClipboard()
+            try:
+                win32clipboard.EmptyClipboard()
+                win32clipboard.SetClipboardText(text, win32clipboard.CF_UNICODETEXT)
+            finally:
+                win32clipboard.CloseClipboard()
+            autoit.send("^v")
+            return
+        except Exception:
+            pass
+    autoit.send(text)
 
 
 # ── Safe HTTP request helper ──────────────────────────────
@@ -357,11 +410,6 @@ import urllib3
 
 # Silence the InsecureRequestWarning globally for this macro
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-_DEFAULT_TIMEOUT = 15  # seconds, used when caller doesn
-
-def ensure_english_layout_silent() -> bool:
-    return bool(switch_to_english_layout()["ok"])
 
 _DEFAULT_TIMEOUT = 15  # seconds, used when caller doesn't specify
 _USER_AGENT = "EndSol-Macro/1.0"
@@ -1035,11 +1083,12 @@ def fuzzy_correct_item_name(text, mapping, threshold=0.6):
     return text
 
 class SnippingWidget:
-    def __init__(self, root, config_key=None, callback=None, mode="region"):
+    def __init__(self, root, config_key=None, callback=None, mode="region", detection_regions=None):
         self.root = root
         self.config_key = config_key
         self.callback = callback
         self.mode = mode
+        self.detection_regions = detection_regions
         self.snipping_window = None
         self.begin_x = None
         self.begin_y = None
@@ -1059,8 +1108,23 @@ class SnippingWidget:
 
         self.canvas = tk.Canvas(self.snipping_window, bg="lightblue", highlightthickness=0)
         self.canvas.pack(fill=tk.BOTH, expand=True)
+        if self.detection_regions:
+            self.canvas.bind("<Motion>", self._draw_detection_regions)
         self.snipping_window.lift()
         self.snipping_window.focus_force()
+
+    def _draw_detection_regions(self, event):
+        self.canvas.delete("detection_preview")
+        x0, y0 = event.x_root - event.x, event.y_root - event.y
+        colors = ("#0050be", "#960660", "#006e59")
+        regions = self.detection_regions((event.x_root, event.y_root))
+        for index, (label, (x, y, w, h)) in enumerate(regions):
+            color = colors[index % len(colors)]
+            self.canvas.create_rectangle(x - x0, y - y0, x + w - x0, y + h - y0,
+                                         outline=color, width=3, tag="detection_preview")
+            self.canvas.create_text(max(6, x - x0), max(14, y - y0 - 8 - index * 16),
+                                    text=label, anchor="w", fill=color, font=("Segoe UI", 13, "bold"),
+                                    tag="detection_preview")
 
     def on_mouse_press(self, event):
         self.begin_x = event.x
@@ -1427,7 +1491,13 @@ class CalibrationManager:
                         self._save_fn(self._tracker.config)
 
                 try:
-                    snipper = SnippingWidget(root, config_key=config_key, callback=on_snip, mode=window_type)
+                    from .calibration_detection import DETECTION_POINT_KEYS, calibration_detection_regions
+
+                    options = {}
+                    if window_type == "point" and config_key in DETECTION_POINT_KEYS:
+                        config = dict(getattr(self._tracker, "config", {}))
+                        options["detection_regions"] = lambda point: calibration_detection_regions(config_key, point, config)
+                    snipper = SnippingWidget(root, config_key=config_key, callback=on_snip, mode=window_type, **options)
                     snipper.start()
                 except Exception as e:
                     print(f"[CalibrationManager] Failed to create snipping window: {e}")
@@ -1465,7 +1535,8 @@ class ActionScheduler:
         idx = next(self._counter)
         qname = name or f"action-{idx}"
         with self._enqueue_lock:
-            if not self._allowed_while_idle(qname):
+            if not self._allows_action(qname):
+                self._forget_pending_flag(qname)
                 return False
             if coalesce:
                 with self._pq.mutex:
@@ -1491,6 +1562,10 @@ class ActionScheduler:
         return (name.startswith(("remote:", "custom_path_manual:"))
                 or name in {"secondary_antiafk", "memory_match:manual", "daily_event_checkin_manual"})
 
+    def _allows_action(self, name):
+        jake_allows = getattr(self.owner, "_jake_allows_action", None)
+        return self._allowed_while_idle(name) and (not callable(jake_allows) or jake_allows(name))
+
     def set_biome_action(self, fn):
         with self._enqueue_lock:
             self._biome_job = (fn if self._running and getattr(self.owner, "detection_running", True)
@@ -1505,6 +1580,12 @@ class ActionScheduler:
     def action_queued(self, name):
         with self._pq.mutex:
             return any(job[2] == name for job in self._pq.queue)
+
+    def actions_pending(self):
+        if self.biome_action_pending():
+            return True
+        with self._pq.mutex:
+            return any(self._allows_action(job[2]) for job in self._pq.queue)
 
     def set_fishing_busy(self, busy):
         if busy and not getattr(self.owner, "_fishing_busy", False):
@@ -1526,7 +1607,7 @@ class ActionScheduler:
         _, _, name, fn = job
         self._action_active.set()
         try:
-            if not self._allowed_while_idle(name):
+            if not self._allows_action(name):
                 self._forget_pending_flag(name)
                 return False
             return fn()
@@ -1563,7 +1644,9 @@ class ActionScheduler:
                         deferred.append(job)
                         continue
                     result = self._run_action(job)
-                    moved = job[2] not in stays_at_spot and not (job[2].startswith("remote:") and result is False)
+                    moved = job[2] not in stays_at_spot and not (
+                        result is False and (job[2].startswith("remote:") or job[2] == "jake:craft")
+                    )
                     ran = ran or moved
             finally:
                 for job in deferred:
@@ -1607,7 +1690,7 @@ class ActionScheduler:
                     except queue.Empty:
                         break
                     name = job[2]
-                    if self._allowed_while_idle(name):
+                    if self._allows_action(name):
                         return job
                     self._forget_pending_flag(name)
         return None
@@ -1617,6 +1700,10 @@ class ActionScheduler:
             self.owner._mm_play_pending = False
         elif name == "autoroll_biome":
             self.owner._autoroll_pending = False
+        elif name == "eden_ocr":
+            self.owner._eden_checking_pending = False
+        elif name == "merchant_ocr":
+            self.owner._merchant_checking_pending = False
 
     def clear_pending(self):
         with self._enqueue_lock:

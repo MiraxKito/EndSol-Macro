@@ -1,0 +1,320 @@
+{
+  "meta": {
+    "recorded_nonvip": false,
+    "client_rect": [
+      0,
+      0,
+      1920,
+      1080
+    ],
+    "speed_multiplier": 1.0
+  },
+  "events": [
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 0.6924996376037598
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 2.1000051498413086
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 2.356118679046631
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 4.564218044281006
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 4.740201473236084
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 5.451826095581055
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 5.563974380493164
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 7.651507139205933
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 7.9959845542907715
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 9.172311067581177
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 9.835856437683105
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 9.97136926651001
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "space",
+      "delta": 0,
+      "t": 10.436264276504517
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 10.507921695709229
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "space",
+      "delta": 0,
+      "t": 10.55608582496643
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 11.219990491867065
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 11.827920198440552
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 12.99597430229187
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 13.052210569381714
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 14.068161964416504
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "a",
+      "delta": 0,
+      "t": 14.10000467300415
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 15.300032615661621
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 15.572551250457764
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 15.771947860717773
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 16.084246158599854
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 16.155996561050415
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 16.452091455459595
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "s",
+      "delta": 0,
+      "t": 16.676201820373535
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 16.699950695037842
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "w",
+      "delta": 0,
+      "t": 17.107449054718018
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "d",
+      "delta": 0,
+      "t": 17.123782873153687
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "w",
+      "delta": 0,
+      "t": 17.483530044555664
+    },
+    {
+      "type": "key_down",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "e",
+      "delta": 0,
+      "t": 17.556217432022095
+    },
+    {
+      "type": "key_up",
+      "x": 0,
+      "y": 0,
+      "button": "",
+      "key": "e",
+      "delta": 0,
+      "t": 17.739537954330444
+    }
+  ]
+}

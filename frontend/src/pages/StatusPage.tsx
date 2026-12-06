@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { useConfig } from "../contexts/ConfigContext";
+import { useT } from "../i18n";
 
 interface ModuleStatus {
     active: boolean;
@@ -13,6 +14,7 @@ interface ActiveModulesResponse {
 
 export default function StatusPage() {
     const { isMacroRunning } = useConfig();
+    const t = useT();
     const [statusData, setStatusData] = useState<ActiveModulesResponse | null>(null);
     const [diagnostics, setDiagnostics] = useState<any>(null);
     const [logLines, setLogLines] = useState<string[]>([]);
@@ -258,7 +260,12 @@ export default function StatusPage() {
                     <div className="form-hint">Roblox window: {diagnostics?.roblox?.window_found ? "found" : "not found"}</div>
                     <div className="form-hint">Latest log: {diagnostics?.logs?.latest?.name || "not found"}</div>
                     <div className="form-hint">Player events: {diagnostics?.logs?.player_events ?? "—"}</div>
-                    <div className="form-hint">Calibration metadata: {diagnostics?.calibration?.metadata_count ?? "—"}</div>
+                    <div className="form-hint">Saved calibration area: {diagnostics?.calibration?.reference_rect?.join(", ") ?? "—"}</div>
+                    {diagnostics?.calibration?.mismatch && (
+                        <div className="form-hint" style={{ color: "#fbbf24" }}>
+                            {t("The Roblox window does not match the saved calibration.")}
+                        </div>
+                    )}
                     <div className="form-hint">Macro: {diagnostics?.macro?.running ? "running" : "stopped"}{diagnostics?.macro?.idle_mode ? " · Idle Mode" : ""}</div>
                     {multiState?.enabled && (
                         <div className="form-hint">Multi-Instances: main PID {multiState.main_pid ?? "?"} · {Math.max(0, (multiState.window_count || 0) - 1)} secondary · last action: {multiState.last_action?.status || "—"}</div>

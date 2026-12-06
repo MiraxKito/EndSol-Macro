@@ -110,11 +110,15 @@ AGGREGATED_CHEST_PAGES = (
 AGGREGATED_ITEM_PAGES = (
     "Candies",
     "Tickets",
+    "Boost Modules",
+    "Sea Pearls",
+    "Drives",
 )
 # Standalone chest-like pages: single pages, not tabber aggregates. Their
 # category is forced to "Chests" (the wiki does not maintain a real
 # Category:Chests for them).
 CHEST_SINGLE_PAGES = ("Random Potion Sack", "Random Rune Chest")
+POTION_INDEX_ITEMS = {"Lucky Potion", "Speed Potion"}
 _DROPS_SECTION_NAMES = ("Drops", "Item Chances", "Contents", "Usage")
 RUNES_PAGE = "Runes"
 ITEMS_PAGE = "Items"
@@ -126,7 +130,7 @@ ITEMS_PAGE = "Items"
 # successful refresh. The marker lives next to the cache file
 # (cache/<kind>_fandom.json.ver) because the datasets themselves are flat
 # name->record dicts that must not carry meta keys.
-SOL_BOOK_DATA_VERSION = 5
+SOL_BOOK_DATA_VERSION = 6
 
 # Discovery: the wiki's own item category lists every item page. Members are
 # resolved through the normal pipeline (no invented data); placeholder and
@@ -134,7 +138,7 @@ SOL_BOOK_DATA_VERSION = 5
 ITEMS_DISCOVERY_CATEGORY = "Category:Items"
 # Aggregate/container pages that must never become item records themselves.
 _NON_ITEM_PAGES = set(AGGREGATED_POTION_PAGES) | set(AGGREGATED_CHEST_PAGES) | set(AGGREGATED_ITEM_PAGES) | {
-    RUNES_PAGE, ITEMS_PAGE, "Lanterns", "Talismans",
+    RUNES_PAGE, ITEMS_PAGE, "Lanterns", "Talismans", "Biomes", "Natural",
     # NPC articles and mechanics pages are listed in Category:Items by the
     # wiki but are not items; they live in the NPC dataset instead.
     "Lime", "Jake", "Stella", "Mari", "Jester", "Rin", "Jack The Pumpkin",
@@ -453,6 +457,7 @@ def _clean_segment(text):
     """Clean one chunk of wikitext (no table handling)."""
     text = _COMMENT_RE.sub("", text)
     text = _GALLERY_RE.sub("", text)
+    text = re.sub(r"\\frac\s*\{([\d.,]+)\}\s*\{([\d.,]+)\}", r"\1/\2", text)
     # <br> disappears, but keeps prose readable when it separated words
     # ("device.<br><br>Changes" -> "device. Changes"; "nerves.<br>+850%" gets
     # no space before the "+" boost - matches the verified dataset)
@@ -627,34 +632,63 @@ def _lead_prose(text):
     return cleaned.strip()
 
 
-def _clean_table_cells(table):
-    """Rows of one wiki table as lists of cleaned cell strings."""
+_TABLE_CELL_ATTRIBUTES = re.compile(
+    r"""^\s*(?:[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s|]+)\s*)+\|\s*"""
+)
+_TABLE_ROWSPAN = re.compile(r"""\browspan\s*=\s*["']?(\d+)""", re.I)
+
+
+def _wiki_table_rows(table):
     rows = []
-    row_chunks = re.split(r"(?m)^\s*\|-.*$", table)[1:]
-    for chunk in row_chunks:
+    row = []
+    for raw in table.splitlines():
+        line = raw.strip()
+        if line.startswith(("|-", "|}")):
+            if row:
+                rows.append(row)
+            row = []
+        elif line.startswith(("!", "|")) and not line.startswith("|+"):
+            header = line[0] == "!"
+            separator = "!!" if header else "||"
+            for cell in _split_top_level(line[1:], separator):
+                attributes = _TABLE_CELL_ATTRIBUTES.match(cell)
+                span = _TABLE_ROWSPAN.search(attributes[0]) if attributes else None
+                rowspan = min(int(span[1]), 100) if span else 1
+                row.append((header, cell[attributes.end():] if attributes else cell, rowspan))
+        elif line and row and not line.startswith(("{|", "|+")):
+            header, cell, rowspan = row[-1]
+            row[-1] = (header, f"{cell}\n{line}", rowspan)
+    if row:
+        rows.append(row)
+    result = []
+    carried = {}
+    for row in rows:
         cells = []
+        index = 0
+        while index < len(row) or carried and len(cells) <= max(carried):
+            column = len(cells)
+            if column in carried:
+                header, cell, remaining = carried[column]
+                if remaining > 1:
+                    carried[column] = (header, cell, remaining - 1)
+                else:
+                    del carried[column]
+            elif index < len(row):
+                header, cell, rowspan = row[index]
+                if rowspan > 1:
+                    carried[column] = (header, cell, rowspan - 1)
+                index += 1
+            else:
+                header, cell = False, ""
+            cells.append((header, cell))
+        result.append(cells)
+    return result
 
-        def _cell(seg):
-            # drop leading cell attributes ("rowspan=\"4\" |content")
-            am = re.match(r'^\s*(?:[A-Za-z-]+\s*=\s*"[^"]*"\s*)+\|(.*)$', seg, re.S)
-            return am.group(1) if am else seg
 
-        for line in chunk.split("\n"):
-            stripped = line.strip()
-            if stripped.startswith("|"):
-                first = stripped[1:]
-                inline = first.split("||")
-                cells.append(_cell(inline[0]))
-                cells.extend(_cell(extra) for extra in inline[1:])
-            elif stripped.startswith("!"):
-                continue
-            elif cells and stripped:
-                cells[-1] = cells[-1] + "\n" + stripped
-        cleaned = [clean_wikitext(c, joiner="; ") for c in cells]
-        cleaned = [c for c in cleaned if c]
-        if cleaned:
-            rows.append(cleaned)
-    return rows
+def _clean_table_cells(table):
+    rows = ([clean_wikitext(cell, joiner="; ") for header, cell in row if not header]
+            for row in _wiki_table_rows(table))
+    return [[cell for cell in row if cell] for row in rows if any(row)]
 
 
 def _drops_text(body, include_description=False):
@@ -770,7 +804,7 @@ def _find_template(text, name, start=0):
     return None
 
 
-def _split_top_level(inner):
+def _split_top_level(inner, separator="|"):
     """Split template inner content on top-level '|' (respect {{ }}, [[ ]],
     and <gallery> blocks)."""
     parts = []
@@ -814,10 +848,10 @@ def _split_top_level(inner):
                 buf.append(two)
                 i += 2
                 continue
-            if inner[i] == "|" and depth == 0:
+            if depth == 0 and inner.startswith(separator, i):
                 parts.append("".join(buf))
                 buf = []
-                i += 1
+                i += len(separator)
                 continue
         buf.append(inner[i])
         i += 1
@@ -1373,7 +1407,7 @@ def _tabber_is_auxiliary(text):
 
 
 def _is_item_tab(label):
-    return bool(_canon(label)) and _canon(label) not in _AUX_TAB_LABELS and label not in _NON_ITEM_PAGES
+    return bool(_canon(label)) and _canon(label) not in _AUX_TAB_LABELS and not _excluded_item_page(label)
 
 
 def _potion_record_from_text(name, wikitext):
@@ -1499,59 +1533,85 @@ def _potion_record_from_text(name, wikitext):
 
 
 def _items_table_rows(wikitext):
-    """Parse the 'Items' page 4-column tables
-    (Image | Item | Description | Effect) -> {canon_name: {...}}."""
     rows = {}
     if not wikitext:
         return rows
-    for m in re.finditer(r"(?m)^\{\|.*?^\|\}", wikitext, re.S):
-        table = m.group(0)
-        head = table[: table.find("|-", 1) if "|-" in table else len(table)]
-        low_head = head.lower()
-        if "description" not in low_head or "item" not in low_head:
+    for match in _TABLE_BLOCK_RE.finditer(wikitext):
+        table = _wiki_table_rows(match.group())
+        if not table:
             continue
-        # rows are separated by |- lines; cells start at a line beginning
-        # with "|" (or inline "||" separators)
-        row_chunks = re.split(r"(?m)^\s*\|-.*$", table)[1:]
-        for chunk in row_chunks:
-            cells = []
-            current = None
-            for line in chunk.split("\n"):
-                stripped = line.strip()
-                if stripped.startswith("|"):
-                    first = stripped[1:]
-                    inline = first.split("||")
-                    current = inline[0]
-                    cells.append(current)
-                    for extra in inline[1:]:
-                        cells.append(extra)
-                elif stripped.startswith("!"):
-                    continue
-                elif current is not None and stripped:
-                    cells[-1] = cells[-1] + "\n" + stripped
-            if len(cells) < 4:
+        headers = [clean_wikitext(cell).casefold() for _, cell in table[0]]
+        if len(headers) < 3 or headers[0] not in {"image", "picture"} or headers[1] not in {"item", "potion"}:
+            continue
+        columns = {
+            index: "how_to_get" if head.startswith("obtainment")
+            else "description" if head == "description" else "usage"
+            for index, head in enumerate(headers) if index >= 2
+        }
+        for row in table[1:]:
+            cells = [cell for _, cell in row]
+            if len(cells) < 2:
                 continue
-            files = []
-            for cm in re.finditer(r"\[\[\s*File\s*:\s*([^\]|]+)", cells[0], re.I):
-                files.append(cm.group(1).strip())
+            files = _gallery_files(cells[0])
             name_raw = cells[1]
-            nm = re.search(r"\{\{\s*Items\s*\|([^{}]*)\}\}", name_raw)
-            if nm:
-                name = nm.group(1).split("|")[-1].strip()
-            else:
-                name = clean_wikitext(name_raw, join_lines=False)
-                name = re.sub(r"[ \t]+", " ", name).strip()
-            if not name:
+            if re.search(r"\{\{\s*Equipments\s*\||\[\[\s*(?:Lanterns|Talismans)\b", name_raw, re.I):
                 continue
-            description = clean_wikitext(cells[2], joiner="; ") if len(cells) > 2 else ""
-            usage = clean_wikitext(cells[3], joiner="; ") if len(cells) > 3 else ""
-            rows[_canon(name)] = {
-                "name": name,
-                "description": description,
-                "usage": usage,
-                "files": files,
+            name = clean_wikitext(name_raw)
+            key = _canon(name)
+            if not key or _excluded_item_page(name):
+                continue
+            fields = {}
+            for index, column in columns.items():
+                if index >= len(cells):
+                    break
+                value = clean_wikitext(cells[index], joiner="; ")
+                if value and not _is_trivial_text(value, name):
+                    fields[column] = value
+            previous = rows.get(key, {})
+            category = "Potions" if headers[1] == "potion" else previous.get("category", "")
+            rows[key] = {
+                **previous, **fields, "name": name, "category": category,
+                "files": files or previous.get("files", []),
             }
     return rows
+
+
+def _item_record_from_row(name, row):
+    return {
+        "name": name,
+        "category": row.get("category") or "",
+        "thumbnail_url": "",
+        "how_to_get": row.get("how_to_get", ""),
+        "usage": row.get("usage", ""),
+        "description": row.get("description", ""),
+        "flags": ["fandom"],
+    }, row["files"]
+
+
+def _item_page_statuses(titles, timeout):
+    states = {}
+    titles = list(dict.fromkeys(titles))
+    for i in range(0, len(titles), 30):
+        batch = titles[i:i + 30]
+        result = _api_json({
+            "action": "query", "prop": "revisions", "rvprop": "content",
+            "rvslots": "main", "redirects": "1", "titles": "|".join(batch),
+            "format": "json", "formatversion": "2",
+        }, timeout=timeout)
+        query = (result or {}).get("query", {})
+        normalized = {entry["from"]: entry["to"] for entry in query.get("normalized", [])}
+        redirected = {entry["from"]: entry["to"] for entry in query.get("redirects", [])}
+        pages = {page["title"]: page for page in query.get("pages", [])}
+        for title in batch:
+            canonical = normalized.get(title, title)
+            page = pages.get(redirected.get(canonical, canonical), {})
+            revisions = page.get("revisions") or []
+            text = revisions[0].get("slots", {}).get("main", {}).get("content", "") if revisions else ""
+            if text:
+                states[title] = ("ok", text)
+            else:
+                states[title] = ("missing" if page.get("missing") else "unavailable", "")
+    return states
 
 
 def build_items(seed_names, progress=None, timeout=20):
@@ -1572,16 +1632,18 @@ def build_items(seed_names, progress=None, timeout=20):
     uncertain = []
     thumb_requests = []
 
+    aggregate_pages = AGGREGATED_POTION_PAGES + AGGREGATED_CHEST_PAGES + AGGREGATED_ITEM_PAGES + (RUNES_PAGE,)
+    indexes = _item_page_statuses((*aggregate_pages, ITEMS_PAGE), timeout)
     aggregate_tabs = {}
-    for page in AGGREGATED_POTION_PAGES + AGGREGATED_CHEST_PAGES + AGGREGATED_ITEM_PAGES + (RUNES_PAGE,):
-        status, text = fetch_page_status(page, timeout=timeout)
+    for page in aggregate_pages:
+        status, text = indexes[page]
         if status == "ok":
             aggregate_tabs[page] = _split_tabber(text)
         else:
             log(f"[SolBookData] aggregate page unavailable: {page}")
             aggregate_tabs[page] = []
     items_rows = {}
-    status, text = fetch_page_status(ITEMS_PAGE, timeout=timeout)
+    status, text = indexes[ITEMS_PAGE]
     if status == "ok":
         items_rows = _items_table_rows(text)
     else:
@@ -1597,6 +1659,8 @@ def build_items(seed_names, progress=None, timeout=20):
                         cat = "Chests"
                     elif page in AGGREGATED_POTION_PAGES:
                         cat = "Potions"
+                    elif page == "Drives":
+                        cat = "Materials"
                     else:
                         cat = ""
                     return page, label, body, cat
@@ -1614,7 +1678,7 @@ def build_items(seed_names, progress=None, timeout=20):
         for cand in _page_candidates(name):
             if cand in _NON_ITEM_PAGES:
                 continue
-            status, text = fetch_page_status(cand, timeout=timeout)
+            status, text = sources[cand]
             if status == "unavailable":
                 return ("unavailable", None, None)
             if status == "ok":
@@ -1640,22 +1704,15 @@ def build_items(seed_names, progress=None, timeout=20):
             if built:
                 rec, files = built
                 rec["name"] = name
-                rec["category"] = rec.get("category") or cat
+                rec["category"] = cat or rec.get("category")
                 return ("ok", rec, files)
         # 3) Items page table rows (materials / easter / dev items)
         if row:
-            rec = {
-                "name": name,
-                "category": "Special / Misc",
-                "thumbnail_url": "",
-                "how_to_get": "",
-                "usage": row["usage"],
-                "description": row["description"],
-                "flags": ["fandom"],
-            }
-            return ("ok", rec, row["files"])
+            return ("ok", *_item_record_from_row(name, row))
         if weak_page_record:
             return ("ok", weak_page_record[0], weak_page_record[1])
+        if any(state == "unavailable" for state, _ in indexes.values()):
+            return ("unavailable", None, None)
         return ("missing", None, None)
 
     names = list(seed_names)
@@ -1667,24 +1724,36 @@ def build_items(seed_names, progress=None, timeout=20):
                 names.append(label)
                 existing_canon.add(_canon(label))
                 log(f"[SolBookData] new item from aggregate tabs: {label}")
+    for key, row in items_rows.items():
+        if key not in existing_canon:
+            names.append(row["name"])
+            existing_canon.add(key)
     # discovery pass: the wiki's Category:Items lists every item page.
     # Members the dataset does not know yet are resolved through the normal
     # pipeline; placeholder titles and aggregate pages are skipped and a
     # discovered record must carry real content (no "???"-only stubs).
-    discovery_members = category_members(ITEMS_DISCOVERY_CATEGORY, timeout=timeout)
-    if discovery_members is None:
-        log("[SolBookData] items discovery category unavailable")
-        discovery_members = []
+    discovery_members = []
+    for category in (ITEMS_DISCOVERY_CATEGORY, "Category:Potions", "Category:Material", "Category:Event Items"):
+        members = category_members(category, timeout=timeout)
+        if members is None:
+            log(f"[SolBookData] discovery unavailable: {category}")
+        else:
+            discovery_members.extend(members)
     seed_canon = {_canon(n) for n in seed_names}
     for title in discovery_members:
         key = _canon(title)
         if not key or key in existing_canon or key in seed_canon:
             continue
-        if title in _NON_ITEM_PAGES or key in _PLACEHOLDER_CANON:
+        if _excluded_item_page(title):
             continue
         existing_canon.add(key)
         names.append(title)
-        log(f"[SolBookData] new item from Category:Items discovery: {title}")
+        log(f"[SolBookData] new item from category: {title}")
+    names = [name for name in names if not _excluded_item_page(name)]
+    sources = _item_page_statuses(
+        (candidate for name in names for candidate in _page_candidates(name) if candidate not in _NON_ITEM_PAGES),
+        timeout,
+    )
     for name in names:
         status, rec, files = resolve(name)
         if status == "unavailable":
@@ -1701,6 +1770,7 @@ def build_items(seed_names, progress=None, timeout=20):
                 and not rec.get("usage")
                 and not rec.get("effects")
                 and not rec.get("drops")
+                and not rec.get("how_to_get")
                 and _is_trivial_text(rec.get("description", ""), name)
             ):
                 log(f"[SolBookData] discovered record has no real content, skipped: {name}")
@@ -1764,6 +1834,11 @@ _ACHIEVEMENT_REQUIRED_FIELDS = (
     "reward",
 )
 _PLACEHOLDER_CANON = {_canon(n) for n in ("???", "test item", "Gear A", "Gear B", "Potion")}
+
+
+def _excluded_item_page(title):
+    return ((title in _NON_ITEM_PAGES and title not in POTION_INDEX_ITEMS)
+            or title.startswith("Updates/") or _canon(title) in _PLACEHOLDER_CANON)
 
 
 def validate_records(data, kind, seed_count=None):
@@ -1931,9 +2006,12 @@ def load_item_detail(name, current=None, timeout=20):
 def _resolve_single_item(name, timeout=20):
     """Resolution for ONE item (detail view): aggregate tab match -> direct
     page -> candidates -> Items table row. Returns (record, files) or None."""
+    aggregate_pages = AGGREGATED_POTION_PAGES + AGGREGATED_CHEST_PAGES + AGGREGATED_ITEM_PAGES + (RUNES_PAGE,)
+    candidates = [candidate for candidate in _page_candidates(name) if candidate not in _NON_ITEM_PAGES]
+    sources = _item_page_statuses((*aggregate_pages, ITEMS_PAGE, *candidates), timeout)
     aggregate_tabs = {}
-    for page in AGGREGATED_POTION_PAGES + AGGREGATED_CHEST_PAGES + AGGREGATED_ITEM_PAGES + (RUNES_PAGE,):
-        status, text = fetch_page_status(page, timeout=timeout)
+    for page in aggregate_pages:
+        status, text = sources[page]
         if status == "ok":
             aggregate_tabs[page] = _split_tabber(text)
     target = _canon(name)
@@ -1945,6 +2023,8 @@ def _resolve_single_item(name, timeout=20):
             return "Chests"
         if page in AGGREGATED_POTION_PAGES:
             return "Potions"
+        if page == "Drives":
+            return "Materials"
         return ""
 
     for page, tabs in aggregate_tabs.items():
@@ -1954,17 +2034,15 @@ def _resolve_single_item(name, timeout=20):
             built = _potion_record_from_text(name, body)
             if built:
                 rec, files = built
-                rec["category"] = rec.get("category") or _page_cat(page)
+                rec["category"] = _page_cat(page) or rec.get("category")
                 return (rec, files)
     row = None
-    status, text = fetch_page_status(ITEMS_PAGE, timeout=timeout)
+    status, text = sources[ITEMS_PAGE]
     if status == "ok":
         row = _items_table_rows(text).get(target)
     weak_page_record = None
-    for cand in _page_candidates(name):
-        if cand in _NON_ITEM_PAGES:
-            continue
-        status, text = fetch_page_status(cand, timeout=timeout)
+    for cand in candidates:
+        status, text = sources[cand]
         if status == "unavailable":
             return None
         if status == "ok":
@@ -1979,16 +2057,7 @@ def _resolve_single_item(name, timeout=20):
                     return built
                 weak_page_record = built
     if row:
-        rec = {
-            "name": name,
-            "category": "Special / Misc",
-            "thumbnail_url": "",
-            "how_to_get": "",
-            "usage": row["usage"],
-            "description": row["description"],
-            "flags": ["fandom"],
-        }
-        return (rec, row["files"])
+        return _item_record_from_row(name, row)
     if weak_page_record:
         return weak_page_record
     return None
@@ -2239,7 +2308,7 @@ def _npc_clean_links(text):
     value = _NPC_EXT_LINK_RE.sub(r"\2", str(text or ""))
     return _NPC_BARE_LINK_RE.sub("", value)
 _GALLERY_LINE_RE = re.compile(r"(?i)^\s*(?:\[\[\s*)?(?:File|Image)\s*:")
-_TABLE_BLOCK_RE = re.compile(r"\{\|.*?(?:\|\}|\Z)", re.S)
+_TABLE_BLOCK_RE = re.compile(r"(?ms)^[ \t]*\{\|.*?(?:^[ \t]*\|\}|\Z)")
 
 
 def _dedupe_npc_headers(headers):
@@ -2254,19 +2323,22 @@ def _dedupe_npc_headers(headers):
 
 
 def _npc_table_block(table):
-    """One wikitable → {"type": "table", "headers": [...], "rows": [...]}."""
+    parsed = _wiki_table_rows(table)
     headers = []
-    for line in table.split("\n"):
-        stripped = line.strip()
-        if stripped.startswith("!"):
-            raw = stripped.lstrip("!").split("!!")
-            headers.extend(clean_wikitext(part) for part in raw)
-    headers = _dedupe_npc_headers(headers)
-    rows = _clean_table_cells(table)
-    # A first row that repeats the header is noise, not data.
-    if rows and headers and rows[0][: len(headers)] == headers[: len(rows[0])]:
-        rows = rows[1:]
-    rows = [row for row in rows if any(cell for cell in row)]
+    if parsed and all(header for header, _ in parsed[0]):
+        headers = [clean_wikitext(cell) for _, cell in parsed.pop(0)]
+    reduced = _dedupe_npc_headers(headers)
+    rows = []
+    for row in parsed:
+        cells = [clean_wikitext(cell, joiner="; ") for _, cell in row]
+        if cells == headers:
+            continue
+        if reduced and len(reduced) < len(headers):
+            rows.extend(cells[i:i + len(reduced)] for i in range(0, len(cells), len(reduced)))
+        else:
+            rows.append(cells)
+    headers = reduced
+    rows = [row for row in rows if any(row)]
     if not rows and not headers:
         return None
     return {"type": "table", "headers": headers, "rows": rows}
@@ -2282,6 +2354,8 @@ def _npc_is_noise_text(text):
     if not value:
         return True
     if _NPC_TAB_LABEL_RE.fullmatch(value):
+        return True
+    if re.fullmatch(r"\{\{Trivia2\s*\|\s*1\s*=|\}\}", value, re.I):
         return True
     if "|" in value and _NPC_CAPTION_RE.search(value):
         return True
@@ -2313,7 +2387,7 @@ def _npc_text_blocks(text):
         if stripped.startswith("|-|"):
             continue
         kept.append(line)
-    cleaned = _npc_clean_links(clean_wikitext("\n".join(kept), join_lines=False))
+    cleaned = _npc_clean_links(_clean_segment("\n".join(kept)))
     blocks = []
     bullets = []
     paragraph = []
@@ -2335,6 +2409,12 @@ def _npc_text_blocks(text):
     for raw in cleaned.split("\n"):
         line = raw.strip()
         if not line:
+            continue
+        heading = _HEADING_RE.fullmatch(line)
+        if heading:
+            _flush_paragraph()
+            _flush_bullets()
+            blocks.append({"type": "heading", "text": heading.group(2).strip()})
             continue
         if re.match(r"^[*#]\s*", line):
             _flush_paragraph()
@@ -2393,19 +2473,66 @@ def _npc_split_tabs(body):
     return tabs
 
 
+_ARCHIVED_NPC_QUESTS = {
+    "lime": {
+        "Summer 2026", "Easter 2026", "Valentine’s Day 2026", "Christmas 2025",
+        "Halloween 2025", "Easter 2025", "Winter 2025", "Summer 2024",
+        "Egg Hunt 2024", "Valentine's Day 2024", "2nd Anniversary Quest", "Horrific Disaster Quest",
+        "Summer 2025",
+    },
+    "stella": {"2nd Anniversary Quest", "Halloween 2025"},
+}
+_EVENT_QUEST_NPCS = {"jackthepumpkin", "53axis", "54xyz"}
+
+
+def _npc_key(name):
+    return _canon(re.sub(r"\(\s*npc\s*\)", "", name, flags=re.I))
+
+
 def _npc_section_blocks(body):
-    """Tabber tabs become sub-headings, tables stay structured."""
     blocks = []
     tabs = _npc_split_tabs(body or "")
     if tabs:
         for label, tab_body in tabs:
+            tab_blocks = _npc_body_blocks(tab_body)
+            if not tab_blocks:
+                continue
             clean_label = clean_wikitext(label).strip()
             if clean_label:
                 blocks.append({"type": "heading", "text": clean_label})
-            blocks.extend(_npc_body_blocks(tab_body))
+            blocks.extend(tab_blocks)
     else:
         blocks.extend(_npc_body_blocks(body))
     return blocks
+
+
+def _current_npc_blocks(name, title, blocks):
+    heading = _canon(title)
+    npc = _npc_key(name)
+    if heading in {"oldquests", "removedquests", "pastquests", "previousquests"}:
+        return []
+    if npc in _EVENT_QUEST_NPCS and "quest" in heading:
+        return []
+    if npc == "53axis" and heading == "overview":
+        overview = next((block["text"] for block in blocks if block.get("type") == "p"), "")
+        first_sentence = overview.split(". ", 1)[0].rstrip(".")
+        return [{"type": "p", "text": first_sentence + "."}] if first_sentence else []
+    if ((npc == "53axis" and heading == "dialogue") or
+            (npc == "jackthepumpkin" and heading == "functionality")):
+        return []
+    archived = {_canon(label) for label in _ARCHIVED_NPC_QUESTS.get(npc, ())}
+    if npc == "jackthepumpkin" and heading == "trivia":
+        archived = {_canon("Halloween 2024")}
+    elif heading not in {"quest", "quests", "dialogue", "shop"} or not archived:
+        return blocks
+    current = []
+    include = True
+    for block in blocks:
+        if block.get("type") == "heading":
+            include = _canon(block.get("text", "")) not in archived
+        if include:
+            current.append(block)
+    return current
 
 
 def _blocks_to_text(blocks):
@@ -2498,9 +2625,18 @@ def _npc_record(title, wikitext, categories=None):
     ):
         summary = ""
     sections = []
-    for heading, _level, body in _sections(text):
+    sections_covered_to = 0
+    for match in _HEADING_RE.finditer(text):
+        if match.start() < sections_covered_to:
+            continue
+        heading = match.group(2).strip()
+        boundary = _HEADING_RE.search(text, match.end())
+        while boundary and len(boundary.group(1)) > len(match.group(1)):
+            boundary = _HEADING_RE.search(text, boundary.end())
+        sections_covered_to = boundary.start() if boundary else len(text)
+        body = text[match.end():sections_covered_to]
         clean_title = clean_wikitext(heading).strip() or heading.strip()
-        blocks = _npc_section_blocks(body)
+        blocks = _current_npc_blocks(title, clean_title, _npc_section_blocks(body))
         if not blocks:
             continue
         sections.append({
@@ -2525,7 +2661,7 @@ def _npc_record(title, wikitext, categories=None):
     files = _npc_image_files(text)
     return {
         "name": title,
-        "group": _npc_group(categories),
+        "group": "Event" if _npc_key(title) in _EVENT_QUEST_NPCS else _npc_group(categories),
         "summary": summary,
         "sections": sections,
         "image_file": files[0] if files else "",
@@ -2545,9 +2681,10 @@ def _clean_npc_block(block):
     elif kind == "list":
         block["items"] = [_npc_clean_links(item) for item in (block.get("items") or [])]
     elif kind == "table":
-        block["headers"] = [_npc_clean_links(h) for h in (block.get("headers") or [])]
+        block["headers"] = [_npc_clean_links(_TABLE_CELL_ATTRIBUTES.sub("", h, count=1))
+                            for h in (block.get("headers") or [])]
         block["rows"] = [
-            [_npc_clean_links(cell) for cell in row]
+            [_npc_clean_links(_TABLE_CELL_ATTRIBUTES.sub("", cell, count=1)) for cell in row]
             for row in (block.get("rows") or [])
         ]
     return block
@@ -2569,8 +2706,7 @@ def _dedupe_npc_records(data):
             continue
         # "53 Axis (NPC)" and "53_Axis" are the same character; the suffix is
         # a wiki disambiguation, not part of the name.
-        display = re.sub(r"\(\s*npc\s*\)", "", str(rec.get("name") or key), flags=re.I)
-        canon = _canon(display)
+        canon = _npc_key(str(rec.get("name") or key))
         if canon not in best:
             best[canon] = (key, rec)
             order.append(canon)
@@ -2598,6 +2734,10 @@ def clean_npc_dataset(data, progress=None):
             continue
         blocks = []
         summary = str(rec.get("summary") or "").strip()
+        if _npc_key(str(rec.get("name") or name)) == "53axis":
+            summary = summary.split(". ", 1)[0]
+            if summary:
+                summary = summary.rstrip(".") + "."
         # An already-clean record only needs its summary vetted.
         for sec in rec.get("sections") or []:
             if not isinstance(sec, dict):
@@ -2615,14 +2755,14 @@ def clean_npc_dataset(data, progress=None):
                     and _npc_is_noise_text(str(b.get("text") or ""))
                 )
             ]
+            title = str(sec.get("title") or "Section")
+            sec_blocks = _current_npc_blocks(str(rec.get("name") or name), title, sec_blocks)
             if not sec_blocks:
                 continue
             for block in sec_blocks:
-                if isinstance(block, dict) and block.get("type") == "table":
-                    block["headers"] = _dedupe_npc_headers(block.get("headers"))
                 _clean_npc_block(block)
             blocks.append({
-                "title": str(sec.get("title") or "Section"),
+                "title": title,
                 "text": _blocks_to_text(sec_blocks),
                 "blocks": sec_blocks,
             })
@@ -2752,6 +2892,7 @@ def refresh_npcs(current=None, progress=None, timeout=20):
                 rec["image_url"] = old["image_url"]
             merged[name] = rec
         data = _dedupe_npc_records(merged)
+    data = clean_npc_dataset(data)
     ok, reason = validate_records(data, "npcs", seed_count=len(current or {}) or None)
     if not ok:
         log(f"[SolBookData] npcs refresh rejected: {reason}")

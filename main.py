@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.6-hotfix"
+current_version = "v1.1.7"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.6-hotfix"
+current_release_tag = "v1.1.7"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -50,10 +50,12 @@ import socket
 import tempfile
 from pathlib import Path
 from biome_tracker.config import APPDATA_BASE, normalize_webhook_join_restrictions, parse_webhook_urls
-from biome_tracker.coordinates import (apply_calibrations, get_client_rect_screen, record_calibration,
-                                       enable_dpi_awareness, preset_reference_rect, normalize_calibration_values,
+from biome_tracker.calibration_detection import button_probe_region
+from biome_tracker.coordinates import (get_client_rect_screen, record_calibration,
+                                       enable_dpi_awareness, preset_reference_rect,
                                        valid_client_point, valid_client_region)
 from biome_tracker import multi_instance
+from biome_tracker.jake_catalog import JAKE_CALIBRATIONS, JAKE_RECIPES, JAKE_WINDOWED_CALIBRATIONS
 
 enable_dpi_awareness()
 import keyboard
@@ -151,6 +153,7 @@ except Exception as e:
 # set before any biome_tracker import — do not move them back down)
 from biome_tracker.config import GITHUB_RELEASES_API, GITHUB_RAW_BASE
 UPDATE_LATEST_RELEASE_API_URL = GITHUB_RELEASES_API
+DEVELOPER_NOTICE_FILE = "developer-notice-community.dismissed"
 os.environ["ENDSOL_UPDATE_API_URL"] = UPDATE_LATEST_RELEASE_API_URL
 os.environ["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1" 
 
@@ -174,7 +177,6 @@ try: psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
 except Exception: pass
 
 from biome_tracker.config import (
-    ensure_workspace_files,
     sync_config,
     load_config,
     save_config,
@@ -208,7 +210,11 @@ def validate_calibration_values(values, allow_incomplete: bool = True):
         ):
             errors.append(f"{key}: expected [x, y] or [x, y, w, h] numbers")
             continue
-        coords = [int(v) for v in value]
+        try:
+            coords = [int(v) for v in value]
+        except (ValueError, OverflowError):
+            errors.append(f"{key}: invalid coordinates")
+            continue
         if len(coords) == 2:
             if not (-20000 <= coords[0] <= 20000 and -20000 <= coords[1] <= 20000):
                 errors.append(f"{key}: coordinates out of range")
@@ -820,6 +826,9 @@ class Api:
         if t and isinstance(getattr(t, 'config', None), dict) and t.config:
             return t.config
         return load_config()
+
+    def get_jake_recipes(self):
+        return JAKE_RECIPES
 
     def get_biome_data(self):
         return {name: entry["color"] for name, entry in self.get_biome_catalog().items()}
@@ -1523,12 +1532,12 @@ class Api:
             return {"success": False, "error": str(e)}
 
     def get_developer_notice_seen(self):
-        return (APPDATA_BASE / "developer-notice-1.1.5.dismissed").is_file()
+        return (APPDATA_BASE / DEVELOPER_NOTICE_FILE).is_file()
 
     def dismiss_developer_notice(self):
         try:
             APPDATA_BASE.mkdir(parents=True, exist_ok=True)
-            (APPDATA_BASE / "developer-notice-1.1.5.dismissed").touch()
+            (APPDATA_BASE / DEVELOPER_NOTICE_FILE).touch()
             return True
         except OSError:
             return False
@@ -1718,6 +1727,10 @@ class Api:
 
         if self._tracker:
             cfg.update(self._calibration_payload())
+            for key in ("_calibration_source", "_calibration_reference_rect", "_calibration_runtime_rect",
+                        "calibration_preset_mode", "calibration_preset_resolution", "calibration_preset_scale"):
+                if key in current:
+                    cfg[key] = current[key]
 
         parsed_urls = parse_webhook_urls(cfg.get("webhook_url", cfg.get("webhook_urls")))
         cfg["webhook_url"] = parsed_urls
@@ -2231,6 +2244,7 @@ class Api:
             },
             "Crafting": {
                 "Potion Crafting": {"active": bool(getattr(t, "_potion_thread_active", False)), "enabled": _cfg_bool(cfg, "enable_potion_crafting")},
+                "Auto Jake Craft": {"active": bool(getattr(t, "_jake_crafting", False)), "enabled": _cfg_bool(cfg, "enable_jake_craft")},
                 "Potion Switching": {"active": _cfg_bool(cfg, "enable_potion_switching") and _cfg_bool(cfg, "enable_potion_crafting"), "enabled": _cfg_bool(cfg, "enable_potion_switching")},
             },
             "Recording & Screenshots": {
@@ -2262,6 +2276,10 @@ class Api:
 
         if _cfg_bool(cfg, "enable_potion_crafting") and _cfg_bool(cfg, "fishing_mode"):
             incompatibilities.append("Fishing takes priority over Potion Crafting while Fishing Mode is active.")
+        if (_cfg_bool(cfg, "enable_jake_craft") and cfg.get("jake_craft_mode") == "full"
+                and (_cfg_bool(cfg, "fishing_mode") or (
+                    _cfg_bool(cfg, "enable_potion_crafting") and cfg.get("potion_occupancy") != "partial"))):
+            incompatibilities.append("Full busy Jake Craft waits for Fishing Mode and full-time Potion Crafting.")
 
         return {
             "modules": modules,
@@ -2301,12 +2319,12 @@ class Api:
             rect = get_client_rect_screen()
         except Exception:
             pass
-        meta = cfg.get("_calibration_meta") if isinstance(cfg, dict) else None
+        reference = cfg.get("_calibration_reference_rect") or cfg.get("_calibration_runtime_rect")
         return {
             "roblox": {"processes": roblox_processes, "window_found": bool(rect), "client_rect": list(rect) if rect else None},
             "macro": {"running": bool(getattr(t, "detection_running", False)) if t else False, "idle_mode": bool(cfg.get("enable_idle_mode", False)) if isinstance(cfg, dict) else False},
             "logs": {"directory": str(getattr(t, "logs_dir", "")) if t else "", "latest": log_file, "player_events": log_count},
-            "calibration": {"metadata_count": len(meta) if isinstance(meta, dict) else 0, "runtime_rect": cfg.get("_calibration_runtime_rect") if isinstance(cfg, dict) else None},
+            "calibration": {"reference_rect": reference, "mismatch": getattr(t, "_calibration_mismatch", None)},
         }
 
     def collect_daily_event_now(self):
@@ -2511,12 +2529,7 @@ class Api:
     def _fishing_config_provider(self):
         t = self._tracker
         if t and isinstance(getattr(t, "config", None), dict):
-            cfg = dict(t.config)
-            if not cfg.get("_calibration_meta"):
-                return cfg
-            hwnd = t._preferred_main_hwnd(t._find_roblox_hwnds())
-            rect = get_client_rect_screen(hwnd) if hwnd else None
-            return apply_calibrations(cfg, rect) if rect else cfg
+            return dict(t.config)
         return load_config()
 
     def _run_fishing_window(self, *, after_sale=False):
@@ -2556,42 +2569,52 @@ class Api:
     def _fishing_cast_button_visible(self, point):
         if not self._tracker:
             return False
-        x, y = point
-        text = self._tracker.extract_text_winocr((x - 105, y - 29, 210, 58), preserve_lines=True)
+        region = button_probe_region("fishing_click_position", point, 1)
+        text = self._tracker.extract_text_winocr(region, preserve_lines=True)
         return any(re.fullmatch(r"[\W_]*(?:fi[sg]h|start fishing)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _fishing_result_close_visible(self, point):
         if not self._tracker:
             return False
-        x, y = point
-        text = self._tracker.extract_text_winocr((x - 62, y - 24, 124, 48), preserve_lines=True)
+        region = button_probe_region("fishing_close_button_pos", point, 1)
+        text = self._tracker.extract_text_winocr(region, preserve_lines=True)
         return any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _fishing_sell_confirmation_visible(self, point):
+        labels = self._fishing_shop_labels(point, "fishing_confirm_sell_all_button")
+        return any(re.fullmatch(r"confirm(?: sale| sell(?: all)?)?|yes(?: sell(?: all)?)?|sell(?: all| fish| all fish| selected)?", label)
+                   or re.search(r"\b(?:confirm sale|sell (?:all|the selected) (?:fish|items))\b", label)
+                   for label in labels)
+
+    def _fishing_shop_control_visible(self, point, control):
+        key = "fishing_shop_open_button" if control == "open" else "fishing_shop_sell_tab"
+        labels = self._fishing_shop_labels(point, key)
+        choices = {"open", "shop", "open shop"} if control == "open" else {"sell", "sell fish"}
+        return any(label in choices for label in labels)
+
+    def _fishing_shop_labels(self, point, key):
         tracker = self._tracker
         if not tracker:
-            return False
+            return ()
         hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
         if not hwnd or win32gui.GetForegroundWindow() != hwnd:
-            return False
+            return ()
         rect = get_client_rect_screen(hwnd)
         if not valid_client_point(point, rect):
-            return False
-        x, y = point
-        left, top = max(x - 100, rect[0]), max(y - 20, rect[1])
-        right, bottom = min(x + 100, rect[0] + rect[2]), min(y + 20, rect[1] + rect[3])
+            return ()
+        x, y, w, h = button_probe_region(key, point)
+        left, top = max(x, rect[0]), max(y, rect[1])
+        right, bottom = min(x + w, rect[0] + rect[2]), min(y + h, rect[1] + rect[3])
         text = tracker.extract_text_winocr((left, top, right - left, bottom - top), preserve_lines=True)
-        for line in text.casefold().splitlines():
-            label = re.sub(r"[^a-z]+", " ", line).strip()
-            if re.fullmatch(r"confirm(?: sale| sell(?: all)?)?|yes(?: sell(?: all)?)?|sell(?: all)?", label):
-                return win32gui.GetForegroundWindow() == hwnd
-        return False
+        if win32gui.GetForegroundWindow() != hwnd:
+            return ()
+        return tuple(re.sub(r"[^a-z]+", " ", line).strip() for line in text.casefold().splitlines())
 
     def _fishing_exit_button_visible(self, point):
         if not self._tracker:
             return False
-        x, y = point
-        text = self._tracker.extract_text_winocr((x - 105, y - 32, 210, 54), preserve_lines=True)
+        region = button_probe_region("fishing_click_position", point, 2)
+        text = self._tracker.extract_text_winocr(region, preserve_lines=True)
         return any(re.fullmatch(r"[\W_]*exit[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
     def _on_fishing_failsafe_timeout(self):
@@ -2741,6 +2764,7 @@ class Api:
                             exit_button_visible_cb=self._fishing_exit_button_visible,
                             shop_close_visible_cb=tracker._owned_window_close_visible,
                             sell_confirmation_visible_cb=self._fishing_sell_confirmation_visible,
+                            shop_control_visible_cb=self._fishing_shop_control_visible,
                             result_close_visible_cb=self._fishing_result_close_visible,
                             visual_confirmation=True,
                             is_game_focused_cb=tracker.is_roblox_focused,
@@ -3498,8 +3522,9 @@ class Api:
              threading.Thread(target=test_record, daemon=True).start()
 
     def align_camera(self):
-         if self._tracker:
-             self._tracker.align_camera()
+        if self._tracker:
+            return self._tracker.align_camera()
+        return {"success": False, "error": "The macro is still loading."}
 
     def emit_calibration_result(self, data):
         if not isinstance(data, dict):
@@ -3566,8 +3591,6 @@ class Api:
                 continue
             if isinstance(value, (list, tuple)) and len(value) in (2, 4) and all(isinstance(v, (int, float)) for v in value):
                 payload[key] = list(value)
-        if isinstance(cfg.get("_calibration_meta"), dict):
-            payload["_calibration_meta"] = cfg["_calibration_meta"]
         return payload
 
     def _calibration_client_rect(self):
@@ -3739,11 +3762,9 @@ class Api:
             if not clean:
                 return {"success": False, "error": "Enter a calibration name."}
             path = self._calibrations_dir() / f"{clean}.json"
-            rect = self._calibration_client_rect()
+            cfg = self.get_config()
+            rect = cfg.get("_calibration_reference_rect") or cfg.get("_calibration_runtime_rect")
             values = self._calibration_payload()
-            if rect:
-                apply_calibrations(values, rect)
-                values.pop("_calibration_runtime_rect", None)
             payload = {
                 "name": clean,
                 "saved_at": datetime.now(timezone.utc).isoformat(),
@@ -3787,13 +3808,8 @@ class Api:
             if not result: return {"success": False, "error": "Export cancelled"}
             path = result[0] if isinstance(result, (list, tuple)) else result
             payload = self._calibration_payload()
-            # The file carries the display it was made on, so the person who
-            # imports it can tell whether the coordinates fit their setup and
-            # the macro can re-project them onto their own client area.
-            rect = self._calibration_client_rect()
-            if rect:
-                apply_calibrations(payload, rect)
-                payload.pop("_calibration_runtime_rect", None)
+            cfg = self.get_config()
+            rect = cfg.get("_calibration_reference_rect") or cfg.get("_calibration_runtime_rect")
             meta = {
                 "format": "EndSolMacroCalibration",
                 "version": 2,
@@ -3818,111 +3834,54 @@ class Api:
             payload = json.loads(Path(path).read_text(encoding="utf-8"))
             values = payload.get("calibrations") if isinstance(payload, dict) else None
             if not isinstance(values, dict): return {"success": False, "error": "This is not an EndSol calibration file."}
-            valid = {k: v for k, v in values.items() if isinstance(k, str) and isinstance(v, list) and len(v) in (2, 4) and all(isinstance(x, (int, float)) for x in v)}
-            if not valid: return {"success": False, "error": "No valid calibration coordinates found."}
-            current = dict(self.get_config())
-            cfg = dict(current)
-            # A file that says which display it was made on can be re-projected
-            # onto the client area of the machine that imports it.
-            reference = preset_reference_rect(payload)
-            projected = {}
-            existing = cfg.get("_calibration_meta")
-            meta_map = dict(existing) if isinstance(existing, dict) else {}
-            for key in valid:
-                meta_map.pop(key, None)
-            if reference:
-                try:
-                    rect = self._calibration_client_rect()
-                    new_meta, projected = normalize_calibration_values(valid, reference, rect or reference)
-                    if not rect:
-                        projected = {}
-                    meta_map.update(new_meta)
-                except Exception:
-                    projected = {}
-            cfg["_calibration_meta"] = meta_map
-            cfg.update(valid)
-            cfg.update(projected)
-            imported_mode = str(payload.get("mode", "") or "").strip()
-            if imported_mode:
-                cfg["calibration_preset_mode"] = imported_mode
-            if payload.get("resolution"):
-                cfg["calibration_preset_resolution"] = str(payload.get("resolution"))
-            if payload.get("scale"):
-                cfg["calibration_preset_scale"] = str(payload.get("scale"))
-            backup = self.backup_current_calibration() if cfg != current else {}
-            if backup.get("success") is False:
-                return backup
-            save_config(cfg)
-            if self._tracker:
-                self._tracker.config.update(cfg)
-            return {"success": True, "path": str(path), "count": len(valid), "backup": backup.get("name"),
-                    "resolution": payload.get("resolution", ""), "scale": payload.get("scale", ""),
-                    "mode": payload.get("mode", ""), "reprojected": bool(projected)}
+            result = self._apply_calibration_values(payload, "custom")
+            return {**result, "path": str(path), "resolution": payload.get("resolution", ""),
+                    "scale": payload.get("scale", ""), "mode": payload.get("mode", "")}
         except json.JSONDecodeError: return {"success": False, "error": "Invalid calibration JSON file."}
         except Exception as e: return {"success": False, "error": str(e)}
 
+    def _apply_calibration_values(self, profile, source):
+        if not isinstance(profile, dict):
+            return {"success": False, "error": "Invalid calibration profile."}
+        valid, errors = validate_calibration_values(profile.get("calibrations"), allow_incomplete=False)
+        valid.pop("_calibration_meta", None)
+        if errors or not valid:
+            return {"success": False, "error": "Invalid calibration coordinates.", "validation_errors": errors}
+        current = dict(self.get_config())
+        reference = preset_reference_rect(profile)
+        if source == "preset" or (reference and list(reference) != current.get("_calibration_reference_rect")):
+            jake_defaults = {}
+            mode = str(profile.get("mode", "")).casefold()
+            if source == "preset" and profile.get("resolution") == "1920x1080" and profile.get("scale") == "100%":
+                if mode == "fullscreen" and reference == (0, 0, 1920, 1080):
+                    jake_defaults = JAKE_CALIBRATIONS
+                elif mode == "windowed" and reference == (0, 23, 1920, 1017):
+                    jake_defaults = JAKE_WINDOWED_CALIBRATIONS
+            for key, point in JAKE_CALIBRATIONS.items():
+                valid.setdefault(key, list(jake_defaults.get(key, [0] * len(point))))
+        changes = {
+            **valid,
+            "_calibration_meta": {},
+            "_calibration_reference_rect": list(reference) if reference else None,
+            "_calibration_runtime_rect": None,
+            "_calibration_source": source,
+            "calibration_preset_resolution": str(profile.get("resolution") or ""),
+            "calibration_preset_scale": str(profile.get("scale") or ""),
+            "calibration_preset_mode": str(profile.get("mode") or ""),
+        }
+        backup = self.backup_current_calibration() if any(current.get(k) != v for k, v in changes.items()) else {}
+        if backup.get("success") is False:
+            return backup
+        save_config(changes)
+        if self._tracker:
+            self._tracker.config.update(changes)
+        return {"success": True, "count": len(valid), "backup": backup.get("name")}
+
     def apply_calibration_preset(self, preset: dict):
-        """Apply a calibration preset from the panel.
-
-        The coordinates are stored normalized, so the preset keeps working
-        when the resolution, the scale or the window mode of the game
-        changes. A preset that does not say which display it was made on is
-        taken as raw screen pixels.
-        """
         try:
-            if not isinstance(preset, dict):
-                return {"success": False, "error": "Invalid preset."}
-            values = preset.get("calibrations")
-            if not isinstance(values, dict):
-                return {"success": False, "error": "The preset has no coordinates."}
-            valid = {k: v for k, v in values.items()
-                     if isinstance(k, str) and isinstance(v, list) and len(v) in (2, 4)
-                     and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v)}
-            if not valid:
-                return {"success": False, "error": "The preset has no usable coordinates."}
-            current = dict(self.get_config())
-            cfg = dict(current)
-            meta_map = dict(cfg.get("_calibration_meta") or {}) if isinstance(cfg.get("_calibration_meta"), dict) else {}
-            reference = preset_reference_rect(preset)
-            projected = {}
-            for key in valid:
-                meta_map.pop(key, None)
-            if reference:
-                try:
-                    rect = self._calibration_client_rect()
-                    new_meta, projected = normalize_calibration_values(valid, reference, rect or reference)
-                    if not rect:
-                        projected = {}
-                    meta_map.update(new_meta)
-                except Exception:
-                    projected = {}
-            cfg["_calibration_meta"] = meta_map
-            cfg.update(valid)
-            cfg.update(projected)
-            cfg["calibration_preset_resolution"] = str(preset.get("resolution", "") or "")
-            cfg["calibration_preset_scale"] = str(preset.get("scale", "") or "")
-            cfg["calibration_preset_mode"] = str(preset.get("mode", "") or "")
-            backup = self.backup_current_calibration() if cfg != current else {}
-            if backup.get("success") is False:
-                return backup
-            save_config(cfg)
-            if self._tracker:
-                self._tracker.config.update(cfg)
-            return {"success": True, "count": len(valid), "backup": backup.get("name"),
-                    "reprojected": bool(projected)}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
-
-    def display_calibration_on_screen(self, key: str, label: str = "", duration_ms: int = 2500):
-        try:
-            self._calib_mgr.request_display(
-                config_key=key,
-                label=label or key,
-                duration_ms=duration_ms
-            )
-            return True
-        except Exception:
-            return False
+            return self._apply_calibration_values(preset, "preset")
+        except Exception as error:
+            return {"success": False, "error": str(error)}
 
     def display_all_fishing_calibrations_on_screen(self, duration_ms: int = 3000):
         try:
@@ -4094,7 +4053,7 @@ def stop_app(tracker):
     if tracker and getattr(tracker, "detection_running", False): tracker.stop_detection()
 
 def main():
-    ensure_workspace_files()
+    load_config()
     
     tracker = None
     api = Api(tracker=None)
@@ -4176,6 +4135,7 @@ def main():
 
                 tracker.on_remote_save_config = _remote_save_config
                 api.set_window(window)
+                api._emit_config_update()
 
                 # The panel keeps its loading overlay until this flips; it no
                 # longer waits for the update banner (which only appears when

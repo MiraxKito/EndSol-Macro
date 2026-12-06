@@ -1,8 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import type { ReactNode } from "react";
 import type { BiomeCatalog } from "../data/biomes";
-// Remove tauri invoke
-
 export interface AppConfig {
     webhook_url: string[];
     private_server_link: string;

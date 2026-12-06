@@ -9,6 +9,9 @@ export const RU_P6: Record<string, string> = {
     "Open Fishing Shop": "Открыть магазин рыбалки",
     "Open Button": "Кнопка открытия",
     "Mid Bar Color Sample": "Проба цвета полосы",
+    "Coordinates are used as saved. Choose a preset that matches your Roblox window or calibrate it manually.":
+        "Координаты используются как сохранены. Выберите пресет под своё окно Roblox или настройте точки вручную.",
+    "The Roblox window does not match the saved calibration.": "Окно Roblox не совпадает с сохранённой калибровкой.",
     "Discord IDs, comma-separated": "ID Discord через запятую",
     "Separate IDs with commas. Use & before a role ID, or paste a Discord mention.": "Разделяйте ID запятыми. Перед ID роли ставьте & или вставьте готовое упоминание Discord.",
     "Discord ping IDs": "Кого упоминать в Discord",
@@ -18,6 +21,8 @@ export const RU_P6: Record<string, string> = {
     "Full mode reserves the game for crafting. Scheduled mode crafts in timed sessions.": "В режиме Full игра занята крафтом. Scheduled запускает крафт по расписанию.",
     "Select a potion by name and use the calibrated crafting buttons.": "Выбирает зелье по имени и использует калиброванные кнопки крафта.",
     "Auto button target": "Режим кнопки Auto",
+    "No auto use": "Не менять Auto",
+    "When a button uses recognition, the calibration overlay shows its detection area. Keep the whole label or outline inside the frame.": "Если кнопка проверяется распознаванием, при калибровке видна область проверки. Поместите надпись или контур целиком внутрь рамки.",
     "Crafting delays": "Паузы крафта",
     "Add / Cancel delay (s)": "Пауза после Add и Cancel (с)",
     "Craft delay (s)": "Пауза после Craft (с)",

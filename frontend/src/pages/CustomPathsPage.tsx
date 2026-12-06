@@ -134,10 +134,13 @@ export default function CustomPathsPage() {
         <h3 style={{ marginTop: 0, marginBottom: 8, fontSize: 14 }}>How to record</h3>
         <ol style={{ margin: 0, paddingLeft: 20 }}>
           <li>Open the recorder below.</li>
-          <li>Press <b>Start</b>, switch to Roblox, and perform the action. For a route assigned to a feature, start from the spawn point.</li>
+          <li>Enable mouse recording if the action uses the mouse. Press <b>Start</b>, switch to Roblox and reproduce the action from the same starting position.</li>
           <li>Press <b>Stop &amp; Save</b> in the recorder.</li>
           <li>Return here, enter a <b>name</b>, pick the <b>feature</b> the path is for (e.g. Memory Match or Quest Board) and click <b>Save</b>.</li>
         </ol>
+        <p style={{ margin: "10px 0 0", fontSize: 12.5, opacity: 0.8 }}>
+          Unassigned functions run when their trigger is due. If enabled during fishing, they wait until a full catch-and-sell cycle finishes.
+        </p>
         <p style={{ margin: "10px 0 0", fontSize: 12.5, opacity: 0.8 }}>
           🎣 <b>Fishing Spot</b>: record the walk from the spawn point (right after the respawn sequence) to YOUR fishing spot.
           Everyone on the same server can pick a different spot so you won't get in each other's way.
@@ -149,6 +152,9 @@ export default function CustomPathsPage() {
         </p>
         <p style={{ margin: "10px 0 0", fontSize: 12.5, opacity: 0.8 }}>
           <b>Eden</b> — {t("Record from where Portable Crack drops you in Limbo. For Run now, return to that spot and face the same direction as in the recording.")}
+        </p>
+        <p style={{ margin: "10px 0 0", fontSize: 12.5, opacity: 0.8 }}>
+          <b>{t("Jake's Workshop")}</b> — {t("Record from spawn and stop within interaction range of Jake. The macro opens the workshop after replaying the route.")}
         </p>
       </div>
 

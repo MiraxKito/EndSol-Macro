@@ -788,7 +788,8 @@ class RemoteMixin:
             finally:
                 self._remote_running = False
 
-        scheduler.enqueue_action(run, name=f"remote:{name}", priority=priority, coalesce=coalesce)
+        if not scheduler.enqueue_action(run, name=f"remote:{name}", priority=priority, coalesce=coalesce):
+            return False, "This action is unavailable in the current mode."
         if self.is_fishing_mode_enabled():
             return True, "Waiting until the catch result is closed or the sale is finished."
         return True, "Waiting for the current action to finish."
@@ -880,6 +881,9 @@ class RemoteMixin:
         item_name = " ".join(str(item_name).split())
         if not item_name or len(item_name) > 150 or not isinstance(amount, int) or amount < 1:
             return False, "Enter an item name and an amount of at least 1."
+        if (item_name.casefold() in {"merchant teleporter", "portable crack"}
+                and getattr(self, "_jake_full_owns_game", lambda: False)()):
+            return False, "This item moves the character away from Jake's Workshop."
         keys = ("inventory_menu", "items_tab", "search_bar", "first_item_inventory_slot_pos",
                 "amount_box", "use_button", "inventory_close_button")
         if not self._remote_begin_inventory_action(*keys):

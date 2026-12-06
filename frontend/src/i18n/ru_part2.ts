@@ -15,7 +15,7 @@ export const RU_P2: Record<string, string> = {
     "Teleport to Limbo using Portable Crack": "Телепорт в Лимбо через Portable Crack",
     "Teleport back to the limbo area after efficient pathing": "Возврат в зону лимбо после быстрого пути",
     "Make Roblox instance on fullscreen": "Разворачивать Roblox в фуллскрин",
-    "Keep Roblox in fullscreen while automation runs. When off, keep the current window size and mode.": "Поддерживает полноэкранный режим Roblox во время автоматизации. Если выключено, сохраняется текущий размер и режим окна.",
+    "With custom calibrations, use fullscreen when on or a maximized window when off. Presets use their own window mode.": "Для своих калибровок переключает между полноэкранным режимом и развёрнутым окном. Пресеты используют свой режим.",
     "Enable Buff in Glitched/Dreamspace": "Бафф в Glitched/Dreamspace",
     "Enable buff when Glitched/Dreamspace": "Включать бафф в Glitched/Dreamspace",
     "ONLY use this feature when you have your buffs DISABLED while hunting for Glitched/Dreamspace": "Используйте ТОЛЬКО если ваши баффы выключены во время охоты на Glitched/Dreamspace",

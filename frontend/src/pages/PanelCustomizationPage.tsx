@@ -79,7 +79,7 @@ const DEFAULT_THEME: ThemeData = {
 const TABS_LIST = [
   "notice", "webhook", "calibrations", "remoteaccess", "misc",
   "fishing", "merchant", "autopopbuff", "auras", "movements",
-  "custompaths", "potioncraft", "stats", "status", "otherfeatures",
+  "custompaths", "potioncraft", "jakecraft", "stats", "status", "otherfeatures",
   "multiinstances", "customization", "panelcustomization", "solbook",
   "instructions", "credits", "donations"
 ];
@@ -97,6 +97,7 @@ const TAB_DISPLAY_NAMES: Record<string, string> = {
   movements: "Movements",
   custompaths: "Custom Paths",
   potioncraft: "Potion Crafting",
+  jakecraft: "Auto Jake Craft",
   stats: "Stats",
   status: "Status",
   otherfeatures: "Other Features",

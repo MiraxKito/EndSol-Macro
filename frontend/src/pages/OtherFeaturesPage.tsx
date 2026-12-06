@@ -438,7 +438,7 @@ export default function OtherFeaturesPage() {
 
                 <ToggleSwitch
                     label="Make Roblox instance on fullscreen"
-                    description="Keep Roblox in fullscreen while automation runs. When off, keep the current window size and mode."
+                    description="With custom calibrations, use fullscreen when on or a maximized window when off. Presets use their own window mode."
                     checked={config.auto_roblox_fullscreen || false}
                     onChange={(val) => updateConfig("auto_roblox_fullscreen", val)}
                 />

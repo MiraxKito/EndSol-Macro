@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
 import { searchSettings, type SettingsResult } from "../data/settingsSearch";
+import { COMMUNITY_URL } from "../data/projectLinks";
 import { useT } from "../i18n";
 
 interface HeaderBarProps {
@@ -29,8 +30,6 @@ const themes = [
     { id: "cyberpunk", label: "Cyberpunk" },
     { id: "lavender", label: "Lavender" },
 ];
-
-const communityUrl = "https://discord.gg/JxWAVRY8Xj";
 
 export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, adoThemeAvailable, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
@@ -206,7 +205,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                 </button>
                 <a
                     className="pin-btn header-discord"
-                    href={communityUrl}
+                    href={COMMUNITY_URL}
                     target="_blank"
                     rel="noreferrer"
                     title={t("EndSol Discord community")}
@@ -215,7 +214,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                         const api = window.pywebview?.api;
                         if (!api?.open_url || (window as any).isSafeMode) return;
                         event.preventDefault();
-                        void api.open_url(communityUrl);
+                        void api.open_url(COMMUNITY_URL);
                     }}
                 >
                     <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor">

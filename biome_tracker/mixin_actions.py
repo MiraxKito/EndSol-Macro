@@ -45,21 +45,9 @@ class ActionsMixin:
             self.error_logging(e, "Error in initialize_paths_and_files")
 
     def _safe_type_text(self, text):
-        text = str(text)
-        if not self.config.get("azerty_mode", False):
-            autoit.send(text)
-            return
-        try:
-            import win32clipboard
-            win32clipboard.OpenClipboard()
-            win32clipboard.EmptyClipboard()
-            win32clipboard.SetClipboardText(text, win32clipboard.CF_UNICODETEXT)
-            win32clipboard.CloseClipboard()
-            autoit.send("^v")
-        except Exception:
-            autoit.send(text)
+        send_game_text(text, paste=bool(self.config.get("azerty_mode")))
 
-    def extract_text_winocr(self, region, *, screenshot=None, preserve_lines=False):
+    def extract_text_winocr(self, region, *, screenshot=None, preserve_lines=False, language="en"):
         try:
             if screenshot is None:
                 screenshot = screenshot_region(region)
@@ -76,13 +64,13 @@ class ActionsMixin:
                     image_ocr = pil_image.resize((w * 3, h * 3), Image.BICUBIC)
                     loop = asyncio.new_event_loop()
                     try:
-                        result = loop.run_until_complete(winocr.recognize_pil(image_ocr, "en"))
+                        result = loop.run_until_complete(winocr.recognize_pil(image_ocr, language))
                     finally:
                         loop.close()
 
                     if result and result.text:
                         raw = "\n".join(line.text for line in result.lines) if preserve_lines else result.text
-                        return "".join(c if ord(c) < 128 else "" for c in raw).strip()
+                        return (raw if language != "en" else "".join(c for c in raw if ord(c) < 128)).strip()
                     else:
                         return ""
                 except ImportError:
@@ -90,7 +78,7 @@ class ActionsMixin:
                         self._winocr_missing_logged = True
                         self.append_log("[WinOCR] winocr not installed.")
                 except Exception as winocr_err:
-                    if not getattr(self, "_winocr_error_logged", False):
+                    if language == "en" and not getattr(self, "_winocr_error_logged", False):
                         self._winocr_error_logged = True
                         self.append_log(f"[WinOCR] Failed: {winocr_err}")
 
@@ -144,6 +132,7 @@ class ActionsMixin:
 
     def _owned_window_close_visible(self, point):
         from .coordinates import get_client_rect_screen, valid_client_point
+        from .calibration_detection import button_probe_region
 
         hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
         if not hwnd or win32gui.GetForegroundWindow() != hwnd:
@@ -151,9 +140,9 @@ class ActionsMixin:
         rect = get_client_rect_screen(hwnd)
         if not valid_client_point(point, rect):
             return False
-        x, y = map(int, point)
-        left, top = max(x - 34, rect[0]), max(y - 17, rect[1])
-        right, bottom = min(x + 34, rect[0] + rect[2]), min(y + 17, rect[1] + rect[3])
+        x, y, w, h = button_probe_region("inventory_close_button", point)
+        left, top = max(x, rect[0]), max(y, rect[1])
+        right, bottom = min(x + w, rect[0] + rect[2]), min(y + h, rect[1] + rect[3])
         text = self.extract_text_winocr((left, top, right - left, bottom - top), preserve_lines=True)
         return (any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.I) for line in text.splitlines())
                 and win32gui.GetForegroundWindow() == hwnd)
@@ -434,8 +423,18 @@ class ActionsMixin:
 
     def _fetch_latest_release(self):
         try:
-            response = safe_get(self._get_update_api_url(), timeout=12)
+            from urllib.parse import urlparse
+
+            url = self._get_update_api_url()
+            if not url:
+                return None
+            endpoint = urlparse(url)
+            if endpoint.scheme != "https" or not endpoint.hostname:
+                raise ValueError("Update metadata requires HTTPS")
+            response = safe_get(url, timeout=12, verify=True, allow_redirects=False)
             response.raise_for_status()
+            if response.status_code != 200:
+                return None
             payload = response.json()
             if isinstance(payload, dict):
                 return payload
@@ -519,21 +518,13 @@ class ActionsMixin:
         return parsed.geturl()
 
     def _expected_update_sha256(self, download_url):
-        """sha256 of the asset from the CURRENT release metadata, if published
-        (GitHub exposes `digest: sha256:<hex>` on release assets). None when
-        metadata cannot be fetched at all — the host allowlist is then the
-        only guard. When metadata IS available but does not list this URL,
-        the download is refused (the asset is not part of the release)."""
-        try:
-            release = self._fetch_latest_release()
-        except Exception as e:
-            print(f"Update hash lookup failed: {e}")
-            return None
+        """Require a SHA-256 digest for the selected asset in the current release."""
+        release = self._fetch_latest_release()
         if not isinstance(release, dict):
-            return None
+            raise RuntimeError("Could not verify update metadata. Try again when GitHub is reachable.")
         assets = release.get("assets", [])
         if not isinstance(assets, list) or not assets:
-            return None
+            raise RuntimeError("The current release does not list any update assets.")
         for asset in assets:
             if not isinstance(asset, dict):
                 continue
@@ -544,12 +535,12 @@ class ActionsMixin:
                 digest = digest.split(":", 1)[1]
             if digest and len(digest) == 64 and all(c in "0123456789abcdef" for c in digest):
                 return digest
-            return None
+            raise RuntimeError("The current release does not publish a valid SHA-256 digest for this update.")
         raise RuntimeError("Update asset is not listed in the current release metadata")
 
     def _verify_download_sha256(self, file_path, expected_sha256):
         if not expected_sha256:
-            return
+            raise RuntimeError("An update SHA-256 digest is required.")
         import hashlib
         hasher = hashlib.sha256()
         with open(file_path, "rb") as f:
@@ -578,7 +569,7 @@ class ActionsMixin:
         except Exception:
             pass
 
-        response = safe_get(download_url, timeout=120, stream=True)
+        response = safe_get(download_url, timeout=120, stream=True, verify=True)
         response.raise_for_status()
 
         with open(temp_exe, "wb") as f:
@@ -677,7 +668,7 @@ class ActionsMixin:
             stem, ext = os.path.splitext(base_name)
             target_path = os.path.join(target_dir, f"{stem}_downloaded{ext}")
 
-        response = safe_get(download_url, timeout=120, stream=True)
+        response = safe_get(download_url, timeout=120, stream=True, verify=True)
         response.raise_for_status()
 
         with open(target_path, "wb") as f:
@@ -1091,7 +1082,7 @@ class ActionsMixin:
                     getattr(self, "auto_pop_state", False) or
                     getattr(self, "on_auto_merchant_state", False) or
                     getattr(self, "config", {}).get("enable_potion_crafting", False) or
-                    self._macro_busy_reason()):
+                    self._macro_busy_reason(for_queue=True)):
                     time.sleep(2)
                     continue
 
@@ -1303,7 +1294,7 @@ class ActionsMixin:
             self._obby_running = False
 
     def _macro_busy_reason(self, include_scheduler: bool = True, include_remote: bool = True,
-                           exclude: str = "") -> str:
+                           exclude: str = "", *, for_queue: bool = False) -> str:
         """Name of the feature currently driving the game's mouse/keyboard,
         or "" when the macro is free. Single source of truth used by the
         direct-run loops (potion crafting, Eden, Obby, auto-pop, items,
@@ -1315,12 +1306,16 @@ class ActionsMixin:
         include_remote=False lets remote commands QUEUE behind a running
         remote action instead of being rejected by it.
         """
+        jake_crafting = getattr(self, "_jake_crafting", False)
+        if for_queue and jake_crafting:
+            include_scheduler = False
         checks = (
             ("reconnecting", getattr(self, "reconnecting_state", False)),
             ("auto-pop", getattr(self, "auto_pop_state", False)),
             ("auto merchant", getattr(self, "on_auto_merchant_state", False)),
             ("Eden", getattr(self, "_eden_running", False)),
             ("potion crafting", getattr(self, "_potion_thread_active", False)),
+            ("Jake crafting", jake_crafting and not for_queue),
             ("obby path", getattr(self, "_obby_running", False)),
             ("BR/SC sequence", getattr(self, "_br_sc_running", False)),
             ("merchant teleporter", getattr(self, "_mt_running", False)),
@@ -1391,7 +1386,7 @@ class ActionsMixin:
         self._cp_biome_fired = {}
         while self.detection_running:
             try:
-                if (not self.is_fishing_mode_enabled() and not self._macro_busy_reason()
+                if (not self.is_fishing_mode_enabled() and not self._macro_busy_reason(for_queue=True)
                         and not self.config.get("enable_potion_crafting", False)):
                     self._queue_due_custom_paths()
             except Exception as e:
@@ -1558,7 +1553,7 @@ class ActionsMixin:
                 except Exception:
                     pass
 
-            print("[Obby] Macro finished successfully yatta")
+            print("[Obby] Route complete.")
         finally:
             for key_name in list(pressed_keys):
                 try:
@@ -1734,7 +1729,7 @@ class ActionsMixin:
                 except Exception:
                     pass
 
-                if (self._macro_busy_reason() or
+                if (self._macro_busy_reason(for_queue=True) or
                     getattr(self, "_auto_merchant_running", False) or
                     getattr(self, "_fishing_busy", False) or
                     self._is_fishing_blocked()):
@@ -2005,7 +2000,7 @@ class ActionsMixin:
                 except Exception:
                     pass
 
-                if (self._macro_busy_reason() or
+                if (self._macro_busy_reason(for_queue=True) or
                     getattr(self, "_auto_merchant_running", False) or
                     getattr(self, "_fishing_busy", False) or
                     self._is_fishing_blocked()):
@@ -2483,7 +2478,7 @@ class ActionsMixin:
                     time.sleep(2)
                     continue
 
-                if self.is_fishing_mode_enabled() or self._macro_busy_reason():
+                if self.is_fishing_mode_enabled() or self._macro_busy_reason(for_queue=True):
                     time.sleep(2)
                     continue
 
@@ -2496,7 +2491,7 @@ class ActionsMixin:
 
                 if (getattr(self, "_auto_merchant_running", False) or
                     getattr(self, "_fishing_busy", False) or
-                    self._macro_busy_reason()):
+                    self._macro_busy_reason(for_queue=True)):
                     time.sleep(2)
                     continue
 
@@ -2551,10 +2546,21 @@ class ActionsMixin:
         Shared by the RECORDING mode (replay loop) and the SIMPLE mode
         (Add Everything + Craft). `cancelled` is a callable -> bool; the
         sequence aborts (returns False) the moment it turns True."""
-        if getattr(self, "_potion_return_to_station", False):
+        returning = getattr(self, "_potion_return_to_station", False)
+        if returning and self.config.get("potion_occupancy") != "partial":
             station, meta = self._potion_station_path_events("potion_station.json")
-            if not station or not self._walk_to_potion_station(station, meta, cancelled, reset=False):
+            if not station:
+                self.append_log("[Potion] No route to the crafting station. Crafting will wait here.")
                 return False
+            if cancelled():
+                return False
+            self._potion_return_to_station = "retry"
+            generation = getattr(self, "_reconnect_generation", 0)
+            if not self._walk_to_potion_station(station, meta, cancelled, reset=returning == "retry"):
+                return False
+            if cancelled() or getattr(self, "_reconnect_generation", 0) != generation:
+                return False
+            self._potion_return_to_station = False
             if self._biome_action_pending():
                 return False
         try:
@@ -2844,6 +2850,8 @@ class ActionsMixin:
             order = self._POTION_AUTO_ORDER
             while state != target:
                 expected = order[(order.index(state) + 1) % len(order)]
+                if self.config.get("potion_auto_target_state") == "none":
+                    return False
                 if cancelled() or self.Global_MouseClick(int(auto_btn[0]), int(auto_btn[1])) is False:
                     return False
                 deadline = time.monotonic() + 1.8
@@ -2896,7 +2904,8 @@ class ActionsMixin:
             if not self._potion_prep_sequence(potion_name, _cancelled, True):
                 return
             target = str(self.config.get("potion_auto_target_state", "on") or "on")
-            self._ensure_potion_auto_state(target, _cancelled)
+            if target != "none":
+                self._ensure_potion_auto_state(target, _cancelled)
 
             session_start = time.perf_counter()
             cycle = 0
@@ -2920,7 +2929,7 @@ class ActionsMixin:
                 # drift (one stray click disables auto-add entirely).
                 if cycle % 10 == 0 and not self._potion_yield_pending():
                     target = str(self.config.get("potion_auto_target_state", "on") or "on")
-                    if self._potion_auto_state() not in (None, target):
+                    if target != "none" and self._potion_auto_state() not in (None, target):
                         self._ensure_potion_auto_state(target, _cancelled)
         finally:
             if manage_flag:
@@ -2971,7 +2980,6 @@ class ActionsMixin:
         if not _replay_walk_path(events, lambda seconds: self._potion_wait(seconds, cancelled),
                                  lambda: not cancelled(), lambda: True, multiplier):
             return False
-        self._potion_return_to_station = False
         return True
 
     def _potion_owns_game(self) -> bool:
@@ -3091,7 +3099,7 @@ class ActionsMixin:
                         or getattr(self, "reconnecting_state", False)):
                     time.sleep(10)
                     continue
-                if self._macro_busy_reason():
+                if self._macro_busy_reason(for_queue=True):
                     time.sleep(10)
                     continue
                 if not self._game_ready_for_actions():
@@ -3906,15 +3914,9 @@ class ActionsMixin:
                     if not self._ensure_roblox_window_ready():
                         self.append_log("[Reconnect] Roblox window is not usable after launch; retrying.")
                         continue
-                    self.has_sent_disconnected_message = False
                     if not self.reconnect_check_start_button(new_log_since=launch_started_at):
-                        # Offline mode already told the user why the macro
-                        # paused; a second "stuck in menu" alert would only
-                        # contradict it.
                         if not getattr(self, "_offline_watch_active", False):
-                            self.send_webhook_status(
-                                "Stuck in 'In Main Menu' for too long. I might reconnect bro back to server again",
-                                color=0xff0000)
+                            self.append_log(f"[Reconnect] Attempt {attempt}/{max_retries}: Sol's RNG did not reach the game.")
                         continue
                     self._resume_timer_after_reconnect()
                     self._disconnect_handled = False
@@ -3922,10 +3924,8 @@ class ActionsMixin:
                 time.sleep(1)
 
             if attempt >= max_retries and not getattr(self, "_offline_watch_active", False):
-                if not self.check_roblox_procs() or getattr(self, "_disconnect_handled", True):
-                    self.send_webhook_status("Max retries reached but failed to rejoin the game. Macro stopped", color=0xff0000)
-                    time.sleep(2)
-                    self.stop_detection()
+                self.send_webhook_status("Auto Reconnect could not rejoin Sol's RNG. Check the session log, private server link and Join Button calibration.", color=0xff0000)
+                self.stop_detection()
             return False
         except Exception as e:
             self.error_logging(e, "_run_reconnect_cycle")
@@ -4214,40 +4214,47 @@ class ActionsMixin:
                 f"""EndSol Macro {current_ver} (Reconnecting - In Main Menu)""")
             reconnect_start_button = self.config.get("reconnect_start_button", DEFAULT_CONFIG["reconnect_start_button"])
 
-            for _ in range(10):
-                if not self.detection_running: return False
-                self.activate_roblox_window()
-                time.sleep(0.5)
-
-            # The client either joins right after the deep link or never
-            # does. Three minutes is past the measured load time (45-130 s)
-            # and short enough to relaunch before the user notices.
-            deadline = time.time() + self.IN_GAME_START_GRACE
+            deadline = time.monotonic() + self.IN_GAME_START_GRACE
             click_interval = 4.0
-            while time.time() < deadline:
+            clicked_start = False
+            saw_menu = False
+            while time.monotonic() < deadline:
                 if not self.detection_running: return False
 
                 # Check first: when the place starts the game on its own, the
                 # Start click would land in the game UI instead.
                 if self.reconnect_logs_state(new_log_since=new_log_since):
-                    self.send_webhook_status("Clicked 'Start' button and you are in the game now!!", color=0x4aff65)
+                    self.send_webhook_status("Roblox rejoined the game.", color=0x4aff65)
                     print("Game has started, exiting click loop.")
                     self.detection_running = True
                     self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
                     return True
 
-                self.activate_roblox_window()
-                time.sleep(0.3)
-                if not self.detection_running:
-                    return False
-                self.Global_MouseClick(reconnect_start_button[0], reconnect_start_button[1])
+                scan = getattr(self, "_client_state_scan", None) or {}
+                menu = scan.get("menu_marker")
+                saw_menu = saw_menu or bool(menu)
+                if menu and self.ensure_roblox_window_state(reason="reconnect start"):
+                    hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+                    rect = get_client_rect_screen(hwnd) if hwnd else None
+                    if (valid_client_point(reconnect_start_button, rect) and self.detection_running
+                            and not self.reconnect_logs_state(new_log_since=new_log_since)):
+                        current_menu = (getattr(self, "_client_state_scan", None) or {}).get("menu_marker")
+                        if current_menu:
+                            if self.Global_MouseClick(*map(int, reconnect_start_button)):
+                                if not clicked_start:
+                                    self.append_log("[Reconnect] Clicked the saved Join Button after Sol's RNG reported In Main Menu.")
+                                clicked_start = True
                 time.sleep(click_interval)
 
             self.append_log(
                 f"Timed out waiting for the in-game state (\"state\":\"Equipped\") after "
                 f"{int(self.IN_GAME_START_GRACE)}s.")
-            # A client that never reached the game is usually a dead line,
-            # not a dead client: verify the connection before relaunching it.
+            if not saw_menu:
+                self.append_log("[Reconnect] Sol's RNG did not report In Main Menu in the relaunched client log.")
+            elif not clicked_start:
+                self.append_log("[Reconnect] Could not click the saved Join Button. Check the Roblox window and this calibration.")
+            else:
+                self.append_log("[Reconnect] Clicked the saved Join Button, but Sol's RNG did not report Equipped.")
             if not self._network_ready_for_reconnect():
                 self._enter_offline_mode(
                     "Could not join the game or verify the Roblox connection.")
@@ -4267,21 +4274,14 @@ class ActionsMixin:
             else:
                 log_file_path = self.get_latest_log_file()
             if not log_file_path or not os.path.exists(log_file_path):
+                self._client_state_scan = None
                 return False
 
-            # Every Roblox launch creates a NEW .log file, so an offset makes
-            # no sense here — the whole current file is read.
-            with open(log_file_path, "rb") as f:
-                data = f.read()
-            from .mixin_detection import IN_GAME_STATE_RE, IN_GAME_DROP_MARKERS
-            states = list(IN_GAME_STATE_RE.finditer(data))
-            if states:
-                latest = states[-1]
-                last_drop = max(data.rfind(marker) for marker in IN_GAME_DROP_MARKERS)
-                return (latest.group(1).strip().lower().startswith(b"equipped")
-                        and latest.start() > last_drop)
+            from .mixin_detection import DetectionMixin
+            return DetectionMixin._scan_client_session_state(self, log_file_path) == "in_game"
 
         except Exception as e:
+            self._client_state_scan = None
             self.error_logging(e, "Error in reconnect_logs_state function.")
 
         return False
@@ -4761,6 +4761,8 @@ class ActionsMixin:
                 pass
 
     def _teleport_crack_impl(self, ignore_eden=False):
+        if getattr(self, "_jake_full_owns_game", lambda: False)():
+            return
         self._portable_crack_running = True
         fishing_override = bool(getattr(self, "_fishing_br_sc_override", False))
         try:
@@ -4863,7 +4865,7 @@ class ActionsMixin:
         finally:
             self._portable_crack_running = False
 
-    def br_sc_blocked_reason(self, fishing_override=False, *, check_biome=True):
+    def br_sc_blocked_reason(self, fishing_override=False, *, check_biome=True, for_queue=False):
         """Return a human-readable reason why BR/SC usage is blocked right now,
         or None when it may proceed. Single source of truth shared by the item
         scheduler (auto_biome_change) and _use_br_sc_impl, so the cooldown is
@@ -4911,7 +4913,7 @@ class ActionsMixin:
                     # scheduler-driven item use instantly — the log said "fired"
                     # while the item was never actually used in game.
                     try:
-                        if _scheduler._action_active.is_set():
+                        if _scheduler._action_active.is_set() and not (for_queue and getattr(self, "_jake_crafting", False)):
                             return "scheduled action running"
                     except Exception:
                         pass
@@ -5097,41 +5099,40 @@ class ActionsMixin:
         return None
 
     def _merchant_option_visible(self, point, name_height, option):
-        x, y = point
-        width = max(150, name_height * 18 // 5)
-        height = max(32, name_height * 9 // 10)
-        region = (x - width // 2, y - height // 2, width, height)
+        from .calibration_detection import merchant_option_region
+        region = merchant_option_region(point, name_height)
         return merchant_option_matches(self.extract_text_winocr(region, preserve_lines=True), option)
 
     def _merchant_skip_visible(self, name_region, open_point, screenshot=None):
-        x, y, _, height = name_region
-        left = x - height * 2 // 5
-        top = y + (open_point[1] - y) * 5 // 8
-        width, depth = max(120, height * 11 // 3), max(24, height * 17 // 20)
-        region = (left, top, width, depth)
+        from .calibration_detection import merchant_skip_region
+
+        region = merchant_skip_region(name_region, open_point)
+        left, top, width, depth = region
         image = screenshot.crop((left, top, left + width, top + depth)) if screenshot is not None else None
         text = self.extract_text_winocr(region, screenshot=image)
         return bool(re.search(r"\bclick\s+to\s+[sg]kip\b", text, re.IGNORECASE))
 
     def _merchant_shop_visible(self, close_point, first_slot, name_height, name, *, exchange=False):
-        close_x, close_y = close_point
-        x = first_slot[0] + name_height
-        width = close_x - name_height - x
-        if width <= 0:
+        from .calibration_detection import merchant_shop_region
+
+        region = merchant_shop_region(close_point, first_slot, name_height)
+        if region[2] <= 0:
             return False
-        height = max(24, name_height * 9 // 10)
-        region = (x, close_y - height // 2, width, height)
         text = self.extract_text_winocr(region, preserve_lines=True)
         return merchant_shop_matches(text, name, exchange=exchange)
 
     def Merchant_Handler(self):
         from .coordinates import get_client_rect_screen, valid_client_point
 
+        if getattr(self, "_jake_full_owns_game", lambda: False)():
+            return False
         shop_open = False
         shop_is_exchange = False
         try:
             fishing_override = bool(getattr(self, "_fishing_br_sc_override", False))
             def _cancelled():
+                if getattr(self, "_jake_full_owns_game", lambda: False)():
+                    return True
                 if fishing_override:
                     return (
                         not self.detection_running
@@ -5185,8 +5186,8 @@ class ActionsMixin:
                 for attempt in range(1, 3):
                     if _cancelled() or not self.is_roblox_focused():
                         return None
-                    if not ensure_english_layout_silent() or not self.is_roblox_focused():
-                        self.append_log("[Merchant] English keyboard layout was not confirmed for E.")
+                    ensure_english_layout_silent()
+                    if _cancelled() or not self.is_roblox_focused():
                         return None
                     self.append_log(f"[Merchant] Pressing E to open dialogue ({attempt}/2).")
                     try:
@@ -5304,10 +5305,7 @@ class ActionsMixin:
                         if not wait(0.35 + inventory_click_delay):
                             return
 
-                        x, y, w, h = item_name_ocr_pos
-                        item_text = self.extract_text_winocr((x, y, w, h)).strip().lower()
-
-                        item_name_seen = merchant_item_name(item_text)
+                        item_name_seen = merchant_item_name(self.extract_text_winocr(tuple(item_name_ocr_pos)))
                         if item_name_seen == "genr a":
                             item_name_seen = "gear a"
                         if item_name_seen:
@@ -5549,15 +5547,19 @@ class ActionsMixin:
         return True
 
     def _auto_fullscreen_enabled(self) -> bool:
-        return bool(self.config.get("auto_roblox_fullscreen", False)
-                    and not self.config.get("enable_idle_mode", False)
-                    and not self._windowed_preset_active())
+        return not self.config.get("enable_idle_mode", False) and self._calibration_window_mode() == "fullscreen"
 
-    def _windowed_preset_active(self) -> bool:
-        return str(self.config.get("calibration_preset_mode", "")).strip().casefold() == "windowed"
+    def _calibration_window_mode(self) -> str:
+        source = self.config.get("_calibration_source")
+        mode = str(self.config.get("calibration_preset_mode", "")).strip().casefold()
+        if source == "preset" and mode in {"fullscreen", "windowed"}:
+            return mode
+        if not source and mode == "windowed":
+            return mode
+        return "fullscreen" if self.config.get("auto_roblox_fullscreen", False) else "windowed"
 
     def _window_needs_maximize(self, hwnd) -> bool:
-        if not self._windowed_preset_active() or self.config.get("enable_idle_mode", False):
+        if self._calibration_window_mode() != "windowed" or self.config.get("enable_idle_mode", False):
             return False
         style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
         if style & win32con.WS_CAPTION != win32con.WS_CAPTION:
@@ -5568,8 +5570,6 @@ class ActionsMixin:
         return self.ensure_roblox_window_state(reason="reconnect")
 
     def ensure_roblox_window_state(self, reason: str = "") -> bool:
-        from .coordinates import apply_calibrations, get_client_rect_screen
-
         try:
             hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
             if hwnd is None:
@@ -5585,14 +5585,24 @@ class ActionsMixin:
                 time.sleep(0.3)
             if win32gui.GetForegroundWindow() != hwnd:
                 self._focus_window_hwnd(hwnd, max_attempts=5, sleep_between=0.1)
-            if win32gui.GetForegroundWindow() != hwnd or not self._window_geometry_ready(hwnd):
+            if win32gui.GetForegroundWindow() != hwnd:
                 return False
-            if self._auto_fullscreen_enabled() and not self._roblox_monitor_filled(hwnd):
+            if (self._calibration_window_mode() == "windowed" and not self.config.get("enable_idle_mode", False)
+                    and self._roblox_monitor_filled(hwnd)
+                    and not win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE) & win32con.WS_CAPTION
+                    and time.monotonic() >= getattr(self, "_windowed_last_try", 0)):
+                self._windowed_last_try = time.monotonic() + 10
+                keyboard.press_and_release("f11")
+                time.sleep(0.5)
+                if self._window_needs_maximize(hwnd):
+                    win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
+            if (self._auto_fullscreen_enabled() and not self._roblox_monitor_filled(hwnd)
+                    and time.time() - getattr(self, "_roblox_fullscreen_last_try", 0) > 10):
                 self._force_roblox_fullscreen()
-            rect = get_client_rect_screen(hwnd)
-            if rect and self.config.get("_calibration_runtime_rect") != list(rect):
-                apply_calibrations(self.config, rect)
-            return True
+            self._warn_calibration_mismatch(hwnd)
+            return (win32gui.GetForegroundWindow() == hwnd
+                    and self._window_geometry_ready(hwnd)
+                    and self._roblox_window_mode_ready(hwnd))
         except Exception as error:
             self.error_logging(error, f"Roblox window validation failed: {reason or 'foreground'}")
             return False
@@ -5604,6 +5614,28 @@ class ActionsMixin:
             return False
         rect = get_client_rect_screen(hwnd)
         return bool(rect and rect[2] > 1 and rect[3] > 1)
+
+    def _roblox_window_mode_ready(self, hwnd) -> bool:
+        if self.config.get("enable_idle_mode", False):
+            return True
+        if self._calibration_window_mode() == "fullscreen":
+            return self._roblox_monitor_filled(hwnd)
+        style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        return (style & win32con.WS_CAPTION == win32con.WS_CAPTION
+                and win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED)
+
+    def _warn_calibration_mismatch(self, hwnd):
+        from .coordinates import rect_from_resolution
+
+        rect = get_client_rect_screen(hwnd)
+        expected = self.config.get("_calibration_reference_rect") or self.config.get("_calibration_runtime_rect")
+        if (not expected and self.config.get("_calibration_source") != "custom"
+                and str(self.config.get("calibration_preset_mode", "")).casefold() == "fullscreen"):
+            expected = rect_from_resolution(self.config.get("calibration_preset_resolution", ""))
+        mismatch = (tuple(expected), tuple(rect)) if expected and rect and tuple(expected) != tuple(rect) else None
+        if mismatch and mismatch != getattr(self, "_calibration_mismatch", None):
+            self.append_log(f"[Calibration] The saved calibration expects {mismatch[0]}, but the Roblox client is {mismatch[1]}. Select a matching preset or calibrate this window.")
+        self._calibration_mismatch = mismatch
 
     def _mi_window_mode(self) -> bool:
         """True when the Multiple-Instances preference is on."""
@@ -5667,7 +5699,11 @@ class ActionsMixin:
                 # EVERY call (no throttle); the full check + repair still
                 # only runs when the window is actually wrong.
                 try:
-                    if not self._window_geometry_ready(hwnd) or win32gui.IsIconic(hwnd):
+                    if (not self._window_geometry_ready(hwnd)
+                            or (foreground != hwnd and not self._roblox_window_mode_ready(hwnd))
+                            or (not self.config.get("enable_idle_mode", False)
+                                and self._calibration_window_mode() == "windowed"
+                                and self._roblox_monitor_filled(hwnd))):
                         self.ensure_roblox_window_state(reason="routine action check")
                 except Exception:
                     pass
@@ -5711,37 +5747,29 @@ class ActionsMixin:
                 except Exception:
                     pass
         if win32gui.GetForegroundWindow() == hwnd and not win32gui.IsIconic(hwnd):
-            from .coordinates import apply_calibrations, get_client_rect_screen
-
-            rect = get_client_rect_screen(hwnd)
-            if rect and self.config.get("_calibration_runtime_rect") != list(rect):
-                apply_calibrations(self.config, rect)
+            self._warn_calibration_mismatch(hwnd)
 
     def _roblox_monitor_filled(self, window_handle):
-        """True when the window rectangle covers its monitor (3px tolerance)."""
         try:
+            if (win32gui.GetWindowLong(window_handle, win32con.GWL_STYLE) & win32con.WS_CAPTION
+                    == win32con.WS_CAPTION):
+                return False
             monitor = win32api.MonitorFromWindow(window_handle, 2)
             monitor_rect = win32api.GetMonitorInfo(monitor)["Monitor"]
-            left, top, right, bottom = win32gui.GetWindowRect(window_handle)
+            rect = get_client_rect_screen(window_handle)
+            if not rect:
+                return False
+            left, top, width, height = rect
             return (
                 abs(left - monitor_rect[0]) <= 3
                 and abs(top - monitor_rect[1]) <= 3
-                and abs(right - monitor_rect[2]) <= 3
-                and abs(bottom - monitor_rect[3]) <= 3
+                and abs(left + width - monitor_rect[2]) <= 3
+                and abs(top + height - monitor_rect[3]) <= 3
             )
         except Exception:
             return False
 
     def _force_roblox_fullscreen(self):
-        """Enter fullscreen without toggling an already-fullscreen Roblox window.
-
-        F11 is only pressed when the window does not cover its monitor, and the
-        result is verified; a failed toggle is undone before the maximize
-        fallback. Sending F11 to an already-fullscreen borderless/Bloxstrap
-        window would toggle fullscreen *off* and invalidate calibrations.
-        Only the foreground/current Roblox window is considered; secondary
-        instances are never resized by this helper.
-        """
         if not self._auto_fullscreen_enabled():
             return
         try:
@@ -5776,48 +5804,15 @@ class ActionsMixin:
             if win32gui.GetForegroundWindow() != hwnd or not self._auto_fullscreen_enabled():
                 return
 
-            # Preferred path: real fullscreen via F11, VERIFIED afterwards.
-            # If the toggle did not fill the monitor it is undone immediately,
-            # so the window never stays in a half-state between calibrations.
-            def _press_f11():
-                try:
-                    import autoit
-                    autoit.send("{F11}")
-                except Exception:
-                    try:
-                        import pyautogui
-                        pyautogui.press("f11")
-                    except Exception:
-                        pass
-
-            if not _is_monitor_filled(hwnd):
-                _press_f11()
-                time.sleep(1.0)
+            keyboard.press_and_release("f11")
+            for _ in range(10):
                 if _is_monitor_filled(hwnd):
                     self.append_log("[Roblox] Fullscreen enabled via F11.")
                     self._roblox_fullscreened = True
                     return
-                # Undo the failed toggle before trying the windowed fallback.
-                _press_f11()
-                time.sleep(0.4)
-
-            win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
-            time.sleep(0.25)
-            # Roblox/Bloxstrap may use a borderless but reduced window.
-            # Maximize alone does not resize that mode, so explicitly fit the
-            # current window to its monitor as the last resort.
-            if not _is_monitor_filled(hwnd):
-                monitor = win32api.MonitorFromWindow(hwnd, 2)
-                left, top, right, bottom = win32api.GetMonitorInfo(monitor)["Monitor"]
-                win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, left, top, right-left, bottom-top, win32con.SWP_SHOWWINDOW | win32con.SWP_FRAMECHANGED)
-                time.sleep(0.35)
-
-            if _is_monitor_filled(hwnd):
-                self.append_log("[Roblox] Roblox fullscreened via safe maximize.")
-                self._roblox_fullscreened = True
-            else:
-                self.append_log("[Roblox] Could not enter fullscreen (F11 and maximize both failed).")
-                self._roblox_fullscreened = False
+                time.sleep(0.15)
+            self.append_log("[Roblox] Could not confirm fullscreen after F11.")
+            self._roblox_fullscreened = False
         except Exception as e:
             print(f"[Roblox] _force_roblox_fullscreen error: {e}")
             self._roblox_fullscreened = False
@@ -6153,7 +6148,8 @@ class ActionsMixin:
             try:
                 if self.is_fishing_mode_enabled():
                     continue
-                if (getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False)):
+                if (getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False)
+                        or getattr(self, "_jake_crafting", False)):
                     continue
                 # Never jump mid-action: these features click inside the main
                 # window and a Space press would break them. Each of them

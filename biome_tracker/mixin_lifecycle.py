@@ -1,6 +1,6 @@
 from .base_support import *
-from .coordinates import enable_dpi_awareness, get_client_rect_screen, is_unset_calibration, resolve_calibration
-from .config import normalize_auto_pop_biomes, save_config as core_save_config
+from .coordinates import enable_dpi_awareness
+from .config import normalize_auto_pop_biomes
 
 class LifecycleMixin:
     # `detection_running` is a generation-aware property. Background loops
@@ -26,49 +26,6 @@ class LifecycleMixin:
             self._thread_gen = {}
         self._thread_gen[threading.get_ident()] = getattr(self, "_detection_gen", 0)
 
-    def _calibration_watch_loop(self):
-        """Follow the Roblox window with the calibration points.
-
-        The metadata is the truth, the pixels are only where it points right
-        now. When the window moves or the resolution changes they are
-        recalculated.
-        """
-        while True:
-            try:
-                rect = get_client_rect_screen()
-                if rect and tuple(rect) != tuple(self._calibration_rect or ()):
-                    self._calibration_rect = rect
-                    self._refresh_calibration_pixels(rect)
-            except Exception:
-                pass
-            # Window geometry changes only when the user moves/resizes the
-            # client; 3 s keeps the always-on watcher almost free.
-            time.sleep(3.0)
-
-    def _refresh_calibration_pixels(self, rect):
-        """Recalculate the stored coordinates for the current client area."""
-        meta = self.config.get("_calibration_meta")
-        if not isinstance(meta, dict) or not meta:
-            return
-        changed = {}
-        for key, entry in meta.items():
-            current = self.config.get(key)
-            if not isinstance(entry, dict) or is_unset_calibration(current):
-                continue
-            resolved = resolve_calibration(entry, rect)
-            if resolved is None:
-                continue
-            if isinstance(current, (list, tuple)) and list(current) == list(resolved):
-                continue
-            self.config[key] = list(resolved)
-            changed[key] = list(resolved)
-        if not changed:
-            return
-        try:
-            core_save_config(changed)
-        except Exception:
-            pass
-
     def _unregister_loop_thread(self):
         try:
             self._thread_gen.pop(threading.get_ident(), None)
@@ -84,10 +41,6 @@ class LifecycleMixin:
 
         self.logs_dir = os.path.join(os.getenv('LOCALAPPDATA'), 'Roblox', 'logs')
         self.config = self.load_config()
-        # The calibration coordinates follow the Roblox window — see
-        # _calibration_watch_loop.
-        self._calibration_rect = None
-        threading.Thread(target=self._calibration_watch_loop, daemon=True, name="CalibrationWatch").start()
         # Read both historical spellings without deleting or rewriting user data.
         raw_webhook = self.config.get("webhook_urls")
         if not raw_webhook:

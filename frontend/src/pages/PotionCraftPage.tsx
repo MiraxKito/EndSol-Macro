@@ -72,7 +72,8 @@ export default function PotionCraftPage() {
                     setOccupancy(cfg.potion_occupancy === "partial" ? "partial" : "full");
                     setPartialInterval(Number(cfg.potion_partial_interval_min ?? 60));
                     setPartialDuration(Number(cfg.potion_partial_duration_min ?? 10));
-                    setAutoTarget(cfg.potion_auto_target_state === "on_craft" ? "on_craft" : "on");
+                    const target = cfg.potion_auto_target_state;
+                    setAutoTarget(target === "on_craft" || target === "none" ? target : "on");
                     setAddDelay(String(cfg.potion_add_wait ?? "0.9"));
                     setCraftDelay(String(cfg.potion_craft_wait ?? "3.5"));
                 }
@@ -284,6 +285,7 @@ export default function PotionCraftPage() {
                         >
                             <option value="on">Target: auto-add only (ON, green)</option>
                             <option value="on_craft">Target: auto-add + AUTO CRAFT (dark turquoise)</option>
+                            <option value="none">{t("No auto use")}</option>
                         </select>
                         <div style={{ display: "flex", gap: "8px", marginTop: 10, flexWrap: "wrap" }}>
                             <button className="btn" onClick={checkAutoState} style={{ fontSize: "12px", padding: "6px 10px", backgroundColor: "#374151", color: "white", border: "1px solid var(--border-color)" }}>

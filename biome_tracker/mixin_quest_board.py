@@ -413,7 +413,7 @@ class QuestBoardMixin:
                     # potion crafting, obby, BR/SC, merchant teleporter,
                     # auto-pop, auto-merchant, remote) and other scheduler
                     # actions - all of them also drive the mouse.
-                    if self._macro_busy_reason():
+                    if self._macro_busy_reason(for_queue=True):
                         time.sleep(10)
                         continue
                     if not getattr(self, "detection_running", False):

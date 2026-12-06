@@ -146,6 +146,25 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
         ]
     },
     {
+        id: "jakecraft",
+        label: "Jake Craft Calibration",
+        color: "#b65d33",
+        fields: [
+            { key: "jake_dialogue_box", label: "Jake Dialogue Box" },
+            { key: "jake_open_button", label: "Open Workshop Button" },
+            { key: "jake_gear_tab", label: "Gear Tab" },
+            { key: "jake_aura_tab", label: "Aura Tab" },
+            { key: "jake_item_tab", label: "Item Tab" },
+            { key: "jake_search_bar", label: "Workshop Search Bar" },
+            { key: "jake_first_recipe", label: "First Workshop Result" },
+            { key: "jake_open_recipe_button", label: "Open Workshop Recipe Button" },
+            { key: "jake_add_everything_button", label: "Workshop Add Everything Button" },
+            { key: "jake_add_cancel_button", label: "Workshop Add Confirmation Cancel Button" },
+            { key: "jake_craft_button", label: "Workshop Craft Button" },
+            { key: "jake_workshop_close_button", label: "Close Workshop Button" },
+        ],
+    },
+    {
         id: "fishing",
         label: "Fishing Calibration",
         color: "#06b6d4",
@@ -200,6 +219,7 @@ const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
     { page: "Movements", feature: "Use Float Aura", calibrations: ["Equip Aura Calibration", "Inventory Click Calibration"] },
 
     { page: "Potion Craft", feature: "Potion Auto Craft / Switching", calibrations: ["Potion Crafting Calibration"] },
+    { page: "Auto Jake Craft", feature: "Jake's Workshop", calibrations: ["Jake Craft Calibration"] },
 
     { page: "Remote", feature: "Remote check_merchant command", calibrations: ["Inventory Click Calibration", "Merchant Calibrations"] },
     { page: "Remote", feature: "Remote use item command", calibrations: ["Inventory Click Calibration"] },
@@ -364,9 +384,8 @@ export default function CalibrationPage() {
         const result = await (window.pywebview?.api as any)?.import_calibration_file?.();
         const details = result?.validation_errors?.slice?.(0, 5)?.join("; ");
         const source = [result?.resolution, result?.scale, result?.mode].filter(Boolean).join(" ");
-        const tail = result?.reprojected ? " Coordinates were re-fitted to your client area." : "";
         const backup = result?.backup ? ` Backup updated: ${result.backup}.` : "";
-        setCalibrationStatus(result?.success ? `Imported ${result.count} calibration values${source ? ` from ${source}` : ""}.${backup}${tail}` : ((result?.error || "Import cancelled.") + (details ? ` ${details}` : "")));
+        setCalibrationStatus(result?.success ? `Imported ${result.count} calibration values${source ? ` from ${source}` : ""}.${backup}` : ((result?.error || "Import cancelled.") + (details ? ` ${details}` : "")));
         if (result?.success) {
             const latest = await window.pywebview?.api?.get_config?.();
             if (latest) setConfig(latest as AppConfig);
@@ -432,9 +451,6 @@ export default function CalibrationPage() {
 
     const uniqueResolutions = Array.from(new Set(presets.map(p => p.resolution)));
     const availableScales = Array.from(new Set(presets.filter(p => p.resolution === selectedRes).map(p => p.scale)));
-    // Every mode a preset carries is offered — users share calibrations for
-    // their own window mode, and the bundled presets only cover fullscreen
-    // so far.
     const availableModes = Array.from(new Set(presets.filter(p => p.resolution === selectedRes && p.scale === selectedScale).map(p => p.mode)));
 
     const handleApplyClick = () => {
@@ -451,8 +467,6 @@ export default function CalibrationPage() {
     const confirmPresetApply = async () => {
         if (pendingPreset && pendingPreset.calibrations) {
             try {
-                // The backend stores the preset normalized, so it keeps working
-                // when the resolution, the scale or the window mode changes.
                 const result = await (window.pywebview?.api as any)?.apply_calibration_preset?.(pendingPreset);
                 if (!result?.success) throw new Error(result?.error || "Could not apply the preset.");
                 const latest = await window.pywebview?.api?.get_config?.();
@@ -487,7 +501,7 @@ export default function CalibrationPage() {
                                 </>
                             )}
                             <br /><br />
-                            <span style={{ color: "var(--text-muted)", fontSize: "0.85em" }}>This action cannot be undone.</span>
+                            <span style={{ color: "var(--text-muted)", fontSize: "0.85em" }}>The previous calibration is saved as a backup.</span>
                         </p>
                         <div className="biome-confirm-buttons">
                             <button className="biome-confirm-btn confirm" onClick={confirmPresetApply}>Yes, Overwrite</button>
@@ -503,7 +517,8 @@ export default function CalibrationPage() {
             </div>
 
             <div className="info-banner" style={{ marginBottom: "16px" }}>
-                <div>ℹ️ Use "Select Pos" or "Select Region" to launch the calibration overlay :)</div>
+                <div>ℹ️ Before editing your own points, set Make Roblox instance on fullscreen in Other Features to match Roblox. Use "Select Pos" or "Select Region" to mark the game UI in the overlay.</div>
+                <div>{t("When a button uses recognition, the calibration overlay shows its detection area. Keep the whole label or outline inside the frame.")}</div>
             </div>
 
             {/* Mouse Action Requirements Section*/}
@@ -573,7 +588,7 @@ export default function CalibrationPage() {
                     <div className="card-icon">⚡</div>
                     <div style={{ flex: 1 }}>
                         <h3>Macro Calibrations Preset</h3>
-                        <p>Reference presets only. The bundled one is Fullscreen 1920×1080 at 100% on the reference monitor — for any other resolution, scale or window mode use a shared preset or your own Custom Calibrations.</p>
+                        <p>{t("Coordinates are used as saved. Choose a preset that matches your Roblox window or calibrate it manually.")}</p>
                     </div>
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "10px", alignItems: "end", marginTop: "12px" }}>

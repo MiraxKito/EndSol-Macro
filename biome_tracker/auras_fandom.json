@@ -29779,5 +29779,125 @@
         "caption": "[[Eden|]]'s  ability dealing only half damage to a  user."
       }
     ]
+  },
+  "Monstruo": {
+    "rarity": 19000,
+    "native_rarity": null,
+    "luck_exempt": true,
+    "exclusive_biome": [
+      "MONSTRUO",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/19,000 (Only in モンストロ unaffected by luck) 1/50 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Monstruo",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MonstruoCollection.gif",
+    "_metadata_quality": "legacy_biome_unverified"
+  },
+  "Show": {
+    "rarity": 28000,
+    "native_rarity": null,
+    "luck_exempt": true,
+    "exclusive_biome": [
+      "唱",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/28,000 (Only in 唱 unaffected by luck) 1/75 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Show",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowCollection.gif",
+    "_metadata_quality": "legacy_biome_unverified"
+  },
+  "Odo": {
+    "rarity": 24000,
+    "native_rarity": null,
+    "luck_exempt": true,
+    "exclusive_biome": [
+      "踊",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/24,000 (Only in 踊 unaffected by luck) 1/50 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Odo",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OdoCollection.gif",
+    "_metadata_quality": "legacy_biome_unverified"
+  },
+  "Usseewa": {
+    "rarity": 43000,
+    "native_rarity": null,
+    "luck_exempt": true,
+    "exclusive_biome": [
+      "うっせぇわ",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/43,000 (Only in うっせぇわ unaffected by luck) 1/100 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Usseewa",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaC.gif.gif",
+    "_metadata_quality": "legacy_biome_unverified"
+  },
+  "Vivarium": {
+    "rarity": 20500,
+    "native_rarity": null,
+    "luck_exempt": true,
+    "exclusive_biome": [
+      "ビバリウム",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (1/20,500 (Only in ビバリウムロ unaffected by luck) 1/50 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Vivarium",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Vivariummcollection.gif",
+    "_metadata_quality": "legacy_biome_unverified"
   }
 }

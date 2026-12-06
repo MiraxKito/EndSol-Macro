@@ -89,8 +89,8 @@ class ConfigMixin:
             "cyberspace_only_warp": self.cyberspace_only_warp_var.get() if hasattr(self, "cyberspace_only_warp_var") else self.config.get("cyberspace_only_warp", False),
             "enable_buff_glitched": self.enable_buff_glitched_var.get() if hasattr(self, "enable_buff_glitched_var") else self.config.get("enable_buff_glitched", False),
             "glitched_menu_button": self.config.get("glitched_menu_button", DEFAULT_CONFIG["glitched_menu_button"]),
-            "glitched_settings_button": self.config.get("glitched_settings_button", [0, 0]),
-            "glitched_buff_enable_button": self.config.get("glitched_buff_enable_button", [0, 0]),
+            "glitched_settings_button": self.config.get("glitched_settings_button", DEFAULT_CONFIG["glitched_settings_button"]),
+            "glitched_buff_enable_button": self.config.get("glitched_buff_enable_button", DEFAULT_CONFIG["glitched_buff_enable_button"]),
             "auto_buff_glitched": {
                 buff: (self.buff_vars[buff].get(), int(self.buff_amount_vars[buff].get()))
                 for buff in self.buff_vars
@@ -117,7 +117,7 @@ class ConfigMixin:
             "merchant_dialogue_box": self.config.get("merchant_dialogue_box", [1114, 796]),
             "purchase_amount_button": self.config.get("purchase_amount_button", [700, 584]),
             "purchase_button": self.config.get("purchase_button", [739, 635]),
-            "autobuy_set_to_max_button": self.config.get("autobuy_set_to_max_button", [1333, 595]),
+            "autobuy_set_to_max_button": self.config.get("autobuy_set_to_max_button", DEFAULT_CONFIG["autobuy_set_to_max_button"]),
             "jester_exchange_set_to_max_button": self.config.get("jester_exchange_set_to_max_button", [1627, 593]),
             "first_item_merchant_slot_pos": self.config.get("first_item_merchant_slot_pos", [954, 696]),
             "second_item_merchant_slot_pos": self.config.get("second_item_merchant_slot_pos", [0, 0]),
@@ -153,7 +153,7 @@ class ConfigMixin:
             "amount_box": self.config.get("amount_box", [594, 570]),
             "use_button": self.config.get("use_button", [710, 573]),
             "inventory_close_button": self.config.get("inventory_close_button", [1418, 298]),
-            "reconnect_start_button": self.config.get("reconnect_start_button", [954, 876]),
+            "reconnect_start_button": self.config.get("reconnect_start_button", DEFAULT_CONFIG["reconnect_start_button"]),
             "inventory_click_delay": self.click_delay_var.get(),
             "first_item_slot_ocr_pos": self.config.get("first_item_slot_ocr_pos", [0, 0, 80, 80]),
             "enable_ocr_failsafe": self.enable_ocr_failsafe_var.get(),
@@ -243,13 +243,13 @@ class ConfigMixin:
             "eden_path_interval": self.config.get("eden_path_interval", "35"),
             "go_to_eden_spawn": self.config.get("go_to_eden_spawn", False),
             "auto_eden_contract": self.config.get("auto_eden_contract", False),
-            "eden_contract_button": self.config.get("eden_contract_button", [737, 941]),
+            "eden_contract_button": self.config.get("eden_contract_button", DEFAULT_CONFIG["eden_contract_button"]),
             "eden_contract_extra1_button": self.config.get("eden_contract_extra1_button", [0, 0]),
             "eden_contract_extra2_button": self.config.get("eden_contract_extra2_button", [0, 0]),
             "auto_roll_biome_enabled": self.config.get("auto_roll_biome_enabled", False),
             "auto_roll_biome_list": self.config.get("auto_roll_biome_list", []),
-            "autoroll_status_region": self.config.get("autoroll_status_region", [0, 0, 0, 0]),
-            "autoroll_toggle_button": self.config.get("autoroll_toggle_button", [0, 0]),
+            "autoroll_status_region": self.config.get("autoroll_status_region", DEFAULT_CONFIG["autoroll_status_region"]),
+            "autoroll_toggle_button": self.config.get("autoroll_toggle_button", DEFAULT_CONFIG["autoroll_toggle_button"]),
             "eden_contract_interval": self.config.get("eden_contract_interval", "2"),
 
             # ── Memory Match (Eon 1-2+; Summer 2026 active) ─────────
@@ -485,9 +485,9 @@ class ConfigMixin:
                 "fishing_actions_delay_ms": "200",
                 "fishing_playback_multiplier": 1.0,
                 "float_aura_name": "",
-                "glitched_buff_enable_button": [0, 0],
+                "glitched_buff_enable_button": DEFAULT_CONFIG["glitched_buff_enable_button"],
                 "glitched_menu_button": DEFAULT_CONFIG["glitched_menu_button"],
-                "glitched_settings_button": [0, 0],
+                "glitched_settings_button": DEFAULT_CONFIG["glitched_settings_button"],
                 "inventory_click_delay": "0",
                 "inventory_close_button": [1413, 301],
                 "inventory_menu": [32, 515],
@@ -533,7 +533,7 @@ class ConfigMixin:
                 "roblox_username": "",
                 "purchase_amount_button": [1044, 611],
                 "purchase_button": [982, 666],
-                "autobuy_set_to_max_button": [1000, 446],
+                "autobuy_set_to_max_button": DEFAULT_CONFIG["autobuy_set_to_max_button"],
                 "jester_exchange_set_to_max_button": [1220, 445],
                 "quest1_button": [1100, 524],
                 "quest2_button": [1104, 595],
@@ -580,21 +580,20 @@ class ConfigMixin:
                 "eden_path_interval": "35",
                 "go_to_eden_spawn": False,
                 "auto_eden_contract": False,
-                "eden_contract_button": [737, 941],
+                "eden_contract_button": DEFAULT_CONFIG["eden_contract_button"],
                 "eden_contract_extra1_button": [0, 0],
                 "eden_contract_extra2_button": [0, 0],
                 "eden_contract_interval": "3",
                 "auto_roll_biome_enabled": False,
                 "auto_roll_biome_list": [],
-                "autoroll_status_region": [0, 0, 0, 0],
-                "autoroll_toggle_button": [0, 0],
+                "autoroll_status_region": DEFAULT_CONFIG["autoroll_status_region"],
+                "autoroll_toggle_button": DEFAULT_CONFIG["autoroll_toggle_button"],
             }
 
             if getattr(self, "biome_data", None):
                 default_config["biome_pings"] = {biome: {"id": "", "type": "userid"} for biome in self.biome_data if biome != "NORMAL"}
 
-            # Override coordinate defaults with the current calibrated values from config.json.
-            # This makes fresh/missing configs inherit your latest calibration baseline.
+            # The disk config takes precedence over these legacy fallbacks.
             calibration_defaults = {
                 "collections_button": [35, 463],
                 "exit_collections_button": [386, 126],
@@ -613,8 +612,8 @@ class ConfigMixin:
                 "merchant_name_ocr_pos": [730, 683, 276, 52],
                 "item_name_ocr_pos": [1104, 368, 369, 35],
                 "glitched_menu_button": DEFAULT_CONFIG["glitched_menu_button"],
-                "glitched_settings_button": [0, 0],
-                "glitched_buff_enable_button": [0, 0],
+                "glitched_settings_button": DEFAULT_CONFIG["glitched_settings_button"],
+                "glitched_buff_enable_button": DEFAULT_CONFIG["glitched_buff_enable_button"],
                 "aura_menu": [28, 401],
                 "aura_search_bar": [809, 361],
                 "first_aura_slot_pos": [821, 437],
