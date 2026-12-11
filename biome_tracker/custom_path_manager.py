@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+MIN_ROUTE_JUMP_HOLD = 0.10
+
 CUSTOM_PATHS_DIR = Path(os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))) / "EndSolMacro" / "custom_paths"
 
 
@@ -471,6 +473,7 @@ def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
     keys = set()
     buttons = set()
     point = None
+    jump_pressed_at = None
     playback_at = time.perf_counter()
     try:
         rows = [(float(event["t"]), event) for event in events]
@@ -480,7 +483,8 @@ def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
         last = rows[0][0]
         for stamp, event in rows:
             kind = event.get("type")
-            key = str(event.get("key", "")).lower()
+            raw_key = str(event.get("key", "")).lower()
+            key = "space" if raw_key == " " or raw_key.strip() == "spacebar" else raw_key.strip()
             moving = bool(keys.intersection({"w", "a", "s", "d"}))
             playback_at += (stamp - last) * (walk_multiplier if moving else 1)
             last = stamp
@@ -504,7 +508,20 @@ def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
             if kind == "key_down":
                 keyboard.press(key)
                 keys.add(key)
+                if key == "space":
+                    jump_pressed_at = time.perf_counter()
             elif kind == "key_up":
+                if key == "space" and jump_pressed_at is not None:
+                    wait_started = time.perf_counter()
+                    hold_until = jump_pressed_at + MIN_ROUTE_JUMP_HOLD
+                    while (left := hold_until - time.perf_counter()) > 0:
+                        if not can_run():
+                            return False
+                        time.sleep(min(left, 0.02))
+                    playback_at += time.perf_counter() - wait_started
+                    if not can_run():
+                        return False
+                    jump_pressed_at = None
                 keyboard.release(key)
                 keys.remove(key)
             elif kind in {"mouse_move", "mouse_down", "mouse_up", "mouse_wheel"}:

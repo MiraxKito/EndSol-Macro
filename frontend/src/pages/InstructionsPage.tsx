@@ -98,7 +98,7 @@ export default function InstructionsPage() {
       </Section>
 
       <Section icon="🪟" title="Multiple-Instances and safety">
-        <p>Multiple-Instances is built in: enable the mode on its page, add your accounts once (sessions are stored encrypted on this PC), launch windows from the panel, pick the <b>main window</b> (or leave it automatic — the actively played window is detected by its log), and start the macro.</p>
+        <p>Multiple-Instances is built in: enable the mode on its page, close all Roblox Player instances, and press Add account. Join a game from a browser signed into that Roblox account. EndSol saves the session encrypted on this PC. For future sessions, launch the saved accounts from the panel, pick the <b>main window</b> (or leave it automatic — the actively played window is detected by its log), and start the macro.</p>
         <ul>
           <li><b>Main window:</b> every full feature — detector, fishing, quests, Memory Match, merchant, item usage — runs here, and the main window's own Roblox log is read for biome/aura detection.</li>
           <li><b>Secondary windows:</b> they receive ordered Anti-AFK jumps and per-window biome/aura/disconnect alerts from their own logs (send them to your webhooks).</li>

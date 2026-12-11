@@ -21,7 +21,7 @@ import json, requests, time, os, threading, re, webbrowser, random, keyboard, ps
 import autoit
 import pyautogui
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.7")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.8")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -35,7 +35,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.7")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.8")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -523,7 +523,8 @@ def safe_request(
         _note_discord_down()
     try:
         import sys as _sys
-        print(f"[safe_request] {method} {url} failed after {attempts} attempt(s): {last_err}", file=_sys.stderr)
+        from .diagnostics import redact_log
+        print(redact_log(f"[safe_request] {method} {url} failed after {attempts} attempt(s): {last_err}"), file=_sys.stderr)
     except Exception:
         pass
     return None
@@ -1535,12 +1536,13 @@ class ActionScheduler:
         idx = next(self._counter)
         qname = name or f"action-{idx}"
         with self._enqueue_lock:
-            if not self._allows_action(qname):
+            if not self._running or not self._allows_action(qname):
                 self._forget_pending_flag(qname)
                 return False
             if coalesce:
                 with self._pq.mutex:
                     if any(job[2] == qname for job in self._pq.queue):
+                        self._notify_action_discarded(fn, "This command is already queued. Its first reply will show the result.")
                         return True
             self._pq.put((priority, idx, qname, fn))
         if block:
@@ -1603,12 +1605,22 @@ class ActionScheduler:
         finally:
             self._action_lock.release()
 
+    @staticmethod
+    def _notify_action_discarded(fn, reason):
+        callback = getattr(fn, "_on_action_discarded", None)
+        if callable(callback):
+            try:
+                callback(reason)
+            except Exception:
+                pass
+
     def _run_action(self, job):
         _, _, name, fn = job
         self._action_active.set()
         try:
             if not self._allows_action(name):
                 self._forget_pending_flag(name)
+                self._notify_action_discarded(fn, "The current macro mode no longer allows this command.")
                 return False
             return fn()
         except Exception:
@@ -1693,6 +1705,7 @@ class ActionScheduler:
                     if self._allows_action(name):
                         return job
                     self._forget_pending_flag(name)
+                    self._notify_action_discarded(job[3], "The current macro mode no longer allows this command.")
         return None
 
     def _forget_pending_flag(self, name):
@@ -1712,6 +1725,7 @@ class ActionScheduler:
                 try:
                     job = self._pq.get_nowait()
                     self._forget_pending_flag(job[2])
+                    self._notify_action_discarded(job[3], "The macro cleared the queue before this command ran.")
                 except queue.Empty:
                     return
 

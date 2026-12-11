@@ -34,6 +34,7 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
             { key: "chat_tab_ocr_pos", label: "Chat Tab OCR Region (Here or Server Message)", isRegion: true },
             { key: "chat_here_tab_pos", label: "Here Tab (near its left edge)" },
             { key: "chat_close_button", label: "Roblox Chat Icon (to close chat box)" },
+            { key: "roblox_graphics_ocr_region", label: "Roblox Settings Panel OCR Region (entire menu, tabs and controls)", isRegion: true },
             { key: "chat_box_ocr_pos", label: "Chat Box OCR Region (to reads text inside Roblox chat)", isRegion: true },
 
         ]

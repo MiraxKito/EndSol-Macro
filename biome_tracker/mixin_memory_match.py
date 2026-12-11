@@ -980,13 +980,15 @@ class MemoryMatchMixin:
                 result["error"] = "The game is not ready for Memory Match."
                 return result
 
+            if not self.activate_roblox_window():
+                result["error"] = "Could not focus the calibrated Roblox window."
+                return result
             self._mm_input_hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
             rect = get_client_rect_screen(self._mm_input_hwnd) if self._mm_input_hwnd else None
             controls = self._mm_controls(rect)
             if not controls:
                 result["error"] = "Memory Match calibration is missing or outside the Roblox window."
                 return result
-            self.activate_roblox_window()
             self._mm_input_frame = rect
             if not self._mm_input_rect():
                 result["error"] = "Could not focus the calibrated Roblox window."
@@ -1221,14 +1223,10 @@ class MemoryMatchMixin:
         the camera. Returns False when cancelled (macro stopped).
         """
         self._mm_log(f"[{label}] Activating Roblox...")
-        for _ in range(4):
-            if not getattr(self, "detection_running", False):
-                return False
-            self.activate_roblox_window()
-            if not self._mm_sleep(0.15):
-                return False
+        if not self.detection_running or not self.activate_roblox_window() or not self._mm_sleep(0.6):
+            return False
         ensure_english_layout_silent()
-        if not self._mm_sleep(0):
+        if not self.is_roblox_focused() or not self._mm_sleep(0):
             return False
         self._mm_log(f"[{label}] Resetting character...")
         try:
@@ -1237,15 +1235,15 @@ class MemoryMatchMixin:
                 # the Esc menu / reset prompt renders late and a fast
                 # R / Enter lands on nothing.
                 keyboard.press_and_release('esc')
-                if not self._mm_sleep(0.6):
+                if not self._mm_sleep(0.6) or not self.is_roblox_focused():
                     return False
                 keyboard.press_and_release('r')
-                if not self._mm_sleep(0.6):
+                if not self._mm_sleep(0.6) or not self.is_roblox_focused():
                     return False
                 keyboard.press_and_release('enter')
         except Exception:
             pass
-        if not self._mm_sleep(7):
+        if not self._mm_sleep(7) or not self.is_roblox_focused():
             return False
         # Close leftover UI and align the camera (blocking, no races)
         self._mm_prepare_camera_and_ui()
@@ -1263,7 +1261,7 @@ class MemoryMatchMixin:
             self.close_chat_if_open()
         except Exception:
             pass
-        if not self._mm_sleep(0.2):
+        if not self._mm_sleep(0.2) or not self.is_roblox_focused():
             return
         collections_button = self.config.get("collections_button", [0, 0])
         exit_collections_button = self.config.get("exit_collections_button", [0, 0])

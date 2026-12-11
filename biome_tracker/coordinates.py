@@ -150,3 +150,36 @@ def preset_reference_rect(preset: dict[str, Any]) -> tuple[int, int, int, int] |
     if str(preset.get("mode") or "").strip().casefold() == "fullscreen":
         return rect_from_resolution(preset.get("resolution", ""))
     return None
+
+
+def capture_roblox_client(hwnd):
+    """Capture only the known client HWND; never fall back to desktop pixels."""
+    if not hwnd or os.name != "nt":
+        return None
+    try:
+        import win32gui
+        import win32process
+        from .base_support import roblox_top_windows
+        from .multi_instance import capture_window_image
+
+        def identity():
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if not any(w["hwnd"] == hwnd and w["pid"] == pid for w in roblox_top_windows()):
+                return None
+            client = get_client_rect_screen(hwnd)
+            if not client or not win32gui.IsWindowVisible(hwnd):
+                return None
+            return pid, tuple(win32gui.GetWindowRect(hwnd)), client
+
+        before = identity()
+        if not before:
+            return None
+        image = capture_window_image(hwnd)
+        if image is None or before != identity():
+            return None
+        _, (left, top, right, bottom), (x, y, width, height) = before
+        if image.size != (right - left, bottom - top) or x < left or y < top or x + width > right or y + height > bottom:
+            return None
+        return image.crop((x - left, y - top, x + width - left, y + height - top))
+    except Exception:
+        return None

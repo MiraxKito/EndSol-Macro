@@ -1,6 +1,7 @@
 // Russian UI translations. Keys are EXACT English source strings.
 // Game item/aura/biome names and Sol's Book wiki data stay in English on purpose.
 
+import { RU_ACCOUNT_ACTIVITY } from "./ru_account_activity";
 import { RU_P1 } from "./ru_part1";
 import { RU_P2 } from "./ru_part2";
 import { RU_P3 } from "./ru_part3";
@@ -11,6 +12,7 @@ import { RU_P7 } from "./ru_part7";
 import { RU_P8 } from "./ru_part8";
 
 export const RU_EXTRA: Record<string, string> = {
+    ...RU_ACCOUNT_ACTIVITY,
     ...RU_P1,
     ...RU_P2,
     ...RU_P3,

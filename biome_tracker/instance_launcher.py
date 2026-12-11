@@ -1,14 +1,4 @@
-"""Built-in multi-instance launcher.
-
-Replaces the external Avaluate MultipleRobloxInstances tool entirely:
-  - holds the Roblox singleton mutex so additional clients can start;
-  - holds an exclusive lock on RobloxCookies.dat (Error 773 protection);
-  - stores per-account .ROBLOSECURITY session tokens encrypted with DPAPI
-    (only decryptable under the current Windows user);
-  - launches instances via a one-time authentication ticket, so each client
-    logs into its own account automatically (flow verified against
-    ic3w0lf22's Roblox-Account-Manager and Fleasion's roblox_auth).
-"""
+"""Save Roblox Player sessions from browser launches and launch stored accounts."""
 from __future__ import annotations
 
 import base64
@@ -56,24 +46,14 @@ _LAUNCHED_ACCOUNTS: dict[str, float] = {}  # usernames launched via the panel th
 # launch's slot.
 _LAUNCH_CONFIRMED: dict[str, float] = {}
 _LAUNCH_GEN: dict[str, int] = {}
-# pid -> account username. The launcher KNOWS which account it started, while
-# the client log only names the account once the client joined the game.
-# Without this the multi-instance list would show no account for a fresh
-# window (and the main window could not be resolved).
-_PID_ACCOUNT: dict[int, str] = {}
+# A confirmed identity belongs to one process lifetime.
+_PID_ACCOUNT: dict[int, tuple[float, str, str, str]] = {}
 _NTDLL: Any = None
 _AUTH_SESSION: Any = None
-_LOGIN_PROC: Any = None
-_LOGIN_THREAD: threading.Thread | None = None
 _LOGIN_CANCEL = threading.Event()
+_LAUNCH_IN_FLIGHT = 0
 _SINGLETON_THREAD: threading.Thread | None = None
 _SINGLETON_STOP = threading.Event()
-
-_SEC_PATTERNS = (
-    r"(?:^|[\t ;\r\n])\.ROBLOSECURITY\s+([^\s;]+)",
-    r"(?:^|[\t ;\r\n])\.ROBLOSECURITY=([^\s;]+)",
-)
-
 
 def attach_tracker(tracker: Any) -> None:
     global _TRACKER
@@ -97,31 +77,7 @@ def _cookies_dat_path() -> str:
     return os.path.join(_local_appdata(), "Roblox", "LocalStorage", "RobloxCookies.dat")
 
 
-def _find_client_exe() -> str | None:
-    """Latest installed RobloxPlayerBeta.exe across known Versions folders.
-
-    Vanilla Roblox and most Bloxstrap installs keep it under
-    %LOCALAPPDATA%\\Roblox\\Versions; newer Bloxstrap setups use
-    %LOCALAPPDATA%\\Bloxstrap\\Versions. The newest file wins.
-    """
-    candidates = []
-    for root in ("Roblox", "Bloxstrap"):
-        versions_dir = os.path.join(_local_appdata(), root, "Versions")
-        try:
-            for name in os.listdir(versions_dir):
-                if not name.lower().startswith("version-"):
-                    continue
-                exe = os.path.join(versions_dir, name, "RobloxPlayerBeta.exe")
-                if os.path.isfile(exe):
-                    candidates.append((os.path.getmtime(exe), exe))
-        except Exception:
-            continue
-    if not candidates:
-        return None
-    return max(candidates)[1]
-
-
-# ---- DPAPI token protection -------------------------------------------------
+# ---- DPAPI protection for saved sessions ------------------------------------
 
 def _dpapi_protect(token: str) -> str:
     try:
@@ -209,19 +165,25 @@ def set_own_server(username: str, enabled: bool) -> dict[str, Any]:
     When ON, launching this account ignores the Webhook page link and
     joins the account's OWN private server for the game instead."""
     username = str(username or "").strip().lower()
-    accounts = _load_accounts()
-    hit = False
-    for account in accounts:
-        if account.get("username", "").strip().lower() == username:
-            account["own_server"] = bool(enabled)
-            hit = True
-    if not hit:
-        return {"success": False, "error": f"Account @{username} is not stored."}
-    _save_accounts(accounts)
+    with _LOCK:
+        accounts = _load_accounts()
+        for account in accounts:
+            if account.get("username", "").strip().lower() == username:
+                account["own_server"] = bool(enabled)
+                _save_accounts(accounts)
+                break
+        else:
+            return {"success": False, "error": f"Account @{username} is not stored."}
     return {"success": True, "username": username, "own_server": bool(enabled)}
 
 
-# ---- login capture ----------------------------------------------------------
+# ---- account registration ---------------------------------------------------
+
+_SEC_PATTERNS = (
+    r"(?:^|[\t ;\r\n])\.ROBLOSECURITY\s+([^\s;]+)",
+    r"(?:^|[\t ;\r\n])\.ROBLOSECURITY=([^\s;]+)",
+)
+
 
 def _extract_roblosecurity(text: str) -> str:
     for pattern in _SEC_PATTERNS:
@@ -294,7 +256,7 @@ def _validate_token(token: str) -> tuple[str, str]:
         from .base_support import safe_get
         response = safe_get(
             "https://users.roblox.com/v1/users/authenticated",
-            headers={"Cookie": f".ROBLOSECURITY={token}"}, timeout=10)
+            headers={"Cookie": f".ROBLOSECURITY={token}"}, timeout=10, allow_redirects=False)
         if response is not None and getattr(response, "status_code", 0) == 200:
             payload = response.json()
             return str(payload.get("id", "")), str(payload.get("name", "") or "")
@@ -303,193 +265,181 @@ def _validate_token(token: str) -> tuple[str, str]:
     return "", ""
 
 
-def _restore_cookie_backup(had_backup: bool, dat_path: str, backup_path: str) -> None:
-    try:
-        if had_backup and os.path.isfile(backup_path):
-            if os.path.isfile(dat_path):
-                os.remove(dat_path)
-            os.rename(backup_path, dat_path)
-    except Exception:
-        pass
+def _new_player_pids(started_at: float) -> dict[int, float]:
+    import psutil
+    from .base_support import roblox_top_windows
+
+    result = {}
+    for window in roblox_top_windows():
+        pid = int(window["pid"])
+        if pid in result:
+            continue
+        try:
+            player = psutil.Process(pid)
+            if player.name().casefold() == "robloxplayerbeta.exe":
+                created_at = player.create_time()
+                if created_at >= started_at:
+                    result[pid] = created_at
+        except (psutil.Error, OSError):
+            continue
+    return result
 
 
-def _login_watch_thread(had_backup: bool, dat_path: str, backup_path: str,
-                        reacquire_cookie_lock: bool = False) -> None:
-    deadline = time.time() + _LOGIN_TIMEOUT_SEC
+def _save_linked_account(userid: str, username: str, token: str) -> None:
+    accounts = _load_accounts()
+    matching = None
+    for account in accounts:
+        stored_uid = str(account.get("userid") or "")
+        stored_name = str(account.get("username") or "").casefold()
+        if stored_uid == userid or (not stored_uid and stored_name == username):
+            matching = account
+        elif stored_name == username:
+            raise ValueError("This username is already linked to a different Roblox user ID.")
+    if matching is None:
+        matching = {"added_at": time.strftime("%Y-%m-%d %H:%M")}
+        accounts.append(matching)
+    matching.update(userid=userid, username=username, token_enc=_dpapi_protect(token))
+    _save_accounts(accounts)
+    _RUN_SCAN.update(at=0.0, map=None)
+
+
+def _set_login_status(status: str) -> None:
+    with _LOCK:
+        _STATE["login_status"] = status
+
+
+def _login_watch_thread(started_at: float, cookie_path: str, backup_path: str | None,
+                        restore_cookie_lock: bool) -> None:
+    from . import multi_instance as mi
+
+    deadline = time.monotonic() + _LOGIN_TIMEOUT_SEC
+    validated_token = ""
+    validated_identity = ("", "")
+    next_validation = 0.0
     captured = False
-    death_logged = False
     try:
-        while not _LOGIN_CANCEL.is_set() and time.time() < deadline:
-            time.sleep(2.0)
-            # the login window can be killed by a single-instance
-            # takeover when another Roblox client starts (e.g. launched from
-            # a browser). Record that explicitly instead of leaving the user
-            # staring at a silently dead window.
-            if not death_logged and _LOGIN_PROC is not None:
-                try:
-                    if _LOGIN_PROC.poll() is not None:
-                        death_logged = True
-                        with _LOCK:
-                            if not _STATE["login_username"]:
-                                _STATE["login_status"] = ("The login window was closed before a login "
-                                                          "was captured — press Add Account and try again.")
-                        try:
-                            log = getattr(_TRACKER, "append_log", None)
-                            if callable(log):
-                                log("[Launcher] Login window exited before a login was captured "
-                                    "(closed manually or killed by another Roblox client).")
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
-            token = ""
-            try:
-                if os.path.isfile(dat_path):
-                    token = _read_cookie_token_from_dat(dat_path)
-            except Exception:
-                token = ""
-            if not token:
-                continue
-            userid, username = _validate_token(token)
-            if not username:
-                # Stale token read too early / not yet valid: keep waiting.
-                continue
-            try:
-                accounts = [a for a in _load_accounts() if a.get("username") != username.lower()]
-                accounts.append({
-                    "username": username.lower(),
-                    "userid": str(userid),
-                    "token_enc": _dpapi_protect(token),
-                    "added_at": time.strftime("%Y-%m-%d %H:%M"),
-                })
-                _save_accounts(accounts)
-            except Exception as exc:
-                with _LOCK:
-                    _STATE["login_status"] = f"Could not save the account: {exc}"
-                return
-            captured = True
-            with _LOCK:
-                _STATE["login_username"] = username.lower()
-                _STATE["login_status"] = f"Saved @{username.lower()}."
-            # immediately prove the stored session can mint a launch
-            # ticket — this is the exact operation Launch performs. A failure
-            # here means the account can be re-added at once instead of
-            # failing later on the Launch button.
-            threading.Thread(target=_post_capture_mint_test,
-                             args=(token, username.lower()),
-                             name="EndSol launch-ticket self-test", daemon=True).start()
-            return
-        with _LOCK:
-            if not _STATE["login_username"]:
-                _STATE["login_status"] = "Login capture timed out — log into the Roblox window and try again."
+        while not _LOGIN_CANCEL.is_set() and time.monotonic() < deadline:
+            players = _new_player_pids(started_at)
+            if not players:
+                _set_login_status("Waiting for Roblox Player. Launch from your signed-in browser and join a game.")
+            elif len(players) > 1:
+                _set_login_status("Leave one newly launched Roblox Player open to save its account.")
+            else:
+                pid, = players
+                log = mi._map_logs_to_pids(list(players), new_player_since=started_at).get(pid)
+                userid = mi._log_userid(log) if log else ""
+                if not userid:
+                    _set_login_status("Roblox Player detected. Join a game to confirm the account.")
+                else:
+                    _set_login_status("Waiting for Roblox to finish signing in from the browser.")
+                    token = _read_cookie_token_from_dat(cookie_path)
+                    if token:
+                        now = time.monotonic()
+                        if token != validated_token or now >= next_validation:
+                            validated_token = token
+                            validated_identity = _validate_token(token)
+                            next_validation = time.monotonic() + 5.0
+                        session_id, username = validated_identity
+                        if session_id and session_id != userid:
+                            _set_login_status("The saved Roblox session does not match the new Player.")
+                        elif session_id == userid and username and _new_player_pids(started_at) == players:
+                            with _LOCK:
+                                if _LOGIN_CANCEL.is_set() or time.monotonic() >= deadline:
+                                    break
+                                _save_linked_account(userid, username.casefold(), token)
+                                captured = True
+                                _STATE.update(login_username=username.casefold(), login_status="Account saved.")
+                            return
+            _LOGIN_CANCEL.wait(1.0)
+        _set_login_status("Account setup cancelled." if _LOGIN_CANCEL.is_set()
+                          else "Timed out waiting for a signed-in Roblox Player.")
+    except ValueError as exc:
+        _set_login_status(str(exc))
+    except Exception as exc:
+        _set_login_status("Could not save the account.")
+        log_error = getattr(_TRACKER, "error_logging", None)
+        if callable(log_error):
+            log_error(exc, "Saving a Roblox Player session")
     finally:
-        if captured:
-            # The fresh client owns the new cookie file now (it is usually
-            # still open) — just drop our backup instead of touching the
-            # live file; the session is already stored encrypted.
-            try:
-                if os.path.isfile(backup_path):
-                    os.remove(backup_path)
-            except Exception:
-                pass
-        else:
-            _restore_cookie_backup(had_backup, dat_path, backup_path)
-        if reacquire_cookie_lock:
-            # Take back the cookie lock we released for the capture. The
-            # singleton mutex stays held the whole time on purpose: with the
-            # mutex free, a second Roblox start (e.g. from a browser) KILLS
-            # the running login window — exactly what must not happen.
-            try:
-                _acquire_cookie_lock()
-            except Exception:
-                pass
         with _LOCK:
+            if backup_path:
+                try:
+                    if captured:
+                        os.unlink(backup_path)
+                    else:
+                        os.replace(backup_path, cookie_path)
+                except OSError:
+                    _STATE["login_status"] = ("Account saved. The previous Roblox session backup could not be removed."
+                                              if captured else
+                                              "The previous Roblox session backup could not be restored.")
             _STATE["login_active"] = False
-
-
-def _post_capture_mint_test(token: str, username: str) -> None:
-    """Mint a throwaway ticket right after capture and report the result."""
-    try:
-        ticket = _mint_ticket(token)
-        with _LOCK:
-            detail = str(_STATE.get("mint_debug", "") or "")
-        log = getattr(_TRACKER, "append_log", None)
-        if callable(log):
-            log("[Launcher] Launch-ticket self-test for @" + username + ": "
-                + ("OK — the account is ready to launch." if ticket
-                   else f"FAILED ({detail}) — re-add the account if Launch fails."))
-    except Exception:
-        pass
+            config = getattr(_TRACKER, "config", {}) or {}
+            if restore_cookie_lock and config.get("multiple_instances_enabled"):
+                _acquire_cookie_lock()
 
 
 def start_login() -> dict[str, Any]:
-    """Open a fresh Roblox window for the user to log into a NEW account."""
-    global _LOGIN_THREAD, _LOGIN_PROC
+    """Park the old session and wait for a browser-launched Roblox Player."""
+    if os.name != "nt":
+        return {"success": False, "error": "Saving Roblox Player sessions is available on Windows."}
     with _LOCK:
         if _STATE["login_active"]:
-            return {"success": False, "error": "A login capture is already running."}
-    try:
+            return {"success": False, "error": "Account setup is already running."}
+        now = time.time()
+        if _LAUNCH_IN_FLIGHT or any(
+            now - started < _LAUNCH_LOCK_TTL and _LAUNCH_CONFIRMED.get(username, 0.0) <= started
+            for username, started in _RUNNING_LOCK.items()
+        ):
+            return {"success": False, "error": "Wait for the pending Roblox launch to finish."}
         from .base_support import roblox_top_windows
-        if roblox_top_windows():
-            return {"success": False,
-                    "error": "Close all Roblox windows first — login capture replaces the shared cookie file."}
-    except Exception:
-        pass
-    exe = _find_client_exe()
-    if not exe:
-        return {"success": False,
-                "error": "RobloxPlayerBeta.exe not found under %LOCALAPPDATA%\\Roblox\\Versions or %LOCALAPPDATA%\\Bloxstrap\\Versions."}
-    dat_path = _cookies_dat_path()
-    backup_path = dat_path + _BACKUP_SUFFIX
-    # The capture must RENAME the shared cookie file — impossible while
-    # EndSol itself holds the Error-773 lock on it (Multiple-Instances
-    # enabled + macro running). Release ONLY the cookie lock; the singleton
-    # mutex MUST stay held, otherwise a second Roblox start (e.g. from a
-    # browser) closes the running login window.
-    with _LOCK:
-        held_cookie_ours = _COOKIE_HANDLE is not None
-    if held_cookie_ours:
+        if roblox_top_windows() or _roblox_pids():
+            return {"success": False, "error": "Close all Roblox Player instances before adding an account."}
+        cookie_path = _cookies_dat_path()
+        backup_path = cookie_path + _BACKUP_SUFFIX
+        if os.path.exists(backup_path):
+            return {"success": False, "error": "A previous Roblox session backup is still present. Restore it before adding an account."}
+        restore_cookie_lock = _COOKIE_HANDLE is not None
+        _STATE.update(login_active=True, login_status="", login_username="", last_error="")
+        _LOGIN_CANCEL.clear()
         _release_cookie_lock()
-    had_backup = False
-    try:
-        os.makedirs(os.path.dirname(dat_path), exist_ok=True)
-        if os.path.isfile(dat_path):
-            os.rename(dat_path, backup_path)
-            had_backup = True
-        import subprocess
-        _LOGIN_PROC = subprocess.Popen([exe], cwd=os.path.dirname(exe), close_fds=True)
-    except Exception as exc:
-        _LOGIN_PROC = None
-        _restore_cookie_backup(had_backup, dat_path, backup_path)
-        if held_cookie_ours:
+        parked = False
+        try:
+            if os.path.isfile(cookie_path):
+                os.rename(cookie_path, backup_path)
+                parked = True
+            started_at = time.time()
+            threading.Thread(
+                target=_login_watch_thread,
+                args=(started_at, cookie_path, backup_path if parked else None, restore_cookie_lock),
+                name="EndSol account registration", daemon=True,
+            ).start()
+        except (OSError, RuntimeError) as exc:
             try:
-                _acquire_cookie_lock()
-            except Exception:
-                pass
-        return {"success": False, "error": f"Failed to start Roblox: {exc}"}
-    with _LOCK:
-        _STATE.update(login_active=True, login_status="Waiting for login in the new Roblox window…",
-                      login_username="", last_error="")
-    _LOGIN_CANCEL.clear()
-    _LOGIN_THREAD = threading.Thread(
-        target=_login_watch_thread, args=(had_backup, dat_path, backup_path, held_cookie_ours),
-        name="EndSol account capture", daemon=True)
-    _LOGIN_THREAD.start()
+                if parked:
+                    os.replace(backup_path, cookie_path)
+            finally:
+                _STATE["login_active"] = False
+                if restore_cookie_lock:
+                    _acquire_cookie_lock()
+            return {"success": False, "error": f"Could not prepare account setup: {exc}"}
     return {"success": True}
 
 
 def cancel_login() -> dict[str, Any]:
-    _LOGIN_CANCEL.set()
+    with _LOCK:
+        if _STATE["login_active"]:
+            _LOGIN_CANCEL.set()
     return {"success": True}
 
 
 def remove_account(username: str) -> dict[str, Any]:
     username = str(username or "").strip().lower()
-    accounts = _load_accounts()
-    remaining = [a for a in accounts if a.get("username") != username]
-    if len(remaining) == len(accounts):
-        return {"success": False, "error": f"Account @{username} is not stored."}
-    _save_accounts(remaining)
+    with _LOCK:
+        accounts = _load_accounts()
+        remaining = [a for a in accounts if a.get("username") != username]
+        if len(remaining) == len(accounts):
+            return {"success": False, "error": f"Account @{username} is not stored."}
+        _save_accounts(remaining)
     return {"success": True}
 
 
@@ -973,36 +923,69 @@ def _build_launch_link(ticket: str, join_url: str = "") -> str:
 
 def launched_pid_account(pid: int) -> str:
     """The account of a client this launcher started ('' when unknown)."""
+    import psutil
+
     try:
         with _LOCK:
-            return str(_PID_ACCOUNT.get(int(pid)) or "")
-    except Exception:
+            entry = _PID_ACCOUNT.get(int(pid))
+        if entry and psutil.Process(pid).create_time() == entry[0]:
+            return entry[1]
+    except (psutil.Error, OSError, TypeError, ValueError):
         return ""
+    return ""
 
 
-def _track_launched_pid(username: str, before: set[int]) -> None:
-    """Remember which client process belongs to the account we just launched.
+def profile_binding_evidence() -> dict[int, tuple[str, float]]:
+    """Read-only identities from verified launcher joins; no filenames or session data."""
+    with _LOCK:
+        return {pid: (entry[2], entry[0]) for pid, entry in _PID_ACCOUNT.items() if len(entry) == 4}
 
-    The client log names the account only after the client joined the game
-    (a few seconds after the launch). Until then the multi-instance list
-    would show a window without an account, and the main window could not be
-    resolved from the account.
-    """
+
+def verified_profile_source(pid: int, log_path: str) -> tuple[str, str] | None:
+    """Read-only events require the same process lifetime and log confirmed at launch."""
+    with _LOCK:
+        entry = _PID_ACCOUNT.get(pid)
+    if not entry or len(entry) != 4 or not log_path:
+        return None
+    born, name, uid, source = entry
+    try:
+        import psutil
+    except ImportError:
+        return None
+    try:
+        if (psutil.Process(pid).create_time() == born
+                and os.path.normcase(os.path.abspath(log_path)) == source):
+            return name, uid
+    except (OSError, ValueError, psutil.Error):
+        pass
+    return None
+
+
+def _track_launched_pid(username: str, userid: str, before: set[int], started_at: float) -> None:
+    """Wait for a new Player log to confirm the launch."""
+    from . import multi_instance as mi
+
     def _work() -> None:
-        deadline = time.time() + 120.0
-        while time.time() < deadline:
+        deadline = time.monotonic() + 120.0
+        while time.monotonic() < deadline:
             time.sleep(1.5)
-            try:
-                pids = set(_roblox_pids())
-            except Exception:
+            players = {pid: created_at for pid, created_at in _new_player_pids(started_at).items() if pid not in before}
+            if not players:
                 continue
-            new = [p for p in pids if p not in before]
-            if new:
-                with _LOCK:
-                    for pid in new:
-                        _PID_ACCOUNT[int(pid)] = username
-                return
-    threading.Thread(target=_work, name=f"EndSol launched pid {username}", daemon=True).start()
+            logs = mi._map_logs_to_pids(list(players), new_player_since=started_at)
+            matches = [pid for pid, path in logs.items() if mi._log_userid(path) == userid]
+            if len(matches) != 1:
+                continue
+            pid = matches[0]
+            if _new_player_pids(started_at).get(pid) != players[pid]:
+                continue
+            with _LOCK:
+                _PID_ACCOUNT[pid] = (players[pid], username, userid, os.path.normcase(os.path.abspath(logs[pid])))
+                _RUN_SCAN.update(at=0.0, map=None)
+            return
+
+    if userid:
+        threading.Thread(target=_work, name=f"EndSol launched pid {username}", daemon=True).start()
 
 
 def _running_accounts() -> dict[str, list[int]]:
@@ -1031,8 +1014,7 @@ def _running_accounts() -> dict[str, list[int]]:
                 for stale in [p for p in _PID_ACCOUNT if p not in set(pids)]:
                     _PID_ACCOUNT.pop(stale, None)
             for pid, path in (_mi._map_logs_to_pids(pids) if pids else {}).items():
-                # The launcher's own bookkeeping first: it knows the account of
-                # every client it started, even before the client logged in.
+                # The launcher associates a PID only after its log confirms the account.
                 name = launched_pid_account(pid)
                 if not name:
                     uid, written = _mi._log_identity(path)
@@ -1122,10 +1104,25 @@ def _start_launch_watch(username: str, gen: int) -> None:
 
 def launch_account(username: str, ps_link: str = "", own_server: bool | None = None,
                    rejoin: bool = False) -> dict[str, Any]:
+    global _LAUNCH_IN_FLIGHT
+    with _LOCK:
+        if _STATE["login_active"]:
+            return {"success": False, "error": "Finish adding the account before launching another client."}
+        _LAUNCH_IN_FLIGHT += 1
+    try:
+        return _launch_account(username, ps_link, own_server, rejoin)
+    finally:
+        with _LOCK:
+            _LAUNCH_IN_FLIGHT -= 1
+
+
+def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin: bool) -> dict[str, Any]:
     username = str(username or "").strip().lower()
     account = next((a for a in _load_accounts() if a.get("username") == username), None)
     if not account:
         return {"success": False, "error": f"Account @{username} is not stored."}
+    if not account.get("token_enc"):
+        return {"success": False, "error": "Start this account from your signed-in Roblox session."}
     # refuse a second client of the SAME account while one is running.
     # a DISCONNECT REJOIN skips these checks — the old client just died
     # (the monitor saw the disconnect line), but its TTL entry and its log
@@ -1244,10 +1241,13 @@ def launch_account(username: str, ps_link: str = "", own_server: bool | None = N
                 pass
         except Exception:
             pass
-    token = _dpapi_unprotect(str(account.get("token_enc", "")))
+    try:
+        token = _dpapi_unprotect(str(account.get("token_enc", "")))
+    except Exception:
+        token = ""
     if not token:
         return _launch_fail(username, {"success": False,
-                                        "error": f"No stored session for @{username} — press Add Account and log into this account again."})
+                                        "error": f"No stored session for @{username} — add the account again using your signed-in browser."})
     ticket = _mint_ticket(token)
     if not ticket:
         # distinguish a dead session from a transient Roblox/network
@@ -1256,7 +1256,7 @@ def launch_account(username: str, ps_link: str = "", own_server: bool | None = N
         if not name:
             return _launch_fail(username, {"success": False,
                             "error": (f"The stored session for @{username} is no longer valid "
-                                      "(Roblox rejects it) — press Add Account and log into this account again.")})
+                                      "(Roblox rejects it) — add the account again using your signed-in browser.")})
         with _LOCK:
             detail = str(_STATE.get("mint_debug", "") or "")
         return _launch_fail(username, {"success": False,
@@ -1345,8 +1345,9 @@ def launch_account(username: str, ps_link: str = "", own_server: bool | None = N
             pids_before = set(_roblox_pids())
         except Exception:
             pids_before = set()
+        launch_started_at = time.time()
         os.startfile(_build_launch_link(ticket, join_url))  # type: ignore[attr-defined]
-        _track_launched_pid(username, pids_before)
+        _track_launched_pid(username, str(account.get("userid") or ""), pids_before, launch_started_at)
     except Exception as exc:
         return _launch_fail(username, {"success": False, "error": f"Failed to open the launch link: {exc}"})
     with _LOCK:
@@ -1391,7 +1392,7 @@ def _acquire_cookie_lock() -> None:
         return
     import ctypes
     with _LOCK:
-        if _COOKIE_HANDLE is not None:
+        if _COOKIE_HANDLE is not None or _STATE["login_active"]:
             return
         GENERIC_READ = 0x80000000
         OPEN_EXISTING = 3
@@ -1522,7 +1523,9 @@ def _roblox_pids() -> list[int]:
             try:
                 info = proc.info or {}
                 name = str(info.get("name") or "").lower()
-                if "robloxplayerbeta" in name or "windows10universal" in name:
+                if ("robloxplayerbeta" in name or "windows10universal" in name) and not any(
+                    word in name for word in ("crashhandler", "studio", "launcher")
+                ):
                     out.append(int(info.get("pid")))
             except Exception:
                 continue

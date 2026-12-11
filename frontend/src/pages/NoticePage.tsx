@@ -12,6 +12,28 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.8 — Fishing, reconnects and panel updates</h3><p>Changes to fish sales, recorded routes and the settings panel.</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Minimum graphics on reconnect:</b> optional in Other Features. It waits for the game to load before changing Roblox graphics and is off by default.</li>
+        <li><b>Detailed logs:</b> turn this on in Other Features &gt; System for more detail about fishing, fish sales and reconnects. It's off by default.</li>
+        <li><b>Midnight:</b> the default theme for new settings. Existing themes are kept.</li>
+        <li><b>Discord controls:</b> more switches in /toggle. Use /set to check or change Jake's interval, the idle timeout, and fishing playback speed. For queued actions, the bot updates its original private reply with the result.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Reconnect:</b> waits for an in-progress launch instead of sending duplicate requests. If the game says it will start automatically, the macro gives it time to finish. A stalled supported launcher gets one recovery attempt before the macro stops with a reason.</li>
+        <li><b>Window mode:</b> the macro checks fullscreen or maximized windowed before using saved points. If it cannot set the window mode after reconnecting, it switches to Idle Mode and reports why.</li>
+        <li><b>Fishing:</b> if the catch window stays open, the macro gives it a moment, then retries the close button before repeating the route. Once Fish is back, it casts again.</li>
+        <li><b>Fish sales:</b> the macro no longer relies on reading the word Sell before moving on to the next fish.</li>
+        <li><b>Recorded routes:</b> improved jump timing on fishing routes. The cursor also moves to its recorded position before a click or drag.</li>
+        <li><b>Stop:</b> actions no longer enter a stopped queue.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>✨ Improvements</h4><ul>
+        <li><b>Other Features:</b> jump straight to System, Panel &amp; media, Game &amp; controls or Profiles &amp; backup.</li>
+        <li><b>Status:</b> see the last 50 log lines while the tab is open, or choose Open log file for the full session.</li>
+        <li><b>Music player:</b> clearer track info, a themed autoplay switch, and a seek bar you can use with a mouse or keyboard.</li>
+        <li><b>Multiple-Instances:</b> see the main and background windows at a glance. Linked accounts have separate monitoring history; macro routines still run on the main window.</li>
+      </ul></div>
+    </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.7 — Auto Jake Craft</h3><p>Smoother fish sales, more reliable reconnects, and fixes for rare biome alerts</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Auto Jake Craft:</b> repeats a workshop recipe while the game is free or adds ingredients on a schedule. Includes gear, auras, and items such as Condensed Memory.</li>

@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.7"
+current_version = "v1.1.8"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.7"
+current_release_tag = "v1.1.8"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -50,11 +50,12 @@ import socket
 import tempfile
 from pathlib import Path
 from biome_tracker.config import APPDATA_BASE, normalize_webhook_join_restrictions, parse_webhook_urls
-from biome_tracker.calibration_detection import button_probe_region
+from biome_tracker.calibration_detection import button_probe_region, clip_probe_region
 from biome_tracker.coordinates import (get_client_rect_screen, record_calibration,
                                        enable_dpi_awareness, preset_reference_rect,
-                                       valid_client_point, valid_client_region)
+                                       screenshot_region, valid_client_point, valid_client_region)
 from biome_tracker import multi_instance
+from biome_tracker.diagnostics import read_session_tail, redact_log
 from biome_tracker.jake_catalog import JAKE_CALIBRATIONS, JAKE_RECIPES, JAKE_WINDOWED_CALIBRATIONS
 
 enable_dpi_awareness()
@@ -182,6 +183,7 @@ from biome_tracker.config import (
     save_config,
     normalize_auto_pop_biomes,
 )
+from biome_tracker.panel_settings import commit_lock as _panel_commit_lock, merge_view_edit
 from biome_tracker.core import BiomeTracker
 from biome_tracker.defaults import normalize_panel_effect_quality, normalize_sol_book_cache_mb
 
@@ -453,7 +455,7 @@ class LoggerWriter:
         return f"[{datetime.now().strftime('%d/%m/%y %H:%M:%S')}] {line}"
 
     def _write_complete(self, line):
-        data = self._stamp(line) + "\n"
+        data = self._stamp(redact_log(line)) + "\n"
         # rotation closes handles from another thread, so the write and its
         # flush share the same lock
         with _LOG_ROTATE_LOCK:
@@ -470,6 +472,7 @@ class LoggerWriter:
             _rotate_macro_logs()
 
     def write(self, message):
+        message = redact_log(message)
         if self.terminal is not None:
             try:
                 self.terminal.write(message)
@@ -588,6 +591,28 @@ class Api:
             traceback.print_exc()
             return {"enabled": False, "windows": [], "instances": [],
                     "window_count": 0, "error": str(exc)}
+
+    def account_activity_profile(self, user_id, changes=None):
+        from biome_tracker import instance_launcher
+        from biome_tracker.profile_activity import profile_view
+        try:
+            return profile_view(APPDATA_BASE, user_id, changes, instance_launcher._public_accounts())
+        except (ValueError, OSError, RuntimeError) as exc:
+            return {"success": False, "error": str(exc)}
+
+    def check_account_window_binding(self, user_id):
+        from biome_tracker.profile_binding import live_binding_status
+        try:
+            return {"status": live_binding_status(user_id)}
+        except Exception:
+            return {"status": "unavailable"}
+
+    def multi_session_history(self):
+        from biome_tracker.profile_activity import ActivityStore
+        try:
+            return {"success": True, **ActivityStore(APPDATA_BASE).view("main")}
+        except (OSError, RuntimeError, ValueError) as exc:
+            return {"success": False, "error": str(exc)}
 
     def set_multi_instance_enabled(self, enabled):
         enabled = bool(enabled)
@@ -1185,7 +1210,7 @@ class Api:
             return self.ensure_media_cached(url)
         base = {}
         try:
-            max_dim = max(64, min(int(max_dim or 288), 512))
+            max_dim = max(64, min(int(max_dim or 288), 1024))
         except (TypeError, ValueError):
             max_dim = 288
         try:
@@ -1219,7 +1244,7 @@ class Api:
                 else:
                     os.utime(thumb)
                 return {"success": True, "cached": True, "path": str(thumb),
-                        "local_url": self._media_local_url(thumb), "full_url": self._media_local_url(src)}
+                        "static_preview": True, "local_url": self._media_local_url(thumb), "full_url": self._media_local_url(src)}
         except Exception as e:
             return base if base.get("success") else {"success": False, "error": str(e)}
 
@@ -1606,23 +1631,14 @@ class Api:
             return {"success": False, "error": str(e)}
 
     def _merge_config_with_defaults(self, cfg):
-        """Fill keys missing from an imported/profile config with defaults.
-
-        Old config files predate newer keys; those keys must fall back to
-        their default values instead of being absent at runtime.
-        """
+        """Fill old profile keys without applying a calibration preset."""
         if not isinstance(cfg, dict):
             return {}
-        try:
-            from biome_tracker.defaults import get_default_config
-            defaults = get_default_config()
-        except Exception:
-            defaults = {}
         try:
             from biome_tracker.config import _backfill_and_normalize
             return _backfill_and_normalize(deepcopy(cfg))
         except Exception:
-            return {**defaults, **cfg}
+            return deepcopy(cfg)
 
     def _profiles_dir(self):
         d = APPDATA_BASE / "profiles"
@@ -1712,78 +1728,90 @@ class Api:
             return {"success": False, "error": str(e)}
 
     def save_config(self, config_data):
-        prev_anti_afk = False
-        if self._tracker and isinstance(getattr(self._tracker, "config", None), dict):
-            prev_anti_afk = bool(self._tracker.config.get("anti_afk", False))
+        # Older callers supply a complete snapshot.
+        return self._commit_panel_settings(config_data, None)
 
-        current = self.get_config()
-        previous_cache_mb = normalize_sol_book_cache_mb(current.get("sol_book_media_cache_mb"))
-        cfg = dict(config_data) if isinstance(config_data, dict) else dict(current)
-        for key in ("biome_counts", "merchant_counts", "session_time", "session_window_start", "macro_last_start"):
-            if key in current:
-                cfg[key] = current[key]
-        cfg["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(cfg.get("sol_book_media_cache_mb"))
-        cfg["panel_effect_quality"] = normalize_panel_effect_quality(cfg.get("panel_effect_quality"))
+    def save_config_patch(self, changes, before=None):
+        if not isinstance(changes, dict) or not isinstance(before, (dict, type(None))):
+            raise ValueError("Invalid settings edit.")
+        return self._commit_panel_settings(changes, before or {})
 
-        if self._tracker:
-            cfg.update(self._calibration_payload())
-            for key in ("_calibration_source", "_calibration_reference_rect", "_calibration_runtime_rect",
-                        "calibration_preset_mode", "calibration_preset_resolution", "calibration_preset_scale"):
+    def _commit_panel_settings(self, changes, before):
+        with _panel_commit_lock:
+            current = dict(self.get_config())
+            changes = changes if isinstance(changes, dict) else {}
+            cfg = dict(current)
+            for key, value in changes.items():
+                cfg[key] = value if before is None else merge_view_edit(current.get(key), before.get(key, {}), value)
+
+            protected = {"biome_counts", "merchant_counts", "session_time", "session_window_start", "macro_last_start",
+                         "_calibration_source", "_calibration_reference_rect", "_calibration_runtime_rect",
+                         "calibration_preset_mode", "calibration_preset_resolution", "calibration_preset_scale"}
+            protected.add("_calibration_meta")
+            protected.update(self._calibration_payload())
+            for key in protected:
                 if key in current:
                     cfg[key] = current[key]
+                else:
+                    cfg.pop(key, None)
+            old_cap = normalize_sol_book_cache_mb(current.get("sol_book_media_cache_mb"))
+            cfg["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(cfg.get("sol_book_media_cache_mb"))
+            cfg["panel_effect_quality"] = normalize_panel_effect_quality(cfg.get("panel_effect_quality"))
+            if "webhook_url" in changes or "webhook_urls" in changes:
+                urls = parse_webhook_urls(changes.get("webhook_url", changes.get("webhook_urls")))
+                cfg["webhook_url"] = cfg["webhook_urls"] = urls
+            for key in ("webhook_rare_join_only_urls", "webhook_disabled_urls"):
+                if key in changes:
+                    cfg[key] = normalize_webhook_join_restrictions(cfg[key])
+            if "auto_pop_biomes" in changes or before is None:
+                biomes = getattr(self._tracker, "biome_data", None)
+                cfg["auto_pop_biomes"] = normalize_auto_pop_biomes(cfg, biome_names=list(biomes) if isinstance(biomes, dict) else [])
+            if _cfg_bool(cfg, "fishing_failsafe_rejoin") and not _cfg_bool(cfg, "auto_reconnect"):
+                cfg["fishing_failsafe_rejoin"] = False
+            updates = {k: v for k, v in cfg.items() if k not in protected and
+                       (k not in current or current[k] != v or (before is None and k in changes))}
+            if not updates:
+                return {"success": True}
+            refresh_webhooks = any(cfg.get(k) != current.get(k) for k in (
+                "webhook_url", "webhook_urls", "webhook_disabled_urls", "webhook_rare_join_only_urls"))
+            fishing_changed = any(cfg.get(k) != current.get(k) for k in ("enable_idle_mode", "fishing_mode"))
+            potion_turned_on = bool(cfg.get("enable_potion_crafting") and not current.get("enable_potion_crafting"))
+            anti_afk_started = bool(cfg.get("anti_afk") and not current.get("anti_afk"))
+            if save_config(updates) is False:
+                raise OSError("Could not write EndSol settings. Check free disk space and folder permissions.")
+            if self._tracker:
+                if not isinstance(getattr(self._tracker, "config", None), dict):
+                    self._tracker.config = {}
+                self._tracker.config.update(updates)
+                if refresh_webhooks:
+                    self._tracker.webhook_urls = list(cfg.get("webhook_url") or cfg.get("webhook_urls") or [])
 
-        parsed_urls = parse_webhook_urls(cfg.get("webhook_url", cfg.get("webhook_urls")))
-        cfg["webhook_url"] = parsed_urls
-        cfg["webhook_urls"] = parsed_urls
-        for key in ("webhook_rare_join_only_urls", "webhook_disabled_urls"):
-            if key in cfg:
-                cfg[key] = normalize_webhook_join_restrictions(cfg[key])
-
-        # normalize auto pop biomes with whatever biome list we have
-        biome_names = []
-        if self._tracker and isinstance(getattr(self._tracker, "biome_data", None), dict):
-            biome_names = list(self._tracker.biome_data.keys())
-        cfg["auto_pop_biomes"] = normalize_auto_pop_biomes(cfg, biome_names=biome_names)
-
-
-        if _cfg_bool(cfg, "fishing_failsafe_rejoin") and not _cfg_bool(cfg, "auto_reconnect"):
-            cfg["fishing_failsafe_rejoin"] = False
-
-        save_config(cfg)
+        # Keep network probes and worker start/stop outside the settings transaction.
         if self._tracker:
-            if not isinstance(getattr(self._tracker, "config", None), dict):
-                self._tracker.config = {}
-            self._tracker.config.update(cfg)
-
-            # sync webhook urls to the tracker
-            if 'webhook_url' in cfg or 'webhook_urls' in cfg:
-                self._tracker.webhook_urls = list(cfg.get('webhook_url') or cfg.get('webhook_urls') or [])
+            if refresh_webhooks:
                 try:
-                    if hasattr(self._tracker, "refresh_active_webhook_channels"):
-                        self._tracker.refresh_active_webhook_channels(force=True)
+                    self._tracker.refresh_active_webhook_channels(force=True)
                 except Exception:
                     pass
-
             if self._tracker.detection_running:
-                # hot-swap fishing mode
-                if self._is_fishing_mode_enabled():
-                    self._start_fishing_worker()
-                else:
-                    self._stop_fishing_worker()
-                    # Fishing was just turned off: bring the potion-crafting
-                    # loop up the same way set_biome_detection does (it used
-                    # to stay dead until the macro was restarted).
+                if fishing_changed:
+                    if self._is_fishing_mode_enabled():
+                        self._start_fishing_worker()
+                    else:
+                        self._stop_fishing_worker()
+                        try: self._tracker.start_potion_crafting()
+                        except Exception: pass
+                elif potion_turned_on and not self._is_fishing_mode_enabled():
                     try: self._tracker.start_potion_crafting()
                     except Exception: pass
-
-                if not prev_anti_afk and self._tracker.config.get("anti_afk", False):
+                if anti_afk_started:
                     try:
                         threading.Thread(target=self._tracker.perform_anti_afk_action, daemon=True).start()
                     except Exception:
                         pass
-
-        if cfg["sol_book_media_cache_mb"] < previous_cache_mb:
+        if cfg["sol_book_media_cache_mb"] < old_cap:
             self._enforce_media_cache_cap()
+        return {"success": True}
 
     def import_config(self):
         try:
@@ -1807,14 +1835,16 @@ class Api:
             # still get every new key (missing keys take default values).
             imported = self._merge_config_with_defaults(imported)
 
-            save_config(imported)
-
+            with _panel_commit_lock:
+                if save_config(imported) is False:
+                    raise OSError("Could not write the imported settings.")
+                if self._tracker:
+                    if not isinstance(getattr(self._tracker, "config", None), dict):
+                        self._tracker.config = {}
+                    self._tracker.config.update(imported)
+                    if 'webhook_url' in imported or 'webhook_urls' in imported:
+                        self._tracker.webhook_urls = parse_webhook_urls(imported.get("webhook_url"))
             if self._tracker:
-                if not isinstance(getattr(self._tracker, "config", None), dict):
-                    self._tracker.config = {}
-                self._tracker.config.update(imported)
-                if 'webhook_url' in imported or 'webhook_urls' in imported:
-                    self._tracker.webhook_urls = parse_webhook_urls(imported.get("webhook_url"))
                 try:
                     if hasattr(self._tracker, "refresh_active_webhook_channels"):
                         self._tracker.refresh_active_webhook_channels(force=True)
@@ -2471,18 +2501,23 @@ class Api:
         except Exception as exc:
             return {"success": False, "reason": f"Reset failed: {exc}"}
 
-    def get_macro_logs(self, max_lines=100):
+    def get_macro_logs(self, max_lines=50):
         try:
-            log_path = str(LOGS_DIR / "macro_logs.txt")
-            if not os.path.exists(log_path):
-                return {"lines": []}
-            with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
-                all_lines = f.readlines()
-            tail = all_lines[-max_lines:] if len(all_lines) > max_lines else all_lines
-            cleaned = [line.rstrip("\n\r") for line in tail if line.strip()]
-            return {"lines": cleaned}
-        except Exception as e:
-            return {"lines": [f"[Error reading logs: {e}]"]}
+            return {"lines": read_session_tail(LOGS_DIR / "macro_logs.txt", max_lines)}
+        except FileNotFoundError:
+            return {"lines": []}
+        except OSError:
+            return {"lines": ["[Could not read the session log.]"]}
+
+    def open_macro_log(self):
+        path = LOGS_DIR / "macro_logs.txt"
+        try:
+            if not hasattr(os, "startfile") or not path.is_file() or path.is_symlink():
+                return {"success": False}
+            os.startfile(str(path))
+            return {"success": True}
+        except OSError:
+            return {"success": False}
 
     def _is_fishing_mode_enabled(self):
         cfg = getattr(self._tracker, "config", None) if self._tracker else None
@@ -2573,49 +2608,63 @@ class Api:
         text = self._tracker.extract_text_winocr(region, preserve_lines=True)
         return any(re.fullmatch(r"[\W_]*(?:fi[sg]h|start fishing)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
 
-    def _fishing_result_close_visible(self, point):
-        if not self._tracker:
-            return False
-        region = button_probe_region("fishing_close_button_pos", point, 1)
-        text = self._tracker.extract_text_winocr(region, preserve_lines=True)
-        return any(re.fullmatch(r"[\W_]*(?:x|close)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
-
     def _fishing_sell_confirmation_visible(self, point):
-        labels = self._fishing_shop_labels(point, "fishing_confirm_sell_all_button")
-        return any(re.fullmatch(r"confirm(?: sale| sell(?: all)?)?|yes(?: sell(?: all)?)?|sell(?: all| fish| all fish| selected)?", label)
-                   or re.search(r"\b(?:confirm sale|sell (?:all|the selected) (?:fish|items))\b", label)
-                   for label in labels)
+        return self._fishing_sale_probe(point, "confirm")
 
     def _fishing_shop_control_visible(self, point, control):
-        key = "fishing_shop_open_button" if control == "open" else "fishing_shop_sell_tab"
-        labels = self._fishing_shop_labels(point, key)
-        choices = {"open", "shop", "open shop"} if control == "open" else {"sell", "sell fish"}
-        return any(label in choices for label in labels)
+        return self._fishing_sale_probe(point, control)
 
-    def _fishing_shop_labels(self, point, key):
+    def _fishing_sale_probe(self, point, control):
+        from PIL import Image
+        from biome_tracker.captain_sale import capture_plan, inspect_sale
+        from biome_tracker.fishing import SaleProbe, load_fishing_config
+
         tracker = self._tracker
         if not tracker:
-            return ()
+            return SaleProbe(False, "no tracker")
         hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
         if not hwnd or win32gui.GetForegroundWindow() != hwnd:
-            return ()
+            return SaleProbe(False, "target not focused")
         rect = get_client_rect_screen(hwnd)
-        if not valid_client_point(point, rect):
-            return ()
-        x, y, w, h = button_probe_region(key, point)
-        left, top = max(x, rect[0]), max(y, rect[1])
-        right, bottom = min(x + w, rect[0] + rect[2]), min(y + h, rect[1] + rect[3])
-        text = tracker.extract_text_winocr((left, top, right - left, bottom - top), preserve_lines=True)
-        if win32gui.GetForegroundWindow() != hwnd:
-            return ()
-        return tuple(re.sub(r"[^a-z]+", " ", line).strip() for line in text.casefold().splitlines())
+        cfg = load_fishing_config(tracker.config if isinstance(tracker.config, dict) else {})
+        tab, close = cfg["fishing_shop_sell_tab"], cfg["fishing_shop_close_button"]
+        anchors = [point] if control == "open" else [point, tab, close]
+        if not all(valid_client_point(p, rect) for p in anchors):
+            return SaleProbe(False, "point outside client")
 
-    def _fishing_exit_button_visible(self, point):
-        if not self._tracker:
-            return False
-        region = button_probe_region("fishing_click_position", point, 2)
-        text = self._tracker.extract_text_winocr(region, preserve_lines=True)
-        return any(re.fullmatch(r"[\W_]*exit[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
+        def owned():
+            try:
+                return (win32gui.GetForegroundWindow() == hwnd and get_client_rect_screen(hwnd) == rect
+                        and all(win32gui.WindowFromPoint(tuple(p)) == hwnd for p in anchors))
+            except Exception:
+                return False
+
+        if not owned():
+            return SaleProbe(False, "target obscured")
+        region, scale = capture_plan(point, tab, close, rect, control)
+        try:
+            raw = screenshot_region(region)
+            if raw.size != tuple(region[2:]):
+                return SaleProbe(False, "incomplete capture")
+            matched, reason = inspect_sale(raw, region, scale, point, tab, close, control)
+        except (OSError, ValueError):
+            return SaleProbe(False, "capture unavailable")
+        if not owned():
+            return SaleProbe(False, "focus or client geometry changed")
+
+        preview = None
+        if not matched and cfg.get("detailed_logs") and control == "confirm":
+            # Keep just a coarse mask of the calibrated button, never the surrounding UI.
+            x,y = point
+            left,top,w,h = rect
+            if left+w*.20 < x-35 and x+35 < left+w*.80 and top+h*.20 < y-12 and y+12 < top+h*.85:
+                import numpy as np
+                px,py = x-region[0],y-region[1]
+                crop = raw.crop((px-35,py-12,px+35,py+12)).convert("RGB")
+                r,g,b = np.asarray(crop,dtype=np.int16).transpose(2,0,1)
+                mask = ((g-r>=24)&(g-b>=24)&(g>=80)).astype(np.uint8)*255
+                preview = Image.fromarray(mask).resize((24,10), Image.Resampling.BOX)
+        return SaleProbe(matched, reason, preview)
 
     def _on_fishing_failsafe_timeout(self):
         tracker = self._tracker
@@ -2737,8 +2786,7 @@ class Api:
                     scheduler = tracker._action_scheduler
 
                     def game_focused():
-                        hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
-                        return bool(hwnd and win32gui.GetForegroundWindow() == hwnd and tracker.is_in_game_now())
+                        return tracker.is_roblox_focused() and tracker.is_in_game_now()
 
                     while tracker.detection_running and not self._fishing_stop_event.is_set():
                         handoff = run_fishing_loop(
@@ -2761,11 +2809,10 @@ class Api:
                             run_post_sale_cb=lambda: self._run_fishing_window(after_sale=True),
                             invalid_calibration_cb=self._invalid_fishing_calibration,
                             cast_button_visible_cb=self._fishing_cast_button_visible,
-                            exit_button_visible_cb=self._fishing_exit_button_visible,
-                            shop_close_visible_cb=tracker._owned_window_close_visible,
+                            shop_close_visible_cb=lambda p: self._fishing_shop_control_visible(p, "close"),
                             sell_confirmation_visible_cb=self._fishing_sell_confirmation_visible,
                             shop_control_visible_cb=self._fishing_shop_control_visible,
-                            result_close_visible_cb=self._fishing_result_close_visible,
+                            sale_diagnostic_dir=LOGS_DIR / "fishing-sales",
                             visual_confirmation=True,
                             is_game_focused_cb=tracker.is_roblox_focused,
                             cleanup_focused_cb=game_focused,
@@ -3069,23 +3116,7 @@ class Api:
         if not self._tracker:
             return None
         try:
-            latest_release = self._tracker._fetch_latest_release()
-            if not isinstance(latest_release, dict):
-                return None
-
-            latest_version = str(latest_release.get("tag_name", "")).strip()
-            if not latest_version:
-                return None
-            if self._tracker._is_same_version(latest_version, current_version):
-                return None
-            if self._tracker._is_this_build_the_release(latest_version) or self._tracker._release_already_applied(latest_version):
-                return None
-
-            _asset_name, download_url = self._tracker._pick_update_exe_asset(latest_release)
-            if not download_url:
-                return None
-
-            return {"version": latest_version, "url": download_url}
+            return self._tracker._available_update()
         except Exception as e:
             print(f"Direct update query failed: {e}")
             return None
@@ -3114,11 +3145,11 @@ class Api:
     def add_auto_pop_item(self, name):
         name = str(name or "").strip()
         cfg = dict(self.get_config())
-        items = cfg.get("custom_auto_pop_buffs", [])
+        items = list(cfg.get("custom_auto_pop_buffs") or [])
         if not isinstance(items, list): items = []
         if name and name not in items: items.append(name)
         cfg["custom_auto_pop_buffs"] = items
-        self.save_config(cfg)
+        self.save_config_patch({"custom_auto_pop_buffs": items})
         self._emit_config_update()
         return {"success": True, "items": items, "custom": items}
 
@@ -3130,12 +3161,14 @@ class Api:
         cfg["custom_auto_pop_buffs"] = items
         # Remove the custom item from every biome loadout too, without touching
         # built-in items or the rest of the user's configuration.
-        auto_map = cfg.get("auto_pop_biomes", {})
+        from copy import deepcopy
+        before = cfg.get("auto_pop_biomes", {})
+        auto_map = deepcopy(before)
         if isinstance(auto_map, dict):
             for entry in auto_map.values():
                 if isinstance(entry, dict) and isinstance(entry.get("buffs"), dict):
                     entry["buffs"].pop(name, None)
-        self.save_config(cfg)
+        self.save_config_patch({"custom_auto_pop_buffs": items, "auto_pop_biomes": auto_map}, {"auto_pop_biomes": before})
         self._emit_config_update()
         return {"success": True, "items": items, "custom": items}
 
@@ -3265,13 +3298,8 @@ class Api:
             themes_dir.mkdir(parents=True, exist_ok=True)
             theme_path = themes_dir / "endsol-theme.json"
             theme_path.write_text(json.dumps(theme, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            cfg = dict(self.get_config())
-            cfg["custom_theme_data"] = theme
-            # The saved theme IS the working theme — it is the "My Palette"
-            # preset. Without this the panel would start on the default
-            # preset and the user's own colours would be missing.
-            cfg["selected_theme"] = "custom"
-            self.save_config(cfg)
+            self.save_config_patch({"custom_theme_data": theme, "selected_theme": "custom"},
+                                   {"custom_theme_data": self.get_config().get("custom_theme_data") or {}})
             return {"success": True, "path": str(theme_path), "theme": theme}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -3542,8 +3570,12 @@ class Api:
                 if errors or len(value) != len(fields):
                     return
                 if not key.startswith("egg_click_failsafe_"):
-                    record_calibration(self._tracker.config, key, clean[key], self._calibration_client_rect())
-                    save_config(self._tracker.config)
+                    changes = {}
+                    record_calibration(changes, key, clean[key], self._calibration_client_rect())
+                    with _panel_commit_lock:
+                        if save_config(changes) is False:
+                            raise OSError("Could not write the calibration.")
+                        self._tracker.config.update(changes)
             except Exception as e:
                 print(f"[Calibration] Failed to persist result: {e}")
                 return
@@ -3606,8 +3638,12 @@ class Api:
         clean, errors = validate_calibration_values({key: value})
         if errors:
             return {"success": False, "error": errors[0]}
-        record_calibration(self._tracker.config, key, clean[key], self._calibration_client_rect())
-        save_config(self._tracker.config)
+        changes = {}
+        record_calibration(changes, key, clean[key], self._calibration_client_rect())
+        with _panel_commit_lock:
+            if save_config(changes) is False:
+                return {"success": False, "error": "Could not write the calibration."}
+            self._tracker.config.update(changes)
         return {"success": True}
 
     def list_calibrations(self):
@@ -3872,9 +3908,11 @@ class Api:
         backup = self.backup_current_calibration() if any(current.get(k) != v for k, v in changes.items()) else {}
         if backup.get("success") is False:
             return backup
-        save_config(changes)
-        if self._tracker:
-            self._tracker.config.update(changes)
+        with _panel_commit_lock:
+            if save_config(changes) is False:
+                return {"success": False, "error": "Could not write the calibration preset."}
+            if self._tracker:
+                self._tracker.config.update(changes)
         return {"success": True, "count": len(valid), "backup": backup.get("name")}
 
     def apply_calibration_preset(self, preset: dict):
@@ -4122,18 +4160,8 @@ def main():
                 tracker.on_remote_stop = lambda: api.set_biome_detection(False)
                 tracker.on_remote_restart = api._restart_macro_from_remote
 
-                def _remote_save_config(changes):
-                    """Apply a feature switch from the Discord bot.
-
-                    save_config() REPLACES the whole config, so the change has
-                    to be merged into the current one - passing a partial dict
-                    would wipe every other setting.
-                    """
-                    base = dict(api.get_config() or {})
-                    base.update(changes or {})
-                    api.save_config(api._merge_config_with_defaults(base))
-
-                tracker.on_remote_save_config = _remote_save_config
+                tracker.on_remote_save_config = api.save_config_patch
+                tracker.on_remote_save_patch = api.save_config_patch
                 api.set_window(window)
                 api._emit_config_update()
 

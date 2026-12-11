@@ -43,6 +43,8 @@ DEFAULT_CONFIG: dict = {
     "anti_afk": True,
     "anti_afk_interval": "5",
     "auto_roblox_fullscreen": True,
+    "min_graphics_on_reconnect": False,
+    "roblox_graphics_ocr_region": [0, 0, 0, 0],
     "rare_biome_confirmation_popup": False,
     "auto_chat_close": True,
 
@@ -62,6 +64,7 @@ DEFAULT_CONFIG: dict = {
     "teleport_back_to_limbo": False,
 
     # ── Auto-reconnect ──────────────────────────────────────────────
+    "detailed_logs": False,
     "auto_reconnect": False,
     # Panel UI language ("en" | "ru") - set from Other Features -> System Settings.
     "panel_language": "en",
@@ -113,7 +116,7 @@ DEFAULT_CONFIG: dict = {
     "ping_mari": False,
     "ping_eden": False,
     "jester_user_id": "",
-    "jester_exchange_button": [638, 660],
+    "jester_exchange_button": [847, 942],
     "enable_jester_exchange": False,
     "jester_exchange_threshold": "3",
     "jester_exchange_scroll_amount": 6,
@@ -168,7 +171,7 @@ DEFAULT_CONFIG: dict = {
     "equip_aura_button": [623, 637],
     "first_aura_slot_pos": [821, 437],
     "first_item_slot_ocr_pos": [805, 433, 87, 89],
-    "item_name_ocr_pos": [1104, 368, 369, 35],
+    "item_name_ocr_pos": [1106, 374, 390, 27],
     "inventory_click_delay": "0",
     "inventory_close_button": [1413, 301],
     "inventory_menu": [32, 515],
@@ -386,7 +389,7 @@ DEFAULT_CONFIG: dict = {
     "rin_user_id": "",
     "ping_rin": False,
     "autobuy_set_to_max_button": [1338, 613],
-    "jester_exchange_set_to_max_button": [1220, 445],
+    "jester_exchange_set_to_max_button": [1593, 614],
     "first_item_merchant_slot_pos": [952, 719],
     "second_item_merchant_slot_pos": [0, 0],
     "merchant_close_button": [1809, 346],
@@ -420,7 +423,7 @@ DEFAULT_CONFIG: dict = {
     "remote_bot_token": "",
 
     # ── Customization ─────────────────────────────────────────────────
-    "selected_theme": "solar",
+    "selected_theme": "midnight",
     # Seasonal overlay (Halloween today, any event theme later). Independent
     # from the colour preset so turning it off never changes the palette.
     "event_theme_enabled": True,

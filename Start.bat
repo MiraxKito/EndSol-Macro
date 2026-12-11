@@ -1,33 +1,36 @@
 @echo off
-:: EndSol Macro — silent launcher
-:: Console closes automatically when the macro panel (pywebview) shuts down.
-cd /d "%~dp0"
-
-:: Source mode must use a bundle built from frontend/src.
+setlocal EnableExtensions
+cd /d "%~dp0" || exit /b 1
 if not exist "frontend\dist\index.html" (
-    echo frontend\dist\index.html is missing.
-    echo Run build_frontend.bat once, then run Start.bat again.
-    pause
-    exit /b 1
+  echo [ERROR] Build the panel with build_frontend.bat first.
+  if /i not "%~1"=="--check" pause
+  exit /b 1
 )
-
-:: Use Python 3.10 pythonw (no console window).
-:: To debug, change pythonw.exe to python.exe below.
-set "PY=%LOCALAPPDATA%\Programs\Python\Python310\pythonw.exe"
-
-if exist "%PY%" (
-    start "" "%PY%" main.py
-    goto :eof
+set "PY="
+set "PY_ARGS="
+if exist ".venv\Scripts\pythonw.exe" (
+  set "PY=%~dp0.venv\Scripts\pythonw.exe"
+  goto :ready
 )
-
-:: Fallback: try any pythonw on PATH
-where pythonw.exe >nul 2>&1 && (
-    start "" pythonw.exe main.py
-    goto :eof
+if exist "%LOCALAPPDATA%\Programs\Python\Python310\pythonw.exe" (
+  set "PY=%LOCALAPPDATA%\Programs\Python\Python310\pythonw.exe"
+  goto :ready
 )
+where pyw.exe >nul 2>nul && (
+  set "PY=pyw.exe"
+  set "PY_ARGS=-3.10"
+  goto :ready
+)
+for /f "delims=" %%P in ('where pythonw.exe 2^>nul') do if not defined PY set "PY=%%P"
+if defined PY goto :ready
+echo [ERROR] No Python windowed interpreter found. Install Python and the project requirements.
+if /i not "%~1"=="--check" pause
+exit /b 1
 
-:: Last resort: VBS wrapper to hide console
-echo Set s = CreateObject("WScript.Shell") > "%TEMP%\endsol.vbs"
-echo s.Run "python.exe main.py", 0, False >> "%TEMP%\endsol.vbs"
-cscript //nologo "%TEMP%\endsol.vbs"
-del "%TEMP%\endsol.vbs" >nul 2>&1
+:ready
+if /i "%~1"=="--check" (
+  echo Panel found. Source launcher: "%PY%" %PY_ARGS%
+  exit /b 0
+)
+start "" "%PY%" %PY_ARGS% "%~dp0main.py"
+exit /b %errorlevel%

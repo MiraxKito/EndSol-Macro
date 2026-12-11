@@ -9,7 +9,7 @@ type AutoPopBiomeEntry = {
     buffs: BuffConfig;
     order: string[];
 };
-type AutoPopBiomeMap = Record<string, AutoPopBiomeEntry>;
+export type AutoPopBiomeMap = Record<string, AutoPopBiomeEntry>;
 
 const RARE_BIOMES = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"];
 const EVENT_BIOMES = ["AURORA", "EGGLAND", "BLAZING SUN", "INCINERATOR", "PUMPKIN MOON", "GRAVEYARD", "BLOOD RAIN"];
@@ -134,9 +134,9 @@ function getBiomeNames(catalog: BiomeCatalog): string[] {
     return [...names].sort((a, b) => (catalog[a]?.display_name || a).localeCompare(catalog[b]?.display_name || b));
 }
 
-function getBiomeEntry(autoPopBiomes: AutoPopBiomeMap, biomeName: string): AutoPopBiomeEntry {
+function getBiomeEntry(autoPopBiomes: AutoPopBiomeMap, biomeName: string, customItems: string[] = []): AutoPopBiomeEntry {
     if (autoPopBiomes[biomeName]) return autoPopBiomes[biomeName];
-    const buffs = normalizeBuffConfig(undefined);
+    const buffs = normalizeBuffConfig(undefined, customItems);
     return { enabled: false, buffs, order: Object.keys(buffs) };
 }
 
@@ -162,6 +162,23 @@ function getBiomeColor(config: Record<string, unknown>, biomeName: string, conte
 
 export default function AutoPopBuffPage() {
     const { config, setConfig, saveConfig, error, biomeColors: contextColors, biomeCatalog } = useConfig();
+    return <AutoPopBuffSettings config={config} setConfig={setConfig} saveConfig={saveConfig}
+        error={error} contextColors={contextColors} biomeCatalog={biomeCatalog} />;
+}
+
+type SettingsProps = {
+    config: AppConfig | null;
+    setConfig: (config: AppConfig) => void;
+    saveConfig: (config: AppConfig) => Promise<void>;
+    error: string | null;
+    contextColors?: Record<string, string>;
+    biomeCatalog: BiomeCatalog;
+    useDesktopApi?: boolean;
+};
+
+export function AutoPopBuffSettings({
+    config, setConfig, saveConfig, error, contextColors, biomeCatalog, useDesktopApi = true,
+}: SettingsProps) {
     const [selectedBiome, setSelectedBiome] = useState<string | null>(null);
     const [customItems, setCustomItems] = useState<string[]>([]);
     const [newItemName, setNewItemName] = useState("");
@@ -172,7 +189,7 @@ export default function AutoPopBuffPage() {
     // Load custom items from backend on mount
     const loadCustomItems = useCallback(async () => {
         try {
-            const api = window.pywebview?.api;
+            const api = useDesktopApi ? window.pywebview?.api : undefined;
             if (api && typeof api.get_auto_pop_items === "function") {
                 const result = await api.get_auto_pop_items() as { items: string[]; custom: string[] };
                 if (result && Array.isArray(result.custom)) {
@@ -194,7 +211,7 @@ export default function AutoPopBuffPage() {
                 setCustomItems(custom.filter((x): x is string => typeof x === "string"));
             }
         }
-    }, [config]);
+    }, [config, useDesktopApi]);
 
     useEffect(() => {
         loadCustomItems();
@@ -209,7 +226,7 @@ export default function AutoPopBuffPage() {
         setItemError("");
         setItemSuccess("");
         try {
-            const api = window.pywebview?.api;
+            const api = useDesktopApi ? window.pywebview?.api : undefined;
             if (api && typeof api.add_auto_pop_item === "function") {
                 const result = await api.add_auto_pop_item(name) as { success: boolean; error?: string; custom?: string[]; items?: string[] };
                 if (result.success) {
@@ -255,7 +272,7 @@ export default function AutoPopBuffPage() {
 
     const removeCustomItem = async (name: string) => {
         try {
-            const api = window.pywebview?.api;
+            const api = useDesktopApi ? window.pywebview?.api : undefined;
             if (api && typeof api.remove_auto_pop_item === "function") {
                 const result = await api.remove_auto_pop_item(name) as { success: boolean; error?: string; custom?: string[]; items?: string[] };
                 if (result.success) {
@@ -272,7 +289,8 @@ export default function AutoPopBuffPage() {
                     ? (typedConfig.custom_auto_pop_buffs as string[])
                     : [];
                 const updated = existing.filter((i) => i !== name);
-                saveConfig({ ...config, custom_auto_pop_buffs: updated } as AppConfig);
+                const biomes = useDesktopApi ? config?.auto_pop_biomes : dropCustomItem(config?.auto_pop_biomes, name);
+                saveConfig({ ...config, auto_pop_biomes: biomes, custom_auto_pop_buffs: updated } as AppConfig);
                 setCustomItems(updated);
             }
         } catch {
@@ -303,7 +321,7 @@ export default function AutoPopBuffPage() {
     const concertBiomes = biomeNames.filter(name => category(name) === "concert");
     const adminBiomes = biomeNames.filter(name => category(name) === "admin");
     const otherBiomes = biomeNames.filter(name => !["rare", "event", "concert", "admin"].includes(category(name)));
-    const activeBiomeEntry = selectedBiome ? getBiomeEntry(autoPopBiomes, selectedBiome) : null;
+    const activeBiomeEntry = selectedBiome ? getBiomeEntry(autoPopBiomes, selectedBiome, customItems) : null;
 
     const saveAutoPopBiomes = (nextBiomes: AutoPopBiomeMap) => {
         saveConfig({
@@ -313,7 +331,7 @@ export default function AutoPopBuffPage() {
     };
 
     const updateBiomeEnabled = (biomeName: string, enabled: boolean) => {
-        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName);
+        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName, customItems);
         saveAutoPopBiomes({
             ...autoPopBiomes,
             [biomeName]: {
@@ -324,7 +342,7 @@ export default function AutoPopBuffPage() {
     };
 
     const updateBuffSelection = (biomeName: string, buffName: string, field: "enabled" | "amount", value: boolean | string) => {
-        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName);
+        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName, customItems);
         const nextBuffs = {
             ...currentEntry.buffs,
         };
@@ -343,7 +361,7 @@ export default function AutoPopBuffPage() {
     };
 
     const setBuffOrder = (biomeName: string, buffName: string, targetIndex: number) => {
-        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName);
+        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName, customItems);
         const order = [...currentEntry.order];
         const sourceIndex = order.indexOf(buffName);
         if (sourceIndex < 0) return;
@@ -359,7 +377,7 @@ export default function AutoPopBuffPage() {
 
     const handleBuffDrop = (biomeName: string, targetBuffName: string) => {
         if (!draggedBuff || draggedBuff === targetBuffName) return;
-        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName);
+        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName, customItems);
         const targetIndex = currentEntry.order.indexOf(targetBuffName);
         setBuffOrder(biomeName, draggedBuff, targetIndex);
         setDraggedBuff(null);
@@ -382,13 +400,14 @@ export default function AutoPopBuffPage() {
 
                 <div style={{ display: "grid", gap: "10px" }}>
                     {biomes.map((biomeName) => {
-                        const biomeEntry = getBiomeEntry(autoPopBiomes, biomeName);
+                        const biomeEntry = getBiomeEntry(autoPopBiomes, biomeName, customItems);
                         const enabledBuffs = countEnabledBuffs(biomeEntry.buffs);
                         const biomeColor = getBiomeColor(typedConfig, biomeName, contextColors);
 
                         return (
                             <div
                                 key={biomeName}
+                                className="auto-pop-biome-row"
                                 style={{
                                     display: "grid",
                                     gridTemplateColumns: "1fr auto auto",
@@ -468,7 +487,9 @@ export default function AutoPopBuffPage() {
                             <div>
                                 <h3 style={{ margin: 0 }}>{biomeCatalog[selectedBiome]?.display_name || selectedBiome} Buff Selection</h3>
                                 <p style={{ margin: "6px 0 0 0", color: "var(--text-secondary)", fontSize: "13px" }}>
-                                    Enabled items are used from top to bottom. Drag an item to another row, or use Top/Bottom for quick rearranging.
+                                    {useDesktopApi
+                                        ? "Enabled items are used from top to bottom. Drag an item to another row, or use Top/Bottom for quick rearranging."
+                                        : "Enabled items are used from top to bottom. Use the arrows to change the order."}
                                 </p>
                             </div>
                             <button className="btn btn-secondary" onClick={() => setSelectedBiome(null)}>Close</button>
@@ -481,7 +502,7 @@ export default function AutoPopBuffPage() {
                                     <div
                                         key={buffName}
                                         className="buff-item"
-                                        draggable
+                                        draggable={useDesktopApi}
                                         onDragStart={(event) => {
                                             setDraggedBuff(buffName);
                                             event.dataTransfer.effectAllowed = "move";
@@ -512,22 +533,23 @@ export default function AutoPopBuffPage() {
                                             className="btn btn-secondary"
                                             style={{ padding: "3px 7px", fontSize: "12px" }}
                                             disabled={orderIndex === 0}
-                                            onClick={() => setBuffOrder(selectedBiome, buffName, 0)}
-                                            title="Move to top"
-                                        >Top</button>
+                                            onClick={() => setBuffOrder(selectedBiome, buffName, useDesktopApi ? 0 : orderIndex - 1)}
+                                            title={useDesktopApi ? "Move to top" : "Move up"}
+                                        >{useDesktopApi ? "Top" : "↑"}</button>
                                         <button
                                             type="button"
                                             className="btn btn-secondary"
                                             style={{ padding: "3px 7px", fontSize: "12px" }}
                                             disabled={orderIndex === activeBiomeEntry.order.length - 1}
-                                            onClick={() => setBuffOrder(selectedBiome, buffName, activeBiomeEntry.order.length - 1)}
-                                            title="Move to bottom"
-                                        >Bottom</button>
+                                            onClick={() => setBuffOrder(selectedBiome, buffName, useDesktopApi ? activeBiomeEntry.order.length - 1 : orderIndex + 1)}
+                                            title={useDesktopApi ? "Move to bottom" : "Move down"}
+                                        >{useDesktopApi ? "Bottom" : "↓"}</button>
                                         <input
                                             className="form-input buff-amount"
                                             style={{ width: "65px", padding: "4px 8px" }}
                                             type="number"
                                             min="1"
+                                            aria-label="Amount"
                                             value={amount}
                                             onChange={(event) => updateBuffSelection(selectedBiome, buffName, "amount", event.target.value)}
                                         />
@@ -628,4 +650,12 @@ export default function AutoPopBuffPage() {
             </div>
         </>
     );
+}
+
+function dropCustomItem(raw: AutoPopBiomeMap | undefined, name: string) {
+    return Object.fromEntries(Object.entries(raw ?? {}).map(([biome, entry]) => {
+        const buffs = { ...entry.buffs };
+        delete buffs[name];
+        return [biome, { ...entry, buffs, order: entry.order?.filter(item => item !== name) ?? [] }];
+    }));
 }

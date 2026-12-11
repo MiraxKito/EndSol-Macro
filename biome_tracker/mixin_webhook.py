@@ -262,7 +262,7 @@ class WebhookMixin:
                         safe_post(webhook_url, data=data, files=files, timeout=10)
                 except Exception as e:
                     try:
-                        self.append_log(f"Failed to send {log_label} to {webhook_url}: {e}")
+                        self.append_log(f"Failed to send {log_label} ({type(e).__name__})")
                     except Exception:
                         pass
         except Exception as e:
@@ -338,7 +338,7 @@ class WebhookMixin:
                     if response is None:
                         # Network-level failure (no response at all) - log it
                         # cleanly instead of crashing on status_code.
-                        print(f"Webhook channel resolve skipped (network unreachable): {webhook_url}")
+                        print("Webhook channel lookup skipped: network unreachable.")
                         continue
                     if response.status_code == 429:
                         got_429 = True
@@ -357,16 +357,16 @@ class WebhookMixin:
                     if channel_id:
                         mentions.append(f"<#{channel_id}>")
                     else:
-                        print(f"Failed to resolve channel_id from webhook payload: {webhook_url}")
+                        print("Webhook reply has no channel ID.")
                 except requests.exceptions.HTTPError as e:
                     if "429" in str(e):
                         got_429 = True
                         self._webhook_channel_resolve_cooldown = 120
                         print(f"[Webhook] Rate limited (429), backing off for 120s")
                         break
-                    print(f"Failed to resolve webhook channel for {webhook_url}: {e}")
+                    print(f"Webhook channel lookup failed ({type(e).__name__}).")
                 except Exception as e:
-                    print(f"Failed to resolve webhook channel for {webhook_url}: {e}")
+                    print(f"Webhook channel lookup failed ({type(e).__name__}).")
 
             self._webhook_channel_resolve_time = now
             if not got_429:

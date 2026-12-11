@@ -22,6 +22,11 @@ const TOGGLE_FEATURES: [string, string][] = [
     ["idle_start", "Auto start after idle"],
     ["fishing_rejoin", "Fishing failsafe rejoin"],
     ["nonvip", "Non-VIP walk speed"],
+    ["quest_board", "Quest Board"],
+    ["memory_match", "Memory Match"],
+    ["daily_checkin", "Daily Check-In"],
+    ["jake", "Auto Jake Craft"],
+    ["low_graphics", "Minimum Roblox graphics on reconnect"],
 ];
 
 export default function RemoteAccessPage() {
@@ -197,6 +202,7 @@ export default function RemoteAccessPage() {
                                     ["/reroll_quest", "Reroll a daily quest"],
                                     ["/rejoin", "Request a server rejoin through Auto Reconnect"],
                                     ["/toggle <feature> [on|off]", "Turn a feature on or off (fishing, idle, potion, aura, ...)"],
+                                    ["/set [setting] [value]", "List, read or change supported numeric settings (Jake interval, idle timeout, fishing path multiplier)"],
                                     ["/logs [lines]", "Send the last 30 log lines by default"],
                                     ["/biome", "Current biome, last aura and biome counts"],
                                     ["/stats", "Today's macro stats"],

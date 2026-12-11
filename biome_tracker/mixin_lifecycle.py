@@ -237,7 +237,7 @@ class LifecycleMixin:
         self.anti_afk_interval_var = ConfigVar(self.config, "anti_afk_interval", "5")
         self.auto_reconnect_var   = ConfigVar(self.config, "auto_reconnect", False)
         self.macro_idle_mode_var  = ConfigVar(self.config, "enable_idle_mode", False)
-        self.auto_roblox_fullscreen_var = ConfigVar(self.config, "auto_roblox_fullscreen", False)
+        self.auto_roblox_fullscreen_var = ConfigVar(self.config, "auto_roblox_fullscreen", True)
         self.auto_chat_close_var  = ConfigVar(self.config, "auto_chat_close", False)
         self.auto_pop_glitched_var = ConfigVar(self.config, "auto_pop_glitched", False)
         self.enable_aura_detection_var = ConfigVar(self.config, "enable_aura_detection", False)

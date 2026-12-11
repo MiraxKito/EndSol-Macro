@@ -1,9 +1,14 @@
+from .field_input import select_field_text
 from .base_support import *
 from .defaults import DEFAULT_CONFIG
+from .diagnostics import redact_log
 from .config import APPDATA_BASE
 from .merchant import merchant_point_configured
 from urllib.parse import quote
 from copy import deepcopy
+from queue import Full, Queue
+
+_BIOME_WEBHOOK_WORKER_LOCK = threading.Lock()
 
 # Wiki media that are videos or audio, never a still picture. ".mov" and
 # ".ogv" are included on purpose: Arachnophobia's opening is a .mov file and
@@ -17,6 +22,10 @@ AURA_VIDEO_EXT = (
 # with TLS/HTTP errors, pushing the last client-state line megabytes back.
 IN_GAME_READ_STEPS = (262144, 1048576, 4194304, 8388608)
 IN_GAME_STATE_RE = re.compile(rb'"state"\s*:\s*"([^"\\]*)')
+SERVER_ACCEPTED_RE = re.compile(
+    rb"^([0-9T:.-]+Z),(?:[^,\r\n]*,){3}Info \[DFLog::NetworkClient\] Connection accepted(?:\s|$)",
+    re.MULTILINE,
+)
 IN_GAME_DROP_MARKERS = (
     b"[FLog::Network] Lost connection",
     b"Client:Disconnect",
@@ -27,6 +36,11 @@ IN_GAME_DROP_MARKERS = (
 # never re-read: the first pass scans a bounded tail, every later pass reads
 # only the bytes appended since the previous one.
 CLIENT_STATE_INIT_BYTES = 32 * 1024 * 1024
+MENU_AUTO_START_RE = re.compile(
+    rb"^([0-9T:.-]+Z),[^\n]*?\[FLog::CreatorOutput\] Hey! Are you there\? "
+    rb"We're going to start game automatically after 5 minutes!\r?$",
+    re.MULTILINE,
+)
 CLIENT_STATE_MAX_DELTA = 8 * 1024 * 1024
 
 class DetectionMixin:
@@ -485,8 +499,8 @@ class DetectionMixin:
         log_file = APPDATA_BASE / "logs" / "error_logs.txt"
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         error_type = type(exception).__name__
-        error_message = str(exception)
-        stack_trace = traceback.format_exc()
+        error_message = redact_log(exception)
+        stack_trace = redact_log(traceback.format_exc())
 
         with self._log_lock:
             if not log_file.exists():
@@ -506,7 +520,7 @@ class DetectionMixin:
                 log.write(f"Error Type: {error_type}\n")
                 log.write(f"Error Message: {error_message}\n")
                 if custom_message:
-                    log.write(f"Custom Message: {custom_message}\n")
+                    log.write(f"Custom Message: {redact_log(custom_message)}\n")
                 log.write(f"Traceback:\n{stack_trace}\n")
                 log.write("-" * 40 + "\n")
 
@@ -551,7 +565,7 @@ class DetectionMixin:
                     if not self.is_roblox_focused():
                         self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
                     else:
-                        img = pyautogui.screenshot()
+                        img = self._capture_game_for_notification()
                         img.save(filename)
                         sent = True
                     if sent and filename and os.path.exists(filename):
@@ -734,7 +748,7 @@ class DetectionMixin:
 
     def append_log(self, message):
         timestamp = datetime.now().strftime("%d/%m/%y %H:%M:%S")
-        stamped = f"[{timestamp}] {message}"
+        stamped = f"[{timestamp}] {redact_log(message)}"
         self.logs.append(stamped)
         # LoggerWriter writes this line and owns the 10 MB rotation; nothing
         # else appends to macro_logs.txt.
@@ -778,6 +792,10 @@ class DetectionMixin:
             # watcher's rejoin must keep features blocked until the new client
             # is in the game (anti-AFK/items would click the menu).
             self.reconnecting_state = bool(getattr(self, "_join_pending", False))
+            if not getattr(self, "_offline_restart_allowed", False):
+                self._reconnect_launcher_started_at = None
+                self._reconnect_launcher_baseline = None
+                self._reconnect_launcher_retry_sent = False
             self._reconnect_in_progress = False
             self.has_sent_disconnected_message = False
             # New run generation: zombie loop threads left over from a quick
@@ -814,9 +832,7 @@ class DetectionMixin:
         self._farm_client_seen_at = 0.0
         self._farm_missing_since = 0.0
         self._mi_dead_probe_at = 0.0
-        self._roblox_fullscreened = False
-        self._roblox_fullscreen_last_try = 0.0
-
+        self._roblox_window_mode_request = None
         if not self.config.get("enable_idle_mode", False):
             self.activate_roblox_window()
             if self.is_roblox_focused():
@@ -1005,9 +1021,6 @@ class DetectionMixin:
         except Exception:
             pass
 
-        # Reset fullscreen flag so it can be re-attempted on next start
-        self._roblox_fullscreened = False
-        self._roblox_fullscreen_last_try = 0.0
             
         if hasattr(self, "on_status_change") and callable(self.on_status_change):
             try:
@@ -1086,10 +1099,7 @@ class DetectionMixin:
                     return main_log
         except Exception:
             pass
-        # CrashHandler logs are tiny death reports, not the client session -
-        # they are created next to every real log and can be the newest file.
-        files = [os.path.join(self.logs_dir, f) for f in os.listdir(self.logs_dir)
-                 if f.lower().endswith('.log') and 'crashhandler' not in f.lower()]
+        files = self._client_log_files()
         latest_file = None
         latest_mtime = -1
         for f in files:
@@ -1178,9 +1188,12 @@ class DetectionMixin:
             return None
 
     def _client_log_files(self):
+        from .multi_instance import _is_client_log_name
+
         try:
+            # Studio and CrashHandler can update more recently than Roblox Player.
             return [os.path.join(self.logs_dir, f) for f in os.listdir(self.logs_dir)
-                    if f.lower().endswith('.log') and 'crashhandler' not in f.lower()]
+                    if _is_client_log_name(f)]
         except Exception:
             return []
 
@@ -1338,6 +1351,16 @@ class DetectionMixin:
         data = data[:cut + 1]
         scan["offset"] = start + len(data)
         events = []
+        if (getattr(self, "config", {}) or {}).get("detailed_logs"):
+            accepted = SERVER_ACCEPTED_RE.search(data)
+            if accepted and "server_accepted_at" not in scan:
+                try:
+                    from datetime import datetime
+                    scan["server_accepted_at"] = datetime.fromisoformat(
+                        accepted[1].decode("ascii").replace("Z", "+00:00")
+                    ).timestamp()
+                except ValueError:
+                    pass
         for match in IN_GAME_STATE_RE.finditer(data):
             state = match.group(1).strip().lower()
             if state.startswith(b"equipped"):
@@ -1348,9 +1371,24 @@ class DetectionMixin:
             pos = data.rfind(marker)
             if pos >= 0:
                 events.append((pos, "disconnect"))
+        # This is the game's own countdown, not proof that the player is in-game.
+        drop_pos = max((pos for pos, event in events if event == "disconnect"), default=-1)
+        if drop_pos >= 0:
+            scan.pop("menu_auto_start_at", None)
+        for notice in MENU_AUTO_START_RE.finditer(data):
+            if notice.start() > drop_pos:
+                try:
+                    from datetime import datetime
+                    scan["menu_auto_start_at"] = datetime.fromisoformat(
+                        notice.group(1).decode("ascii").replace("Z", "+00:00")
+                    ).timestamp()
+                except ValueError:
+                    pass
         if events:
             events.sort()
             pos, event = events[-1]
+            if event == "in_game":
+                scan.pop("menu_auto_start_at", None)
             scan["state"] = "menu" if event == "disconnect" else event
             scan["menu_marker"] = (log_path, start + pos) if event == "menu" else None
         return str(scan.get("state") or "unknown")
@@ -3944,7 +3982,7 @@ class DetectionMixin:
                                             if not self.is_roblox_focused():
                                                 self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
                                             else:
-                                                img = pyautogui.screenshot()
+                                                img = self._capture_game_for_notification()
                                                 img.save(filename)
                                                 screenshot_path = filename
                                                 self.append_log(f"[Aura Screenshot] Saved to: {screenshot_path}, exists: {os.path.exists(screenshot_path)}")
@@ -3988,7 +4026,7 @@ class DetectionMixin:
                                             if not self.is_roblox_focused():
                                                 self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
                                             else:
-                                                img = pyautogui.screenshot()
+                                                img = self._capture_game_for_notification()
                                                 img.save(filename)
                                                 screenshot_path = filename
                                                 self.append_log(f"[Aura Screenshot] Saved to: {screenshot_path}, exists: {os.path.exists(screenshot_path)}")
@@ -4028,7 +4066,7 @@ class DetectionMixin:
             log_lines = self.read_log_file(log_file_path)
 
             previous_log = getattr(self, "_last_biome_log", None)
-            first_read = previous_log is None
+            first_read = previous_log != log_file_path
             self._last_biome_log = log_file_path
             if previous_log and previous_log != log_file_path:
                 self.current_biome = None
@@ -4055,6 +4093,9 @@ class DetectionMixin:
             elif pending and pending[0] == log_file_path and (not observations or pending[1] in self.biome_data):
                 observations.insert(0, pending[1])
             for biome in observations:
+                # The read can outlive Stop or a quick Stop -> Start.
+                if not getattr(self, "detection_running", True):
+                    return
                 self._pending_biome_observation = None
                 if biome is None:
                     self.current_biome = None
@@ -4116,7 +4157,7 @@ class DetectionMixin:
             except Exception:
                 return
             if not (region_ok and button_ok):
-                return  # not calibrated yet - stay silent
+                return
 
             # Dedup: one queued/running job is enough - it always re-reads
             # self.current_biome and fresh OCR at execution time, so it
@@ -4140,6 +4181,8 @@ class DetectionMixin:
                     if len(region) != 4 or not all(float(v) > 0 for v in region[2:]):
                         return
                     if len(button) != 2 or tuple(int(v) for v in button) == (0, 0):
+                        return
+                    if not self.activate_roblox_window():
                         return
                     should_be_off = biome_now.strip().upper() in selected
                     text = (self.extract_text_winocr(tuple(int(v) for v in region)) or "")
@@ -4242,30 +4285,33 @@ class DetectionMixin:
                                      "EndSolMacro", "images")
             os.makedirs(directory, exist_ok=True)
             path = os.path.join(directory, f"rare_biome_{biome.lower()}_{int(time.time())}.png")
-            pyautogui.screenshot().save(path)
+            self._capture_game_for_notification().save(path)
             return path
         except Exception as e:
             self.error_logging(e, "Error taking rare biome screenshot")
             return None
 
     def _dispatch_biome_webhook(self, biome, message_type, phase, screenshot_path=None):
-        if not hasattr(self, "_biome_webhook_sends"):
-            self._biome_webhook_sends = {}
-        pending = self._biome_webhook_sends.get(biome)
-        done = threading.Event()
-        self._biome_webhook_sends[biome] = done
-
-        def send():
+        with _BIOME_WEBHOOK_WORKER_LOCK:
+            queue = getattr(self, "_biome_webhook_queue", None)
+            if queue is None:
+                self._biome_webhook_queue = queue = Queue(maxsize=128)
+                threading.Thread(target=self._send_biome_webhooks, args=(queue,),
+                                 name="BiomeWebhooks", daemon=True).start()
             try:
-                if pending is not None:
-                    pending.wait()
+                queue.put_nowait((biome, message_type, phase, screenshot_path))
+            except Full:
+                self.append_log(f"[Webhook] Biome queue is full. Skipped {biome} {phase}.")
+
+    def _send_biome_webhooks(self, queue):
+        while True:
+            biome, message_type, phase, screenshot_path = queue.get()
+            try:
                 self.send_webhook(biome, message_type, phase, screenshot_path=screenshot_path)
             except Exception as error:
                 self.error_logging(error, f"Could not send {biome} - {phase} webhook")
             finally:
-                done.set()
-
-        threading.Thread(target=send, daemon=True).start()
+                queue.task_done()
 
     def handle_biome_detection(self, biome, last_biome=None):
         try:
@@ -4405,6 +4451,11 @@ class DetectionMixin:
 
     def _resume_timer_after_reconnect(self):
         try:
+            if (self.config.get("min_graphics_on_reconnect") is True
+                    and self.detection_running and self.reconnecting_state):
+                self._apply_min_graphics_after_reconnect()
+                if not self.detection_running:
+                    return
             if getattr(self, "timer_paused_by_disconnect", False):
                 self.start_time = datetime.now()
                 self.timer_paused_by_disconnect = False
@@ -4417,13 +4468,15 @@ class DetectionMixin:
                 if not self.start_time:
                     self.start_time = datetime.now()
             self._mark_station_return_needed()
+            self._reconnect_launcher_started_at = None
+            self._reconnect_launcher_baseline = None
+            self._reconnect_launcher_retry_sent = False
             self.reconnecting_state = False
             self.has_sent_disconnected_message = False
             # a disconnect line right after this is the tail of the same
             # event, the client writes two lines per disconnect
             self._disconnect_recovered_at = time.time()
             self.just_reconnected = True
-            self._roblox_fullscreened = False
             self.reconnect_confirm_deadline = time.monotonic() + 60
             self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
             self.save_config()
@@ -4441,7 +4494,7 @@ class DetectionMixin:
                 self._enter_offline_mode("Fallback reconnect needed but the internet connection is down.")
                 return
             ok = bool(self._run_reconnect_cycle(current_attempt))
-            if not ok and getattr(self, "detection_running", False):
+            if not ok and getattr(self, "detection_running", False) and not self._mode_reconnect_is_parked():
                 # The game was not confirmed - keep the feature gate closed
                 # so nothing clicks into the main menu.
                 self.append_log(
@@ -4455,8 +4508,7 @@ class DetectionMixin:
         try:
             if not os.path.isdir(self.logs_dir):
                 return None
-            files = [os.path.join(self.logs_dir, f) for f in os.listdir(self.logs_dir) if
-                     f.lower().endswith(".log") and os.path.isfile(os.path.join(self.logs_dir, f))]
+            files = [path for path in self._client_log_files() if os.path.isfile(path)]
             if not files:
                 return None
             return max(files, key=os.path.getmtime)
@@ -4528,7 +4580,7 @@ class DetectionMixin:
             if not jake_busy and self.config.get("teleport_portable_crack") and datetime.now() - getattr(self, 'last_crack_time', datetime.min) >= crack_cooldown and not getattr(self, '_br_sc_running', False) and not getattr(self, '_portable_crack_running', False) and not getattr(self, '_mt_running', False) and not getattr(self, '_remote_running', False) and not (getattr(self, '_eden_running', False) or getattr(self, '_potion_thread_active', False)) and not getattr(self, 'auto_pop_state', False) and datetime.now() >= getattr(self, '_cancel_next_actions_until', datetime.min) and not (self.config.get("enable_idle_mode", False)) and not self._macro_busy_reason(for_queue=True):
                 try:
                     self.use_portable_crack()
-                    self.append_log("[Items] Portable Crack fired.")
+                    self.append_log("[Items] Portable Crack requested.")
                 finally:
                     self.last_crack_time = datetime.now()
 
@@ -4566,7 +4618,7 @@ class DetectionMixin:
                     else:
                         self.use_br_sc('strange controller')
                         self.last_sc_time = datetime.now()
-                        self.append_log("[Items] Strange Controller fired; next in "
+                        self.append_log("[Items] Strange Controller requested; next in "
                                         + str(self.sc_duration_var.get() or 20) + " min.")
 
             try:
@@ -4586,7 +4638,7 @@ class DetectionMixin:
                     else:
                         self.use_br_sc('biome randomizer')
                         self.last_br_time = datetime.now()
-                        self.append_log("[Items] Biome Randomizer fired; next in "
+                        self.append_log("[Items] Biome Randomizer requested; next in "
                                         + str(self.br_duration_var.get() or 35) + " min.")
         finally:
             item_lock.release()
@@ -4647,7 +4699,7 @@ class DetectionMixin:
                     if not self.is_roblox_focused():
                         self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
                     else:
-                        img = pyautogui.screenshot()
+                        img = self._capture_game_for_notification()
                         img.save(filename)
                         self.send_aura_screenshot_webhook(filename)
                     self.last_aura_screenshot_time = datetime.now()
@@ -4729,9 +4781,11 @@ class DetectionMixin:
             if not wait(0.6 + delay): return
             self.Global_MouseClick(*items)
             if not wait(0.45 + delay): return
-            self.Global_MouseClick(*search)
+            if not self.Global_MouseClick(*search):
+                return
             if not wait(0.25 + delay): return
-            autoit.send("^{a}")
+            if not select_field_text(autoit.send, lambda: not cancelled()):
+                return
             self._safe_type_text("merchant teleporter")
             if not wait(0.65 + delay): return
 
@@ -4743,9 +4797,11 @@ class DetectionMixin:
             if cancelled(): return
             self.Global_MouseClick(*slot)
             if not wait(0.4 + delay): return
-            self.Global_MouseClick(*amount)
+            if not self.Global_MouseClick(*amount):
+                return
             if not wait(0.15 + delay): return
-            autoit.send("^{a}")
+            if not select_field_text(autoit.send, lambda: not cancelled()):
+                return
             self._safe_type_text("1")
             if not wait(0.2 + delay): return
 

@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
 import { claimAudio, onAudioOwnerChange, releaseAudio } from "../utils/audioLock";
 
@@ -256,6 +257,8 @@ const searchableText = (name: string, info: Entry) => {
 };
 
 export default function SolsBookPage({ active }: { active?: boolean }) {
+  const effects = useContext(PanelEffectsContext);
+  const lightMedia = effects !== "full";
   const [biomes, setBiomes] = useState<MapData>({});
   const [items, setItems] = useState<MapData>({});
   const [gauntlets, setGauntlets] = useState<MapData>({});
@@ -283,7 +286,11 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
     return () => window.clearTimeout(t);
   }, [queryInput]);
 
+  const catalogLoaded = useRef(false);
+  const catalogPending = useRef(false);
   const load = async (silent = false) => {
+    if (catalogPending.current) return;
+    catalogPending.current = true;
     if (!silent) setLoading(true);
     try {
       const [biomeData, auraData, itemData, gauntletData, achievementData, npcData] = await Promise.all([
@@ -306,19 +313,19 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
       if (gauntletData && typeof gauntletData === "object") setGauntlets(gauntletData);
       if (achievementData && typeof achievementData === "object") setAchievements(achievementData);
       if (npcData && typeof npcData === "object") setNpcs(npcData);
-    } finally { if (!silent) setLoading(false); }
+      catalogLoaded.current = true;
+    } catch {
+      // The next visit can retry, without throwing an unhandled bridge error.
+    } finally {
+      catalogPending.current = false;
+      if (!silent) setLoading(false);
+    }
   };
 
-  useEffect(() => { void load(); }, []);
-
-  // The book must never show stale data: the background fandom refresh can
-  // land new auras/items/achievements while another tab is open. Re-pull the
-  // datasets every time the book becomes active — silently, without the
-  // loading flash and without reloading the page.
-  const wasActive = useRef(true);
+  // The host mounts hidden tabs at startup. Fetch the archive on entry,
+  // then refresh on return without leaving a second request in flight.
   useEffect(() => {
-    if (active !== false && !wasActive.current) void load(true);
-    wasActive.current = active !== false;
+    if (active !== false) void load(catalogLoaded.current);
   }, [active]);
 
   const data = section === "biomes" ? biomes : section === "items" ? items : section === "gauntlets" ? gauntlets : section === "achievements" ? achievements : section === "npcs" ? npcs : auras;
@@ -342,21 +349,25 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
     return list;
   }, [data]);
 
-  const entries = useMemo(() => Object.entries(data)
-    .filter(([name, info]) => {
-      const q = query.trim().toLowerCase();
-      const matchesQuery = !q || searchableText(name, info).includes(q);
-      const matchesCategory = category === "all" || entryRarityType(info) === category;
-      return matchesQuery && matchesCategory;
-    })
-    .sort(([a], [b]) => a.localeCompare(b)), [data, query, category]);
+  // Build search strings once per catalog, not on every keystroke.
+  const sortedEntries = useMemo(() => Object.entries(data).sort(([a], [b]) => a.localeCompare(b)), [data]);
+  const searchIndex = useMemo(() => new Map(sortedEntries.map(([name, info]) =>
+    [name, { text: searchableText(name, info), category: entryRarityType(info) }])), [sortedEntries]);
+  const entries = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return sortedEntries.filter(([name]) => {
+      const row = searchIndex.get(name)!;
+      return (!q || row.text.includes(q)) && (category === "all" || row.category === category);
+    });
+  }, [sortedEntries, searchIndex, query, category]);
 
   const entryBase = selected ? data[selected] : null;
   const entryOverride = selected
     ? (section === "auras" ? auraDetailOverrides[selected] : section === "biomes" ? biomeDetailOverrides[selected] : undefined)
     : undefined;
-  const entry = entryBase ? { ...entryBase, ...(entryOverride || {}) } : null;
-  const auraHowToGet = section === "auras" && entry ? auraObtainment(entry) : "";
+  const entry = useMemo(() => entryBase && (entryOverride ? { ...entryBase, ...entryOverride } : entryBase),
+    [entryBase, entryOverride]);
+  const auraHowToGet = useMemo(() => section === "auras" && entry ? auraObtainment(entry) : "", [section, entry]);
   const accent = entryAccent(entry, section);
   const selectEntry = useCallback((name: string) => setSelected(name), []);
 
@@ -517,11 +528,11 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
         {/* Right Detail Pane */}
         <div style={{ padding: "24px clamp(16px, 3vw, 36px)", background: "rgba(15, 13, 24, 0.4)" }}>
           {!entry && <div className="form-hint">Select an entry from the archive.</div>}
-          {entry && <>
+          {active !== false && entry && <>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 16, borderBottom: `1px solid rgba(255,255,255,0.08)`, paddingBottom: 18, marginBottom: 18 }}>
               <div className="book-panel" style={{ width: 64, height: 64, display: "grid", placeItems: "center", fontSize: 28, flex: "0 0 auto", overflow: "hidden" }}>
                 {entry.thumbnail_url ? (
-                  <CachedThumb url={String(entry.thumbnail_url || entry.image_url || "")} alt={String(selected)} style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4 }}
+                  <CachedThumb requireStill={lightMedia} staticOnly={lightMedia} url={String(entry.thumbnail_url || entry.image_url || "")} alt={String(selected)} style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4 }}
                     placeholder={<span style={{ fontSize: 28 }}>{section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : section === "npcs" ? "👤" : "✧"}</span>} />
                 ) : (
                   section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : section === "npcs" ? "👤" : "✧"
@@ -552,9 +563,9 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
             )}
 
             {detailTab === "media" && section === "auras" ? (
-              <AuraMediaViewer images={auraImages} videoUrl={auraVideoUrl} videoKind={auraVideoKind} aftermathVideos={Array.isArray(entry?.aftermath_videos) ? entry.aftermath_videos : []} cutsceneNote={auraCutsceneNote} musicUrl={auraMusicUrl} musicFile={auraMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="aura" />
+              <AuraMediaViewer lightweight={lightMedia} images={auraImages} videoUrl={auraVideoUrl} videoKind={auraVideoKind} aftermathVideos={Array.isArray(entry?.aftermath_videos) ? entry.aftermath_videos : []} cutsceneNote={auraCutsceneNote} musicUrl={auraMusicUrl} musicFile={auraMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="aura" />
             ) : detailTab === "media" && section === "biomes" ? (
-              <AuraMediaViewer images={biomeImages} videoUrl={biomeVideoUrl} videoKind={biomeVideoKind} cutsceneNote={biomeCutsceneNote} musicUrl={biomeMusicUrl} musicFile={biomeMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="biome" />
+              <AuraMediaViewer lightweight={lightMedia} images={biomeImages} videoUrl={biomeVideoUrl} videoKind={biomeVideoKind} cutsceneNote={biomeCutsceneNote} musicUrl={biomeMusicUrl} musicFile={biomeMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="biome" />
             ) : section === "gauntlets" ? <>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
                 <Fact label="Gear Slot" value={entry.slot || entry.hand || "Right Hand"} />
@@ -627,7 +638,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                 <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{entry.description || "The reference carries no flavour text for this item — the mechanics above are everything verified."}</div>
               </div>
             </> : section === "biomes" ? <>
-              {biomeImages.length > 0 && <BiomePreview item={biomeImages[0]} />}
+              {biomeImages.length > 0 && <BiomePreview item={biomeImages[0]} lightweight={lightMedia} />}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
                 <Fact label="Rarity / spawn" value={entry.spawn_chance || "Unknown"} />
                 <Fact label="Duration" value={entry.duration || "Unknown"} />
@@ -641,7 +652,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
               {/* Full media (GIFs, videos, music) lives in the Media tab; the Info
                   page carries only the one hero banner above — inline GIF galleries
                   here used to fail loading and kept the page heavy. */}
-              {entry.music_url && <Section title="🎵 Theme music"><AudioPlayer url={String(entry.music_url)} accent={accent} source="biome" sourceName={String(entry.name || selected || "")} /></Section>}
+              {entry.music_url && <Section title="🎵 Theme music"><AudioPlayer lightweight={lightMedia} url={String(entry.music_url)} accent={accent} source="biome" sourceName={String(entry.name || selected || "")} /></Section>}
               {entry.exclusive_auras && <Section title="Exclusive auras"><p style={{ color: "var(--text-secondary)", fontSize: 13 }}>{Array.isArray(entry.exclusive_auras) ? entry.exclusive_auras.join(", ") : String(entry.exclusive_auras)}</p></Section>}
             </> : section === "npcs" ? <>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
@@ -650,7 +661,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
               </div>
               {entry.image_url && (
                 <div className="book-panel" style={{ display: "grid", placeItems: "center", padding: 12, marginBottom: 12 }}>
-                  <CachedThumb url={String(entry.image_url)} alt={String(entry.name || selected)} style={{ maxWidth: 220, maxHeight: 220, objectFit: "contain" }} />
+                  <CachedThumb requireStill={lightMedia} staticOnly={lightMedia} url={String(entry.image_url)} alt={String(entry.name || selected)} style={{ maxWidth: 220, maxHeight: 220, objectFit: "contain" }} />
                 </div>
               )}
               {entry.summary && <Section title="Overview"><p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, color: "var(--text-secondary)", fontSize: 13 }}>{entry.summary}</p></Section>}
@@ -707,7 +718,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                 ], String(entry.category || entry.reward || "achievement"))}</div>
               </div>
             </> : <>
-              {auraImages.length > 0 && <HeroMedia item={auraImages[0]} />}
+              {auraImages.length > 0 && <HeroMedia item={auraImages[0]} lightweight={lightMedia} />}
               {entry.lore && (
                 <div style={{
                   marginBottom: 14, padding: "10px 16px", borderLeft: "2px solid rgba(167,139,250,0.5)",
@@ -788,13 +799,13 @@ async function saveMedia(url: string, setStatus: (s: string) => void) {
   } catch (e) { setStatus(`Save failed: ${e}`); }
 }
 
-type MediaResult = { success?: boolean; local_url?: string; error?: string };
+type MediaResult = { success?: boolean; local_url?: string; error?: string; static_preview?: boolean };
 type MediaLoad = { key: string; src: string; state: "idle" | "loading" | "ready" | "failed"; error?: string };
 
 const mediaRequests = new Map<string, Promise<MediaResult>>();
 
-function useCachedMedia(remoteUrl?: string, thumbnail = false) {
-  const key = remoteUrl ? (thumbnail ? "thumb:" : "full:") + remoteUrl : "";
+function useCachedMedia(remoteUrl?: string, thumbnail = false, size = 288, requireStill = false) {
+  const key = remoteUrl ? (thumbnail ? `thumb:${size}:${requireStill}:` : "full:") + remoteUrl : "";
   const [load, setLoad] = useState<MediaLoad>({ key: "", src: "", state: "idle" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -804,14 +815,13 @@ function useCachedMedia(remoteUrl?: string, thumbnail = false) {
     let request = mediaRequests.get(key);
     if (!request) {
       const api = window.pywebview?.api;
-      const run = thumbnail ? api?.ensure_media_thumbnail : api?.ensure_media_cached;
-      request = Promise.resolve().then(() => run?.(remoteUrl)).then((res: MediaResult | undefined) => res || {});
+      request = Promise.resolve().then(() => thumbnail ? api?.ensure_media_thumbnail?.(remoteUrl, size) : api?.ensure_media_cached?.(remoteUrl)).then((res: MediaResult | undefined) => res || {});
       mediaRequests.set(key, request);
       void request.finally(() => mediaRequests.delete(key)).catch(() => {});
     }
     void request.then(result => {
       if (!alive) return;
-      if (result.success && result.local_url) {
+      if (result.success && result.local_url && (!requireStill || result.static_preview === true)) {
         setLoad({ key, src: result.local_url, state: "ready" });
       } else {
         setLoad({ key, src: "", state: "failed", error: result.error });
@@ -820,16 +830,16 @@ function useCachedMedia(remoteUrl?: string, thumbnail = false) {
       if (alive) setLoad({ key, src: "", state: "failed" });
     });
     return () => { alive = false; };
-  }, [key, remoteUrl, thumbnail, attempt]);
+  }, [key, remoteUrl, thumbnail, size, requireStill, attempt]);
   const current = key === load.key ? load : { key, src: "", state: key ? "loading" as const : "idle" as const, error: undefined };
   return { ...current, retry: () => setAttempt(a => a + 1) };
 }
 
-function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false, staticOnly = false }: {
+function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false, staticOnly = false, previewSize = 288, requireStill = false }: {
   url?: string; alt?: string; style?: React.CSSProperties; onClick?: () => void;
-  placeholder?: React.ReactNode; thumbnail?: boolean; staticOnly?: boolean;
+  placeholder?: React.ReactNode; thumbnail?: boolean; staticOnly?: boolean; previewSize?: number; requireStill?: boolean;
 }) {
-  const { src, state, error, retry } = useCachedMedia(url, thumbnail);
+  const { src, state, error, retry } = useCachedMedia(url, thumbnail, previewSize, requireStill);
   const [failedSource, setFailedSource] = useState("");
   const [directFailed, setDirectFailed] = useState(false);
   useEffect(() => { setFailedSource(""); setDirectFailed(false); }, [url]);
@@ -857,8 +867,8 @@ function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false,
   />;
 }
 
-function CachedThumb({ url, alt, style, placeholder, staticOnly }: {
-  url?: string; alt?: string; style?: React.CSSProperties; placeholder?: React.ReactNode; staticOnly?: boolean;
+function CachedThumb({ url, alt, style, placeholder, staticOnly, requireStill }: {
+  url?: string; alt?: string; style?: React.CSSProperties; placeholder?: React.ReactNode; staticOnly?: boolean; requireStill?: boolean;
 }) {
   const container = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
@@ -876,7 +886,7 @@ function CachedThumb({ url, alt, style, placeholder, staticOnly }: {
   }, [visible]);
   return <span ref={container} style={{ display: "grid", placeItems: "center", width: style?.width ?? "100%", height: style?.height, minHeight: 16 }}>
     <CachedImage key={url} url={visible ? url : undefined} alt={alt} style={style} placeholder={placeholder}
-      thumbnail staticOnly={staticOnly} />
+      thumbnail staticOnly={staticOnly} requireStill={requireStill} />
   </span>;
 }
 
@@ -888,16 +898,19 @@ const AUDIO_VOL_CSS = `
 .audio-vol::-moz-range-thumb{width:10px;height:12px;border-radius:2px;background:var(--audio-accent,#a78bfa);border:none;cursor:pointer}
 `;
 
-function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
+function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }: {
+  lightweight: boolean;
   url: string;
   fileLabel?: string;
   accent?: string;
   source?: string;
   sourceName?: string;
 }) {
-  const { src, state, error } = useCachedMedia(url);
+  const [requestedTrack, setRequestedTrack] = useState("");
+  const needsLoad = lightweight && requestedTrack !== url;
+  const { src, state, error } = useCachedMedia(needsLoad ? undefined : url);
   const [audioFallback, setAudioFallback] = useState(false);
-  const audioSrc = audioFallback || state === "failed" ? url : src;
+  const audioSrc = needsLoad ? "" : audioFallback || state === "failed" ? url : src;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadedSrc = useRef<string>("");
   const prevUrl = useRef<string>("");
@@ -914,6 +927,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
   const player = useMusicPlayer();
   const trackId = fileLabel || url;
   const ownerId = useMemo(() => `${BOOK_MUSIC_OWNER}:${++audioOwnerSeq}`, []);
+  useEffect(() => () => releaseAudio(ownerId), [ownerId]);
 
   // A tab/entry switch swaps the src under the same element: the browser
   // silently stops playback while the old "playing" flag survived, so the
@@ -971,6 +985,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
     return `${m}:${String(s).padStart(2, "0")}`;
   };
   const toggle = () => {
+    if (needsLoad) { setRequestedTrack(url); return; }
     const el = audioRef.current;
     if (!el) return;
     if (el.paused) void el.play().catch(() => {});
@@ -1025,8 +1040,8 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
         <button
           className="btn btn-accent"
           onClick={toggle}
-          disabled={!audioSrc}
-          title={playing ? "Pause" : "Play"}
+          disabled={!needsLoad && !audioSrc}
+          title={needsLoad ? "Load audio" : playing ? "Pause" : "Play"}
           style={{ borderRadius: "4px", padding: "5px 14px", fontWeight: 600, minWidth: 50, flex: "0 0 auto" }}
         >
           {playing ? "❚❚" : "▶"}
@@ -1090,10 +1105,10 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
 /** Small banner shown at the top of the Info tab — one cached still per entry.
  *  `contain` keeps the full biome scene visible (cover used to crop wide
  *  in-game shots into abstract close-ups). */
-function HeroMedia({ item }: { item: ImageItem }) {
+function HeroMedia({ item, lightweight }: { item: ImageItem; lightweight: boolean }) {
   return (
     <div className="book-panel" style={{ position: "relative", height: 200, borderRadius: 0, overflow: "hidden", marginBottom: 16, background: "rgba(0,0,0,.35)" }}>
-      <CachedImage url={item.url} alt={item.caption || ""} style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "center" }} />
+      <CachedImage url={item.url} alt={item.caption || ""} thumbnail staticOnly={lightweight} requireStill previewSize={lightweight ? 512 : 1024} style={{ width: "100%", height: "100%", objectFit: "contain", objectPosition: "center" }} />
       <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(10,8,20,.82) 100%)" }} />
       {item.caption && (
         <div style={{ position: "absolute", bottom: 8, left: 12, right: 12, fontSize: 11, color: "#e2e8f0", letterSpacing: ".03em", textShadow: "0 1px 3px rgba(0,0,0,.7)" }}>
@@ -1108,7 +1123,7 @@ function HeroMedia({ item }: { item: ImageItem }) {
  *  a letterbox) with softly blurred top/bottom edges. Hold the mouse still on
  *  it for 2 seconds and it unfolds until the whole image fits; move the mouse
  *  away and 2 seconds later it folds back. */
-function BiomePreview({ item }: { item: ImageItem }) {
+function BiomePreview({ item, lightweight }: { item: ImageItem; lightweight: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const holdTimer = useRef(0);
   const clearHold = () => {
@@ -1118,33 +1133,31 @@ function BiomePreview({ item }: { item: ImageItem }) {
   return (
     <div
       className="book-panel"
-      onMouseEnter={() => { clearHold(); holdTimer.current = window.setTimeout(() => setExpanded(true), 2000); }}
-      onMouseLeave={() => { clearHold(); holdTimer.current = window.setTimeout(() => setExpanded(false), 2000); }}
+      onMouseEnter={!lightweight ? () => { clearHold(); holdTimer.current = window.setTimeout(() => setExpanded(true), 2000); } : undefined}
+      onMouseLeave={!lightweight ? () => { clearHold(); holdTimer.current = window.setTimeout(() => setExpanded(false), 2000); } : undefined}
       style={{ position: "relative", borderRadius: 0, overflow: "hidden", marginBottom: 16, background: "rgba(0,0,0,.35)", cursor: "pointer" }}
     >
       <CachedImage
         url={item.url}
+        thumbnail staticOnly={lightweight} requireStill previewSize={lightweight ? 512 : 1024}
         alt={item.caption || ""}
-        placeholder={<div style={{ width: "100%", height: expanded ? 420 : 150, display: "grid", placeItems: "center", background: "rgba(255,255,255,.04)", color: "rgba(226,232,240,.55)", fontSize: 22, transition: "height .45s ease" }}>☁</div>}
+        placeholder={<div style={{ width: "100%", height: expanded && !lightweight ? 420 : 150, display: "grid", placeItems: "center", background: "rgba(255,255,255,.04)", color: "rgba(226,232,240,.55)", fontSize: 22 }}>☁</div>}
         style={{
           width: "100%",
-          height: expanded ? 420 : 150,
+          height: expanded && !lightweight ? 420 : 150,
           objectFit: expanded ? "contain" : "cover",
           objectPosition: "center",
           display: "block",
-          transition: "height .45s ease",
         }}
       />
       {/* soft dark gradient on the top and bottom edges while folded */}
       <div style={{
         position: "absolute", left: 0, right: 0, top: 0, height: expanded ? 0 : 46, pointerEvents: "none",
         background: "linear-gradient(to bottom, rgba(8,8,14,.55), rgba(8,8,14,0))",
-        transition: "height .45s ease",
       }} />
       <div style={{
         position: "absolute", left: 0, right: 0, bottom: 26, height: expanded ? 0 : 46, pointerEvents: "none",
         background: "linear-gradient(to top, rgba(8,8,14,.55), rgba(8,8,14,0))",
-        transition: "height .45s ease",
       }} />
       <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0) 45%, rgba(10,8,20,.82) 100%)", pointerEvents: "none" }} />
       {item.caption && (
@@ -1156,10 +1169,15 @@ function BiomePreview({ item }: { item: ImageItem }) {
   );
 }
 
-function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cutsceneNote, musicUrl, musicFile, name, accent, source }: { images: ImageItem[]; videoUrl?: string; videoKind?: string; aftermathVideos?: { url: string; file?: string }[]; cutsceneNote?: string; musicUrl?: string; musicFile?: string; name: string; accent: string; source?: string }) {
+function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVideos = [], cutsceneNote, musicUrl, musicFile, name, accent, source }: { lightweight: boolean; images: ImageItem[]; videoUrl?: string; videoKind?: string; aftermathVideos?: { url: string; file?: string }[]; cutsceneNote?: string; musicUrl?: string; musicFile?: string; name: string; accent: string; source?: string }) {
   type MediaItem = { kind: "image" | "video"; url: string; remoteUrl?: string; role: MediaRole; caption: string };
   const [videoFallback, setVideoFallback] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const pauseOnHide = () => { if (document.hidden) videoRef.current?.pause(); };
+    document.addEventListener("visibilitychange", pauseOnHide);
+    return () => document.removeEventListener("visibilitychange", pauseOnHide);
+  }, []);
 
   // The cutscene takes the single audio slot: when it starts, the music
   // player of the book and the built-in player stop.
@@ -1191,6 +1209,9 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
   const [isFull, setIsFull] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const panFrame = useRef(0);
+  const pendingPan = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => () => { if (panFrame.current) cancelAnimationFrame(panFrame.current); }, []);
   const listKey = items.map(item => item.url).join("|");
   const [saveState, setSaveState] = useState("");
 
@@ -1218,7 +1239,17 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
 
   const active = items[Math.min(idx, Math.max(0, items.length - 1))];
   const activeVideoUrl = active?.kind === "video" ? active.url : "";
-  const videoCached = useCachedMedia(activeVideoUrl || undefined);
+  const [original, setOriginal] = useState("");
+  useEffect(() => { setOriginal(""); }, [active?.url]);
+  const originalRequested = !lightweight || (!!active && original === active.url);
+  // JPEGs are always still. GIF, WebP and PNG can contain animation: keep
+  // their originals in Full instead of silently turning them into a photo.
+  const fittedPhoto = !lightweight && active?.kind === "image" && /[.]jpe?g$/i.test(mediaFileName(active.url))
+    && !isFull && zoom <= 1 && original !== active.url;
+  const stillImage = !originalRequested || fittedPhoto;
+  const videoCached = useCachedMedia(originalRequested ? activeVideoUrl || undefined : undefined);
+  useEffect(() => () => releaseAudio(VIDEO_OWNER), []);
+  useEffect(() => { releaseAudio(VIDEO_OWNER); }, [activeVideoUrl, originalRequested]);
   useEffect(() => { setVideoFallback(false); }, [activeVideoUrl]);
   const videoSrc = videoFallback || videoCached.state === "failed" ? activeVideoUrl : videoCached.src;
 
@@ -1240,14 +1271,31 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
   };
   const onDragMove = (e: React.MouseEvent) => {
     if (!isDragging || !dragRef.current) return;
-    setPan({
+    pendingPan.current = {
       x: dragRef.current.panX + (e.clientX - dragRef.current.x),
       y: dragRef.current.panY + (e.clientY - dragRef.current.y),
+    };
+    if (panFrame.current) return;
+    panFrame.current = requestAnimationFrame(() => {
+      panFrame.current = 0;
+      if (pendingPan.current) setPan(pendingPan.current);
+      pendingPan.current = null;
     });
   };
-  const endDrag = () => { setIsDragging(false); dragRef.current = null; };
+  const endDrag = () => {
+    setIsDragging(false);
+    dragRef.current = null;
+    if (panFrame.current) cancelAnimationFrame(panFrame.current);
+    panFrame.current = 0;
+    if (pendingPan.current) setPan(pendingPan.current);
+    pendingPan.current = null;
+  };
 
-  const mediaEl = () => !active ? null : active.kind === "video" ? (
+  const mediaEl = () => !active ? null : active.kind === "video" && !originalRequested ? (
+    <div style={{ display: "grid", placeItems: "center", height: "100%" }}>
+      <button type="button" className="btn btn-accent" onClick={() => setOriginal(active.url)}>Load video</button>
+    </div>
+  ) : active.kind === "video" ? (
     <video
       key={active.url}
       src={videoSrc || undefined}
@@ -1263,14 +1311,15 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
     <CachedImage
       key={active.url}
       url={active.url}
+      thumbnail={stillImage} staticOnly={!originalRequested} requireStill={stillImage} previewSize={lightweight ? 512 : 1024}
       alt={`${name} media ${idx + 1}`}
       style={{
         width: "100%",
         height: "100%",
         objectFit: "contain",
-        transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+        transform: zoom === 1 && pan.x === 0 && pan.y === 0 ? undefined : `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
         transformOrigin: "center center",
-        transition: isDragging ? "none" : "transform .12s ease-out",
+        transition: isDragging || lightweight ? "none" : "transform .12s ease-out",
         userSelect: "none",
       }}
     />
@@ -1279,8 +1328,10 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
   const controlsRow = (fullscreen: boolean) => (
     <div style={{
       position: "absolute", top: 10, right: 10, display: "flex", gap: 6, zIndex: 10,
-      background: "rgba(10,8,20,.72)", padding: "4px 6px", borderRadius: 4, backdropFilter: "blur(4px)",
+      background: "#151123", padding: "4px 6px", borderRadius: 4,
     }}>
+      {active?.kind === "image" && stillImage && <button className="btn" type="button"
+        style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => setOriginal(active.url)}>Load original</button>}
       {active?.kind === "image" && <>
         <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => setZoom(z => Math.max(0.5, Number((z - 0.25).toFixed(2))))}>−</button>
         <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{Math.round(zoom * 100)}%</button>
@@ -1296,8 +1347,8 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
   const captionRow = () => !items.length ? null : (
     <div style={{
       position: "absolute", bottom: 10, left: 10, right: 10, display: "flex", justifyContent: "space-between",
-      alignItems: "center", background: "rgba(10,8,20,.72)", padding: "4px 10px", borderRadius: 4, fontSize: 12,
-      backdropFilter: "blur(4px)", color: "var(--text-secondary)", pointerEvents: "auto",
+      alignItems: "center", background: "#151123", padding: "4px 10px", borderRadius: 4, fontSize: 12,
+       color: "var(--text-secondary)", pointerEvents: "auto",
     }}>
       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         <b style={{ color: accent }}>{ROLE_LABELS[active.role]}</b>
@@ -1316,11 +1367,14 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
   return (
     <div>
       {items.length > 0 && (
-        <div className="book-panel" style={{ position: "relative", background: "rgba(0,0,0,.35)", overflow: "hidden", height: 340, cursor: active.kind === "image" && zoom > 1 ? "grab" : "default", borderRadius: 0 } as React.CSSProperties}
-          onWheel={onWheel} onMouseDown={onDragStart} onMouseMove={onDragMove} onMouseUp={endDrag} onMouseLeave={endDrag}>
-          {mediaEl()}
-          {controlsRow(false)}
-          {captionRow()}
+        <div style={{ height: 340 }}>
+          <div className="book-panel book-media-stage" data-fullscreen={isFull || undefined}
+            style={{ cursor: active.kind === "image" && zoom > 1 ? "grab" : "default" }}
+            onWheel={onWheel} onMouseDown={onDragStart} onMouseMove={onDragMove} onMouseUp={endDrag} onMouseLeave={endDrag}>
+            {mediaEl()}
+            {controlsRow(isFull)}
+            {captionRow()}
+          </div>
         </div>
       )}
 
@@ -1342,7 +1396,7 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
 
       {musicUrl && (
         <div className="book-panel" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 0 } as React.CSSProperties}>
-          <AudioPlayer url={musicUrl} fileLabel={musicFile} accent={accent} source={source} sourceName={String(name || "")} />
+          <AudioPlayer lightweight={lightweight} url={musicUrl} fileLabel={musicFile} accent={accent} source={source} sourceName={String(name || "")} />
         </div>
       )}
 
@@ -1356,7 +1410,7 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
               title={item.caption}
               style={{ padding: 0, position: "relative", border: i === idx ? `2px solid ${accent}` : "2px solid transparent", background: "rgba(255,255,255,.06)", cursor: "pointer", lineHeight: 0, borderRadius: "4px", overflow: "hidden" }}
             >
-              {item.kind === "video" ? <div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} /> : <CachedThumb url={item.url} alt={item.caption} staticOnly
+              {item.kind === "video" ? <div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} /> : <CachedThumb url={item.url} alt={item.caption} staticOnly requireStill={lightweight}
                 placeholder={<div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} />}
                 style={{ width: "100%", height: 84, objectFit: "cover", background: "rgba(255,255,255,.05)" }} />}
               <span style={{ position: "absolute", top: 3, left: 3, fontSize: 8.5, letterSpacing: ".05em", textTransform: "uppercase", padding: "1px 5px", borderRadius: 3, background: "rgba(10,8,20,.78)", color: accent, fontWeight: 600, lineHeight: 1.5 }}>
@@ -1373,21 +1427,6 @@ function AuraMediaViewer({ images, videoUrl, videoKind, aftermathVideos = [], cu
         </div>
       )}
 
-      {isFull && (
-        <div
-          onClick={() => setIsFull(false)}
-          style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.94)", padding: 20 }}
-        >
-          <div style={{ position: "relative", width: "100%", height: "100%" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}
-              onWheel={onWheel} onMouseDown={onDragStart} onMouseMove={onDragMove} onMouseUp={endDrag} onMouseLeave={endDrag}>
-              {mediaEl()}
-            </div>
-            {controlsRow(true)}
-            {captionRow()}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1424,15 +1463,14 @@ function BookList({ entries, section, selected, onSelect, loading }: {
   entries: [string, Entry][]; section: string; selected: string | null; onSelect: (name: string) => void; loading?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [scrollTop, setScrollTop] = useState(0);
+  const [firstRow, setFirstRow] = useState(0);
   const scrollRaf = useRef(0);
 
-  const onScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    const value = e.currentTarget.scrollTop;
+  const onScroll = useCallback(() => {
     if (scrollRaf.current) return;
     scrollRaf.current = window.requestAnimationFrame(() => {
       scrollRaf.current = 0;
-      setScrollTop(value);
+      setFirstRow(Math.floor((scrollRef.current?.scrollTop ?? 0) / LIST_ROW_HEIGHT));
     });
   }, []);
   useEffect(() => () => { if (scrollRaf.current) window.cancelAnimationFrame(scrollRaf.current); }, []);
@@ -1440,13 +1478,13 @@ function BookList({ entries, section, selected, onSelect, loading }: {
   // A new filtered dataset (section / search / category change) resets the
   // scroll position so the window math starts from the top.
   useEffect(() => {
-    setScrollTop(0);
+    setFirstRow(0);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [section, entries]);
 
   const total = entries.length;
-  const startIdx = Math.max(0, Math.floor(scrollTop / LIST_ROW_HEIGHT) - LIST_OVERSCAN);
-  const endIdx = Math.min(total, Math.ceil((scrollTop + LIST_VIEWPORT) / LIST_ROW_HEIGHT) + LIST_OVERSCAN);
+  const startIdx = Math.max(0, firstRow - LIST_OVERSCAN);
+  const endIdx = Math.min(total, firstRow + Math.ceil(LIST_VIEWPORT / LIST_ROW_HEIGHT) + LIST_OVERSCAN + 1);
   const visible = entries.slice(startIdx, endIdx);
 
   return (
@@ -1477,7 +1515,7 @@ function Fact({ label, value }: { label: string; value: any }) {  // No inline b
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <div style={{ marginTop: 16 }}>
+  return <div className="book-section" style={{ marginTop: 16 }}>
     <h4 style={{ color: "#a78bfa", margin: "0 0 6px", letterSpacing: ".06em", fontSize: 12, textTransform: "uppercase", fontWeight: 600 }}>{title}</h4>
     <div className="book-panel" style={{ padding: "12px 14px" }}>{children}</div>
   </div>;

@@ -1,5 +1,10 @@
 from collections import deque
 from io import BytesIO
+import re
+
+from .field_input import select_field_text
+from .defaults import DEFAULT_CONFIG
+from .diagnostics import redact_log
 
 from .base_support import *
 
@@ -27,10 +32,71 @@ class RemoteMixin:
         "idle_start": ("auto_start_on_idle", "Auto start - starts the macro after a long idle"),
         "fishing_rejoin": ("fishing_failsafe_rejoin", "Fishing failsafe - rejoins after two missed routes"),
         "nonvip": ("non_vip_movement_path", "Non-VIP walking speed - slows the recorded paths down"),
+        "quest_board": ("quest_board_enabled", "Quest Board - check the board and process quests"),
+        "memory_match": ("memory_match_enabled", "Memory Match - play the minigame when ready"),
+        "daily_checkin": ("collect_daily_event_checkin", "Daily Check-In - collect the daily reward"),
+        "jake": ("enable_jake_craft", "Auto Jake Craft - run the configured workshop routine"),
+        "low_graphics": ("min_graphics_on_reconnect", "Minimum graphics after reconnect"),
     }
     REMOTE_POP_BIOMES = {
         "autopop_glitched": "GLITCHED", "autopop_cyberspace": "CYBERSPACE", "autopop_dreamspace": "DREAMSPACE",
     }
+
+    # command name -> (config key, panel label, minimum, maximum, decimal places)
+    REMOTE_SETTINGS = {
+        "jake_interval": ("jake_craft_interval_min", "Jake craft interval (minutes)", 1, 1440, 0),
+        "idle_timeout": ("auto_start_idle_minutes", "Idle timeout (minutes)", 1, 1440, 0),
+        "fishing_speed": ("fishing_playback_multiplier", "Fishing path multiplier", 1, 2, 2),
+    }
+
+    def remote_settings_help(self) -> str:
+        lines = []
+        for name, (key, label, low, high, _) in self.REMOTE_SETTINGS.items():
+            value = self.config.get(key, DEFAULT_CONFIG[key])
+            lines.append(f"`{name}`: {value} ({low}–{high}) — {label}")
+        return "\n".join(lines)
+
+    def remote_setting_value(self, name, value=None):
+        """Return a known setting and a value safe to write, or raise ValueError."""
+        name = str(name or "").strip().lower()
+        field = self.REMOTE_SETTINGS.get(name)
+        if field is None:
+            raise ValueError("Unknown setting. Run /set to list supported names.")
+        key, label, low, high, digits = field
+        if value is None:
+            return key, self.config.get(key, DEFAULT_CONFIG[key])
+        raw = str(value).strip()
+        pattern = r"[0-9]{1,4}(?:\.[0-9]{1,2})?" if digits else r"[0-9]{1,4}"
+        if len(raw) > 8 or not re.fullmatch(pattern, raw):
+            raise ValueError(f"{label} must be a {'number (up to two decimals)' if digits else 'whole number'} from {low} to {high}.")
+        amount = float(raw) if digits else int(raw)
+        if not low <= amount <= high:
+            raise ValueError(f"{label} must be from {low} to {high}.")
+        return key, amount
+
+    def _save_remote_changes(self, changes):
+        hook = getattr(self, "on_remote_save_config", None)
+        if callable(hook):
+            result = hook(changes)
+            if result is False or isinstance(result, dict) and result.get("success") is False:
+                raise RuntimeError("The settings could not be saved.")
+        else:
+            from .config import save_config as core_save_config
+            if core_save_config(changes) is False:
+                raise OSError("Could not write EndSol settings.")
+            self.config.update(changes)
+
+    def remote_set_value(self, name, value):
+        try:
+            key, amount = self.remote_setting_value(name, value)
+        except ValueError as exc:
+            return False, str(exc)
+        try:
+            self._save_remote_changes({key: amount})
+        except Exception as exc:
+            self.error_logging(exc, "Could not save a remote setting.")
+            return False, "Could not save the setting."
+        return True, f"{name} is now {amount}."
 
     def remote_feature_list(self) -> list[tuple[str, str, bool]]:
         """(name, description, current state) of every switchable feature."""
@@ -90,14 +156,14 @@ class RemoteMixin:
             settings = dict(settings) if isinstance(settings, dict) else {}
             settings[biome] = {**entry, "enabled": new}
             changes = {"auto_pop_biomes": settings}
-        hook = getattr(self, "on_remote_save_config", None)
         try:
-            if callable(hook):
-                hook(changes)
+            patch_save = getattr(self, "on_remote_save_patch", None)
+            if biome and callable(patch_save):
+                result = patch_save({"auto_pop_biomes": {biome: {"enabled": new}}})
+                if result is False or isinstance(result, dict) and result.get("success") is False:
+                    raise RuntimeError("The settings could not be saved.")
             else:
-                from .config import save_config as core_save_config
-                core_save_config(changes)
-                self.config.update(changes)
+                self._save_remote_changes(changes)
         except Exception as exc:
             self.error_logging(exc, "Could not save a remote feature switch.")
             return False, f"Could not update {wanted}."
@@ -111,11 +177,11 @@ class RemoteMixin:
             if not os.path.exists(path):
                 return []
             with open(path, "r", encoding="utf-8", errors="ignore") as fh:
-                return list(deque((line.rstrip("\r\n") for line in fh if line.strip()), maxlen=count))
+                return list(deque((redact_log(line.rstrip("\r\n")) for line in fh if line.strip()), maxlen=count))
         except Exception:
             try:
                 log = list(getattr(self, "logs", []) or [])
-                return [str(ln) for ln in log[-count:]]
+                return [redact_log(ln) for ln in log[-count:]]
             except Exception:
                 return []
 
@@ -374,29 +440,67 @@ class RemoteMixin:
                     await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                     return
 
+                result_style = {
+                    "done": ("Command completed", 0x2ECC71),
+                    "requested": ("Request accepted", 0x00AAFF),
+                    "error": ("Command failed", 0xE67E22),
+                    "cancelled": ("Command not run", 0xE67E22),
+                    "unknown": ("Command finished", 0x5865F2),
+                    "pending": ("Command still pending", 0xE67E22),
+                }
+
                 offline = getattr(self, "_offline_watch_active", False)
                 waiting = self.reconnecting_state or offline
                 if control and (not self.detection_running or (name == "stop" and waiting)):
                     await ctx.response.defer(ephemeral=True)
                     try:
                         result = await asyncio.to_thread(action)
-                        if isinstance(result, tuple):
-                            ok, message = result
-                        elif isinstance(result, dict) and result.get("success") is False:
-                            ok, message = False, result.get("error") or "The command could not run."
-                        else:
-                            ok, message = True, "Command accepted."
+                        status, message = self._remote_command_result(name, result)
                     except Exception as exc:
                         self.error_logging(exc, f"Remote Control: {name}")
-                        ok, message = False, "The command failed. See the macro log."
-                    await _notice(ctx, "Remote Control", message, 0x00AAFF if ok else 0xFFAA00, ephemeral=True)
+                        status, message = "error", "The command failed. See /logs for details."
+                    title, color = result_style[status]
+                    await _notice(ctx, title, message, color, ephemeral=True)
                     return
 
+                result_loop = asyncio.get_running_loop()
+                result_future = result_loop.create_future()
+
+                def deliver(outcome):
+                    def resolve():
+                        if not result_future.done():
+                            result_future.set_result(outcome)
+                    try:
+                        result_loop.call_soon_threadsafe(resolve)
+                    except RuntimeError:
+                        pass  # The bot was shut down while the macro was running.
+
                 ok, message = self._schedule_remote_action(
-                    name, action, priority=priority, coalesce=coalesce, requires_game=not control,
+                    name, action, priority=priority, coalesce=coalesce, requires_game=not control, on_result=deliver,
                 )
                 await _notice(ctx, "Command queued" if ok else "Command unavailable", message,
                               0x00AAFF if ok else 0xFFAA00, ephemeral=True)
+                if not ok:
+                    result_future.cancel()
+                    return
+
+                async def show_result():
+                    try:
+                        status, detail = await asyncio.wait_for(result_future, timeout=14 * 60)
+                    except asyncio.TimeoutError:
+                        status, detail = "pending", "No result yet. Check /logs for the eventual outcome."
+                    if not _check_auth(ctx):
+                        status, detail = "cancelled", "The remote owner changed before the result could be shown."
+                    title, color = result_style[status]
+                    embed = discord.Embed(title=title, description=f"/{name.replace(':', ' ')}: {detail}"[:4000], color=color)
+                    try:
+                        await ctx.edit_original_response(embed=embed)
+                    except Exception:
+                        self.append_log(f"[Remote] Could not update Discord with the result of {name}.")
+
+                # The worker may finish immediately or only at a fishing boundary.
+                # Keep the initial reply first and edit it from the Discord loop.
+                asyncio.create_task(show_result())
 
             @bot.tree.command(name="start", description="Start the macro (biome detection)")
             async def start_macro(ctx: discord.Interaction):
@@ -504,6 +608,28 @@ class RemoteMixin:
                 except Exception:
                     pass
 
+            @bot.tree.command(name="set", description="List, read or change supported macro settings")
+            async def set_value(ctx: discord.Interaction, setting: str = "", value: str = ""):
+                if not _check_auth(ctx):
+                    await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                    return
+                name = str(setting).strip().lower()
+                raw = str(value).strip()
+                if not name:
+                    await _notice(ctx, "Macro settings",
+                                  "Use `/set setting:<name> value:<number>` to change a setting.\n\n"
+                                  + self.remote_settings_help(), ephemeral=True)
+                    return
+                try:
+                    _, current = self.remote_setting_value(name, raw or None)
+                except ValueError as exc:
+                    await _notice(ctx, "Setting unavailable", str(exc), 0xFFAA00, ephemeral=True)
+                    return
+                if not raw:
+                    await _notice(ctx, "Macro setting", f"{name}: {current}", ephemeral=True)
+                    return
+                await _submit(ctx, "set", lambda: self.remote_set_value(name, raw), control=True)
+
             @bot.tree.command(name="logs", description="Send the last lines of the macro log")
             async def show_logs(ctx: discord.Interaction, lines: str = str(REMOTE_LOG_DEFAULT_LINES)):
                 try:
@@ -520,10 +646,10 @@ class RemoteMixin:
                     if len(body) > 3800:
                         embed.description = "The requested lines are attached."
                         file = discord.File(BytesIO(body.encode("utf-8")), filename="macro-log.txt")
-                        await ctx.response.send_message(embed=embed, file=file)
+                        await ctx.response.send_message(embed=embed, file=file, ephemeral=True)
                     else:
                         embed.description = "```\n" + body + "\n```"
-                        await ctx.response.send_message(embed=embed)
+                        await ctx.response.send_message(embed=embed, ephemeral=True)
                 except Exception:
                     pass
 
@@ -600,7 +726,8 @@ class RemoteMixin:
                     if not _check_auth(ctx):
                         await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
                         return
-                    cmds = getattr(self, "_help_command_list", [])
+                    cmds = [*getattr(self, "_help_command_list", []),
+                            ("set", "[setting] [value]", "List, read or change supported numeric settings.")]
                     per = 6
                     total = (len(cmds) + per - 1) // per if cmds else 1
                     p = max(1, min(page, total))
@@ -752,7 +879,29 @@ class RemoteMixin:
             except Exception:
                 pass
 
-    def _schedule_remote_action(self, name, action, *, priority=3, coalesce=False, requires_game=True):
+    @staticmethod
+    def _remote_command_result(name, result):
+        from .diagnostics import redact_log
+
+        if isinstance(result, tuple) and len(result) == 2:
+            ok, message = result
+        elif isinstance(result, dict) and "success" in result:
+            ok = result["success"]
+            message = result.get("message") or result.get("error")
+        else:
+            ok, message = (result if isinstance(result, bool) else None), None
+
+        detail = redact_log(str(message)) if message else ""
+        if ok is False:
+            return "error", detail or "The action did not run. See /logs for details."
+        if ok is True:
+            status = "requested" if name in {"rejoin", "use", "equip_aura", "reroll", "restart"} or name.startswith("screenshot") else "done"
+            return status, detail or "The action ran."
+        if name in {"start", "restart"}:
+            return "requested", "The macro start was requested. Check /status to confirm it is running."
+        return "unknown", detail or "The macro has returned from the command, but its result was not verified. See /logs."
+
+    def _schedule_remote_action(self, name, action, *, priority=3, coalesce=False, requires_game=True, on_result=None):
         if not self.detection_running:
             return False, "Start the macro first."
         if (self.reconnecting_state or getattr(self, "_offline_watch_active", False)
@@ -765,29 +914,43 @@ class RemoteMixin:
         owner_id = self.config.get("remote_allowed_user_id")
         reconnect_generation = getattr(self, "_reconnect_generation", 0)
 
+        def report(status, message):
+            if on_result is not None:
+                on_result((status, message))
+
         def run():
             if (not self.remote_worker_running or self.remote_bot_thread is not bot_thread
                     or self.config.get("remote_allowed_user_id") != owner_id or not self.detection_running):
+                report("cancelled", "The macro stopped or the remote session changed.")
                 return False
             if name == "rejoin" and getattr(self, "_reconnect_generation", 0) != reconnect_generation:
                 self.append_log("[Remote] Rejoin skipped: Roblox already went through a reconnect.")
+                report("cancelled", "Roblox already reconnected before the queued command.")
                 return False
             if requires_game and not self._game_ready_for_actions():
                 self.append_log(f"[Remote] {name} skipped: Roblox is not in the game.")
+                report("cancelled", "Roblox is not in the game.")
                 return False
             self._remote_running = True
             try:
                 result = action()
+                status, detail = self._remote_command_result(name, result)
+                report(status, detail)
                 if isinstance(result, tuple):
                     ok, message = result
-                    self.append_log(f"[Remote] {message}")
-                    return ok
+                    self.append_log(f"[Remote] {detail}")
+                    return ok if name not in {"set", "toggle"} else False
                 if result is not False:
                     self.append_log(f"[Remote] {name} finished.")
                 return result
+            except Exception:
+                report("error", "The command failed. See /logs for details.")
+                raise
             finally:
                 self._remote_running = False
 
+        if on_result is not None:
+            run._on_action_discarded = lambda reason: report("cancelled", reason)
         if not scheduler.enqueue_action(run, name=f"remote:{name}", priority=priority, coalesce=coalesce):
             return False, "This action is unavailable in the current mode."
         if self.is_fishing_mode_enabled():
@@ -798,7 +961,10 @@ class RemoteMixin:
         callback = getattr(self, f"on_remote_{action}", None)
         if not callable(callback):
             return False, "The macro core is not ready."
-        return callback()
+        result = callback()
+        if result is None and action == "stop" and not self.detection_running:
+            return True, "The macro stopped."
+        return result
 
     def _remote_close_roblox(self):
         result = self._remote_control("stop")
@@ -864,18 +1030,33 @@ class RemoteMixin:
             return False
         self.activate_roblox_window()
         time.sleep(0.35)
-        if not self._remote_input_ready():
+        hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        if not hwnd or not self._remote_input_ready(hwnd):
             self.append_log("[Remote] Action skipped: Roblox did not take focus.")
             return False
-        return True
+        return hwnd
 
-    def _remote_input_ready(self):
-        return self.detection_running and not self.reconnecting_state and self.is_roblox_focused()
+    def _remote_input_ready(self, hwnd=None):
+        try:
+            return (self.detection_running and not self.reconnecting_state
+                    and self.is_roblox_focused()
+                    and (hwnd is None or win32gui.GetForegroundWindow() == hwnd))
+        except Exception:
+            return False
 
-    def _remote_type_search(self, point, value):
-        self.Global_MouseClick(*point)
-        autoit.send("^{a}")
+    def _remote_click(self, hwnd, point):
+        return (self._remote_input_ready(hwnd) and self.Global_MouseClick(*point)
+                and self._remote_input_ready(hwnd))
+
+    def _remote_type_search(self, hwnd, point, value):
+        if not self._remote_click(hwnd, point):
+            return False
+        if not select_field_text(autoit.send, lambda: self._remote_input_ready(hwnd)):
+            return False
+        if not self._remote_input_ready(hwnd):
+            return False
         autoit.send(value, 1)
+        return True
 
     def remote_use_item(self, item_name, amount):
         item_name = " ".join(str(item_name).split())
@@ -886,34 +1067,40 @@ class RemoteMixin:
             return False, "This item moves the character away from Jake's Workshop."
         keys = ("inventory_menu", "items_tab", "search_bar", "first_item_inventory_slot_pos",
                 "amount_box", "use_button", "inventory_close_button")
-        if not self._remote_begin_inventory_action(*keys):
-            return False
+        hwnd = self._remote_begin_inventory_action(*keys)
+        if not hwnd:
+            return False, "Roblox did not take focus or calibration is missing."
         menu, items, search, slot, amount_box, use, close = (self.config[key] for key in keys)
         delay = max(0, int(self.config.get("inventory_click_delay") or 0)) / 1000
-        self.Global_MouseClick(*menu)
+        if not self._remote_click(hwnd, menu):
+            return False, "Inventory could not be opened safely."
         try:
             time.sleep(0.4 + delay)
-            if not self._remote_input_ready():
-                return
-            self.Global_MouseClick(*items)
+            if not self._remote_input_ready(hwnd):
+                return False, "Roblox lost focus."
+            if not self._remote_click(hwnd, items):
+                return False, "The Items tab could not be selected safely."
             time.sleep(0.4 + delay)
-            self._remote_type_search(search, item_name)
+            if not self._remote_type_search(hwnd, search, item_name):
+                return False, "Item search was interrupted."
             time.sleep(0.65 + delay)
-            if not self._remote_input_ready():
-                return
-            if not self._ocr_first_slot_matches(item_name):
+            if not self._remote_input_ready(hwnd):
+                return False, "Roblox lost focus."
+            if not self._ocr_first_slot_matches(item_name, strict=True):
                 self.append_log("[Remote] Item search could not be confirmed.")
-                return
-            self.Global_MouseClick(*slot)
+                return False, "Item search could not be confirmed."
+            if not self._remote_click(hwnd, slot):
+                return False, "Item selection was interrupted."
             time.sleep(0.35 + delay)
-            self._remote_type_search(amount_box, str(amount))
+            if not self._remote_type_search(hwnd, amount_box, str(amount)):
+                return False, "Amount entry was interrupted."
             time.sleep(0.2 + delay)
-            if self._remote_input_ready():
-                self.Global_MouseClick(*use)
-                time.sleep(0.35)
+            if not self._remote_click(hwnd, use):
+                return False, "The Use action could not be sent safely."
+            time.sleep(0.35)
+            return True, "Use was sent to Roblox; consumption was not verified."
         finally:
-            if self._remote_input_ready():
-                self.Global_MouseClick(*close)
+            if self._remote_click(hwnd, close):
                 time.sleep(0.3)
 
     def remote_equip_aura(self, aura_name):
@@ -921,52 +1108,53 @@ class RemoteMixin:
         if not aura_name or len(aura_name) > 150:
             return False, "Enter an aura name."
         keys = ("aura_menu", "aura_search_bar", "first_aura_slot_pos", "equip_aura_button", "inventory_close_button")
-        if not self._remote_begin_inventory_action(*keys):
-            return False
+        hwnd = self._remote_begin_inventory_action(*keys)
+        if not hwnd:
+            return False, "Roblox did not take focus or calibration is missing."
         menu, search, slot, equip, close = (self.config[key] for key in keys)
         step = 0.67 + max(0, int(self.config.get("inventory_click_delay") or 0)) / 1000
-        self.Global_MouseClick(*menu)
+        if not self._remote_click(hwnd, menu):
+            return False, "Inventory could not be opened safely."
         try:
             time.sleep(step)
-            if not self._remote_input_ready():
-                return
-            self._remote_type_search(search, aura_name)
+            if not self._remote_input_ready(hwnd):
+                return False, "Roblox lost focus."
+            if not self._remote_type_search(hwnd, search, aura_name):
+                return False, "Aura search was interrupted."
             time.sleep(step)
+            if not self._remote_input_ready(hwnd):
+                return False, "Roblox lost focus."
             autoit.send("{ENTER}")
             time.sleep(step)
-            if not self._remote_input_ready():
-                return
+            if not self._remote_input_ready(hwnd):
+                return False, "Roblox lost focus."
             autoit.mouse_move(*slot, speed=3)
             time.sleep(step)
+            if not self._remote_input_ready(hwnd):
+                return False, "Roblox lost focus."
             autoit.mouse_wheel("up", 42)
             time.sleep(step)
-            self.Global_MouseClick(*slot)
+            if not self._remote_click(hwnd, slot):
+                return False, "Aura selection was interrupted."
             time.sleep(step)
-            if self._remote_input_ready():
-                self.Global_MouseClick(*equip)
-                time.sleep(step)
+            if not self._remote_click(hwnd, equip):
+                return False, "The Equip action could not be sent safely."
+            time.sleep(step)
+            return True, "Equip was sent to Roblox; the change was not verified in the game."
         finally:
-            if self._remote_input_ready():
-                self.Global_MouseClick(*close)
+            if self._remote_click(hwnd, close):
                 time.sleep(0.3)
 
     def remote_take_and_send_screenshot(self):
         from .config import APPDATA_BASE
-        from .coordinates import get_client_rect_screen
-        from . import multi_instance
-        from PIL import ImageGrab
+        from .coordinates import capture_roblox_client
 
         if not self.get_webhook_list():
             return False, "Configure a screenshot webhook first."
         hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
         if not hwnd:
             return False, "Roblox window unavailable."
-        rect = get_client_rect_screen(hwnd)
-        if rect and win32gui.GetForegroundWindow() == hwnd:
-            x, y, width, height = rect
-            image = ImageGrab.grab(bbox=(x, y, x + width, y + height), all_screens=True)
-        else:
-            image = multi_instance.capture_window_image(hwnd)
+        image = capture_roblox_client(hwnd)
         if image is None:
             return False, "Roblox window could not be captured."
         images = APPDATA_BASE / "images"
@@ -974,6 +1162,7 @@ class RemoteMixin:
         path = images / f"remote_screenshot_{time.time_ns()}.png"
         image.save(path)
         self._send_remote_screenshots((str(path),))
+        return True, "Screenshot captured and handed off to the webhook sender. Delivery was not verified."
 
     def _remote_take_all_screenshots(self):
         from . import multi_instance
@@ -986,6 +1175,7 @@ class RemoteMixin:
         if not shots:
             return False, "No Roblox windows could be captured."
         self._send_remote_screenshots(tuple(shot["path"] for shot in shots))
+        return True, f"Captured {len(shots)} window(s) and handed them off to the webhook sender. Delivery was not verified."
 
     def _send_remote_screenshots(self, paths):
         def send():

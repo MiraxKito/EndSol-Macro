@@ -11,7 +11,6 @@ export const RU_P6: Record<string, string> = {
     "Mid Bar Color Sample": "Проба цвета полосы",
     "Coordinates are used as saved. Choose a preset that matches your Roblox window or calibrate it manually.":
         "Координаты используются как сохранены. Выберите пресет под своё окно Roblox или настройте точки вручную.",
-    "The Roblox window does not match the saved calibration.": "Окно Roblox не совпадает с сохранённой калибровкой.",
     "Discord IDs, comma-separated": "ID Discord через запятую",
     "Separate IDs with commas. Use & before a role ID, or paste a Discord mention.": "Разделяйте ID запятыми. Перед ID роли ставьте & или вставьте готовое упоминание Discord.",
     "Discord ping IDs": "Кого упоминать в Discord",

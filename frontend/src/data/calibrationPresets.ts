@@ -11,6 +11,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       1080
     ],
     "calibrations": {
+      "roblox_graphics_ocr_region": [560, 160, 800, 780],
       "amount_box": [
         566,
         577
@@ -73,8 +74,8 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         946
       ],
       "jester_exchange_button": [
-        638,
-        660
+        847,
+        942
       ],
       "merchant_dialogue_box": [
         768,
@@ -93,8 +94,8 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         613
       ],
       "jester_exchange_set_to_max_button": [
-        1220,
-        445
+        1593,
+        614
       ],
       "first_item_merchant_slot_pos": [
         952,
@@ -112,10 +113,10 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         52
       ],
       "item_name_ocr_pos": [
-        1104,
-        368,
-        369,
-        35
+        1106,
+        374,
+        390,
+        27
       ],
       "glitched_menu_button": [
         37,
@@ -224,6 +225,8 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         986
       ],
       "eden_contract_button": [705, 921],
+      "eden_contract_extra1_button": [0, 0],
+      "eden_contract_extra2_button": [0, 0],
       "inventory_menu": [
         32,
         515
@@ -310,7 +313,8 @@ export const BUILTIN_CALIBRATION_PRESETS = [
     "monitor": "1920x1080 (16:9), maximized Roblox, Windows taskbar visible",
     "client_rect": [0, 23, 1920, 1017],
     "calibrations": {
-      "amount_box": [568, 558],
+      "roblox_graphics_ocr_region": [560, 175, 800, 724],
+      "amount_box": [566, 570],
       "claim_quest_button": [626, 759],
       "collections_button": [33, 443],
       "exit_collections_button": [383, 142],
@@ -332,10 +336,10 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "autobuy_set_to_max_button": [1337, 602],
       "jester_exchange_set_to_max_button": [1589, 602],
       "first_item_merchant_slot_pos": [963, 711],
-      "second_item_merchant_slot_pos": [1150, 710],
+      "second_item_merchant_slot_pos": [0, 0],
       "merchant_close_button": [1809, 338],
       "merchant_name_ocr_pos": [747, 672, 197, 44],
-      "item_name_ocr_pos": [1106, 364, 256, 30],
+      "item_name_ocr_pos": [1106, 366, 390, 27],
       "glitched_menu_button": [37, 668],
       "glitched_settings_button": [961, 572],
       "glitched_buff_enable_button": [931, 641],
@@ -355,29 +359,32 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "fishing_shop_close_button": [1460, 275],
       "fishing_shop_first_fish": [833, 414],
       "fishing_shop_sell_all_button": [662, 780],
-      "fishing_confirm_sell_all_button": [831, 595],
+      "fishing_confirm_sell_all_button": [800, 615],
       "memory_match_grid_region": [780, 324, 528, 456],
       "memory_match_start_button": [958, 606],
       "memory_match_close_button": [962, 813],
       "autoroll_status_region": [686, 932, 140, 39],
       "autoroll_toggle_button": [753, 952],
       "eden_contract_button": [705, 890],
+      "eden_contract_extra1_button": [0, 0],
+      "eden_contract_extra2_button": [0, 0],
       "inventory_menu": [33, 495],
       "items_tab": [1271, 328],
       "search_bar": [809, 355],
       "first_item_inventory_slot_pos": [849, 463],
-      "use_button": [678, 557],
+      "use_button": [682, 570],
       "reconnect_start_button": [264, 927],
-      "first_item_slot_ocr_pos": [804, 417, 91, 86],
+      "first_item_slot_ocr_pos": [804, 421, 91, 90],
       "potion_items_tab": [1533, 234],
       "potion_search_bar": [1496, 276],
       "potion_first_potion_slot_pos": [1641, 365],
       "potion_recipe_button": [207, 795],
       "potion_auto_add_button": [409, 797],
+      "potion_auto_button": [409, 797],
       "daily_event_check_button": [962, 640],
       "daily_event_close_button": [1417, 383],
       "daily_event_popup_region": [480, 369, 958, 298],
-      "quest_board_ocr_region": [1520, 262, 341, 52],
+      "quest_board_ocr_region": [1512, 262, 362, 52],
       "quest_board_accept_button": [1603, 805],
       "quest_board_dismiss_button": [1780, 803],
       "quest_board_claim_button": [1603, 807],

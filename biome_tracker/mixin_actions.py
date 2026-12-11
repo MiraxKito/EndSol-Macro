@@ -1,9 +1,11 @@
+import asyncio
+from .field_input import select_field_text
 from .base_support import *
 from .defaults import DEFAULT_CONFIG
-from .coordinates import get_client_rect_screen, screenshot_region, valid_client_point
+from .coordinates import get_client_rect_screen, screenshot_region, valid_client_point, valid_client_region
 from .merchant import (
-    MERCHANT_ALERT_COOLDOWN, merchant_arrivals, merchant_dialogue_name, merchant_item_name, merchant_option_matches,
-    merchant_point_configured, merchant_shop_matches, new_merchant_arrival,
+    MERCHANT_ALERT_COOLDOWN, merchant_arrivals, merchant_dialogue_name, merchant_item_name,
+    merchant_point_configured, new_merchant_arrival,
 )
 import math
 import numpy as np
@@ -105,30 +107,22 @@ class ActionsMixin:
 
         return data
 
+    def _capture_game_for_notification(self):
+        from .coordinates import capture_roblox_client
+
+        window = self._preferred_main_hwnd(self._find_roblox_hwnds())
+        image = capture_roblox_client(window)
+        if image is None:
+            raise RuntimeError("Roblox client could not be captured.")
+        return image
+
     def is_roblox_focused(self):
         try:
             hwnd = win32gui.GetForegroundWindow()
-            if not hwnd: return False
-            try:
-                _, fg_pid = win32process.GetWindowThreadProcessId(hwnd)
-                if fg_pid:
-                    my_session = ctypes.c_ulong()
-                    ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(my_session))
-                    their_session = ctypes.c_ulong()
-                    ctypes.windll.kernel32.ProcessIdToSessionId(fg_pid, ctypes.byref(their_session))
-                    if my_session.value != their_session.value: return False
-            except Exception: pass
-            title = (win32gui.GetWindowText(hwnd) or "").lower()
-            if "roblox" in title: return True
-            try:
-                _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                if pid:
-                    proc = psutil.Process(pid)
-                    pname = (proc.name() or "").lower()
-                    if "roblox" in pname: return True
-            except Exception: pass
+            return (self._roblox_input_ready(hwnd)
+                    and hwnd == self._preferred_main_hwnd(self._find_roblox_hwnds()))
+        except Exception:
             return False
-        except Exception: return False
 
     def _owned_window_close_visible(self, point):
         from .coordinates import get_client_rect_screen, valid_client_point
@@ -173,7 +167,8 @@ class ActionsMixin:
             time.sleep(min(poll, remaining))
         return (self.detection_running
                 and not self._is_fishing_blocked()
-                and not bool(getattr(self, "auto_pop_state", False)))
+                and not bool(getattr(self, "auto_pop_state", False))
+                and self.is_roblox_focused())
 
     def daily_event_check_loop(self):
         """Claim Sol's Daily Check-In right after the daily reset.
@@ -274,7 +269,8 @@ class ActionsMixin:
             if not (isinstance(popup_region, (list, tuple)) and len(popup_region) == 4 and all(int(v) > 0 for v in popup_region[2:])):
                 self.append_log("[Daily Check-In] Daily Rewards OCR region is not calibrated; skipping.")
                 return {"success": False, "reason": "Daily Rewards OCR region is not calibrated (Macro Calibrations)."}
-            self.activate_roblox_window()
+            if not self.activate_roblox_window():
+                return {"success": False, "reason": "The Roblox window is not ready."}
 
             def _popup_visible():
                 text = self.extract_text_winocr(tuple(int(v) for v in popup_region)).lower()
@@ -381,6 +377,35 @@ class ActionsMixin:
 
     def _is_same_version(self, a, b):
         return self._normalize_version(a) == self._normalize_version(b)
+
+    @staticmethod
+    def _release_order(tag):
+        import re
+        # A fix follows its base release; hotfix and fix are aliases.
+        match = re.fullmatch(r"v?(\d{1,8})\.(\d{1,8})\.(\d{1,8})(?:-(?:hotfix|fix)(?:[-.]?(\d{1,8}))?)?",
+                             str(tag or "").strip(), flags=re.IGNORECASE | re.ASCII)
+        if not match:
+            return None
+        major, minor, patch, revision = match.groups()
+        fixed = "-" in match.group()
+        return int(major), int(minor), int(patch), fixed, int(revision or (1 if fixed else 0))
+
+    def _can_offer_release(self, tag):
+        candidate = self._release_order(tag)
+        installed = [self._release_order(current_ver), self._release_order(current_release_tag)]
+        if candidate is None or any(order is None for order in installed):
+            return False
+        return candidate > max(installed) and not self._release_already_applied(tag)
+
+    def _available_update(self):
+        release = self._fetch_latest_release()
+        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+            return None
+        tag = str(release.get("tag_name") or "").strip()
+        if not self._can_offer_release(tag):
+            return None
+        _, url = self._pick_update_exe_asset(release)
+        return {"version": tag, "url": url} if url else None
 
     def _release_already_applied(self, version):
         """True when this exact release was already installed.
@@ -748,32 +773,19 @@ class ActionsMixin:
         return False
 
     def check_for_updates(self):
-        current_version = current_ver
-
         try:
-            latest_release = self._fetch_latest_release()
-            if not latest_release:
-                return
-
-            latest_version = str(latest_release.get("tag_name", "")).strip()
-            if latest_version and not self._is_same_version(latest_version, current_version):
-                if self._is_this_build_the_release(latest_version):
-                    return
-                if self._release_already_applied(latest_version):
-                    return
-                asset_name, download_url = self._pick_update_exe_asset(latest_release)
-                if not download_url:
-                    return
-
-                if hasattr(self, "on_update_available") and callable(self.on_update_available):
-                    self.on_update_available(latest_version, download_url)
-
+            update = self._available_update()
+            callback = getattr(self, "on_update_available", None)
+            if update and callable(callback):
+                callback(update["version"], update["url"])
         except Exception as e:
             print(f"Failed to check for updates: {e}")
 
     def download_and_apply_update(self, download_url, version=""):
         try:
-            if not download_url:
+            # Recheck the selected release when the confirmation button is pressed.
+            update = self._available_update()
+            if not update or update["url"] != download_url or not self._is_same_version(update["version"], version):
                 if hasattr(self, "on_update_status") and callable(self.on_update_status):
                     self.on_update_status("failed")
                 return False
@@ -831,9 +843,11 @@ class ActionsMixin:
             if self._macro_busy_reason(include_scheduler=False, exclude="remote action"):
                 return
 
-            for _ in range(4):
-                self.activate_roblox_window()
-                time.sleep(0.35)
+            if not self.activate_roblox_window():
+                return
+            time.sleep(1.4)
+            if not self.is_roblox_focused():
+                return
 
             search_bar = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
             inventory_menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
@@ -863,7 +877,7 @@ class ActionsMixin:
                 screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
                 os.makedirs(screenshot_dir, exist_ok=True)
                 filename = os.path.join(screenshot_dir, f"inventory_screenshot_{int(time.time())}.png")
-                img = pyautogui.screenshot()
+                img = self._capture_game_for_notification()
                 img.save(filename)
                 if force:
                     threading.Thread(target=self.send_inventory_screenshot_webhook, args=(filename,), daemon=True).start()
@@ -935,11 +949,8 @@ class ActionsMixin:
             # A rare-biome reset MUST land on a properly sized, focused
             # client: if Roblox restarted small / minimized / in the wrong
             # window mode, fix it before sending Esc / R / Enter.
-            self.ensure_roblox_window_state(reason="rare biome reset")
-            if not self.is_roblox_focused():
-                self.activate_roblox_window()
-                if not self.is_roblox_focused():
-                    return False
+            if not self.ensure_roblox_window_state(reason="rare biome reset"):
+                return False
             if target_biome is not None and self.current_biome != target_biome:
                 return
             # Extra settle between the reset keys: on low-FPS clients the
@@ -947,8 +958,12 @@ class ActionsMixin:
             # lands on nothing.
             keyboard.press_and_release('esc')
             time.sleep(0.6)
+            if not self.is_roblox_focused():
+                return False
             keyboard.press_and_release('r')
             time.sleep(0.6)
+            if not self.is_roblox_focused():
+                return False
             keyboard.press_and_release('enter')
             return True
         except Exception as e:
@@ -1017,7 +1032,7 @@ class ActionsMixin:
                 screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
                 os.makedirs(screenshot_dir, exist_ok=True)
                 filename = os.path.join(screenshot_dir, f"quest_screenshot_{int(time.time())}.png")
-                img = pyautogui.screenshot()
+                img = self._capture_game_for_notification()
                 img.save(filename)
                 threading.Thread(target=self.send_quest_screenshot_webhook,
                                  args=(filename,), daemon=True).start()
@@ -1422,7 +1437,8 @@ class ActionsMixin:
             elif not due and (not target or target != biome or fired.get(path_id) == biome):
                 return
 
-        self.activate_roblox_window()
+        if not self.activate_roblox_window():
+            return
         hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
         rect = get_client_rect_screen(hwnd) if hwnd else None
         if not rect or win32gui.GetForegroundWindow() != hwnd:
@@ -1448,7 +1464,7 @@ class ActionsMixin:
 
         def can_run():
             return (self.detection_running and not self.reconnecting_state
-                    and win32gui.GetForegroundWindow() == hwnd
+                    and self._roblox_input_ready(hwnd)
                     and get_client_rect_screen(hwnd) == rect)
 
         return can_run() and replay_custom_events(events, rect, can_run, walk_multiplier)
@@ -1931,7 +1947,7 @@ class ActionsMixin:
             
             try:
                 if self.is_roblox_focused():
-                    x, y, w, h = int(chat_box_region[0]), int(chat_box_region[1]), int(chat_box_region[2]), int(chat_box_region[3])
+                    x, y, w, h = map(int, chat_box_region)
                     img = screenshot_region((x, y, w, h))
                     screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
                     os.makedirs(screenshot_dir, exist_ok=True)
@@ -2157,8 +2173,11 @@ class ActionsMixin:
             for _ in range(4):
                 if not self.detection_running:
                     return
-                self.activate_roblox_window()
+                if not self.activate_roblox_window():
+                    return
                 time.sleep(0.15)
+            if not self.is_roblox_focused():
+                return
             quest_menu = self.config.get("quest_menu", [0, 0])
             quest1 = self.config.get("quest1_button", [0, 0])
             quest2 = self.config.get("quest2_button", [0, 0])
@@ -2276,7 +2295,7 @@ class ActionsMixin:
                 if remaining <= 0:
                     break
                 time.sleep(min(0.05, remaining))
-            return self.detection_running
+            return self.detection_running and self.is_roblox_focused()
 
         try:
             # 1. Activate Roblox
@@ -2288,9 +2307,12 @@ class ActionsMixin:
                 if not self.detection_running:
                     print("[Eden Pathing] Aborted during activation: detection stopped")
                     return
-                self.activate_roblox_window()
+                if not self.activate_roblox_window():
+                    return
                 time.sleep(0.15)
 
+            if not self.is_roblox_focused():
+                return
             # 2. Reset Character
             print("[Eden Pathing] Resetting Character...")
             keyboard.press_and_release('esc')
@@ -2429,7 +2451,7 @@ class ActionsMixin:
                 self.activate_roblox_window()
                 time.sleep(0.15)
             hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
-            if not hwnd or win32gui.GetForegroundWindow() != hwnd:
+            if not self._roblox_input_ready(hwnd):
                 return
             rect = get_client_rect_screen(hwnd)
             if not rect:
@@ -2577,14 +2599,17 @@ class ActionsMixin:
             recipe_btn = self.config.get("potion_recipe_button", [0, 0])
             cancel_btn = self.config.get("potion_add_cancel_button", [0, 0])
 
-            self.activate_roblox_window()
-            if not self._potion_wait(0.5, cancelled): return False
+            if not self.activate_roblox_window() or not self._potion_wait(0.5, cancelled):
+                return False
+
+            def wait(seconds):
+                return self._potion_wait(seconds, cancelled) and self.is_roblox_focused()
 
             # Press F 4 times (open crafting menu)
             for _ in range(4):
-                if cancelled(): return False
+                if cancelled() or not self.is_roblox_focused(): return False
                 autoit.send("f")
-                if not self._potion_wait(0.45, cancelled): return False
+                if not wait(0.45): return False
 
             # Click items tab 5 times
             if tab_pos and any(tab_pos):
@@ -2597,14 +2622,15 @@ class ActionsMixin:
             if search_pos and any(search_pos):
                 if cancelled(): return False
                 if not self.Global_MouseClick(search_pos[0], search_pos[1]): return False
-                if not self._potion_wait(0.6 + inventory_click_delay + mouse_extra, cancelled): return False
-                autoit.send("^{a}")
-                if not self._potion_wait(key_delay + inventory_click_delay, cancelled): return False
+                if not wait(0.6 + inventory_click_delay + mouse_extra): return False
+                if not select_field_text(autoit.send, lambda: not cancelled() and self.is_roblox_focused()):
+                    return False
+                if not wait(key_delay + inventory_click_delay): return False
                 autoit.send("{BACKSPACE}")
-                if not self._potion_wait(key_delay + inventory_click_delay, cancelled): return False
+                if not wait(key_delay + inventory_click_delay): return False
                 if potion_name:
                     self._safe_type_text(potion_name)
-                    if not self._potion_wait(0.6 + inventory_click_delay, cancelled): return False
+                    if not wait(0.6 + inventory_click_delay): return False
                 autoit.send("{ENTER}")
                 if not self._potion_wait(1.5 + inventory_click_delay, cancelled): return False
 
@@ -2690,10 +2716,16 @@ class ActionsMixin:
         if not self._potion_prep_sequence(potion_name, _cancelled):
             return
 
+        hwnd = win32gui.GetForegroundWindow()
+        rect = get_client_rect_screen(hwnd)
+
+        def window_ready():
+            return self._roblox_input_ready(hwnd) and get_client_rect_screen(hwnd) == rect
+
         # ── Replay loop  ──
         overall_start = time.perf_counter()
 
-        while not _cancelled() and not self._potion_yield_pending():
+        while not _cancelled() and window_ready() and not self._potion_yield_pending():
             if stop_after is not None and time.perf_counter() - overall_start >= float(stop_after):
                 print("[Potion] Switching interval reached. Stopping for next potion.")
                 break
@@ -2725,6 +2757,8 @@ class ActionsMixin:
                         if _cancelled(): break
                     if _cancelled(): break
 
+                if not window_ready():
+                    break
                 typ = ev.get("type", "")
                 try:
                     if typ == "mouse_move":
@@ -2820,6 +2854,8 @@ class ActionsMixin:
         try:
             region = self.config.get("potion_auto_state_region") or []
             if len(region) != 4 or any(float(v) <= 0 for v in region[2:]):
+                return None
+            if not self.is_roblox_focused():
                 return None
             rgb = self._potion_region_mean_rgb(region)
             if rgb is None:
@@ -2971,10 +3007,10 @@ class ActionsMixin:
             if not self._feature_walk_prelude("PotionStation"):
                 return False
         else:
-            self.activate_roblox_window()
+            if not self.activate_roblox_window():
+                return False
             self._mm_prepare_camera_and_ui()
-        self.activate_roblox_window()
-        if not self._potion_wait(0.3, cancelled):
+        if not self.activate_roblox_window() or not self._potion_wait(0.3, cancelled):
             return False
         self.append_log("[Potion] Walking to the crafting station.")
         if not _replay_walk_path(events, lambda seconds: self._potion_wait(seconds, cancelled),
@@ -3054,7 +3090,7 @@ class ActionsMixin:
                     def can_reset():
                         return (station_window and self.detection_running
                                 and not getattr(self, "reconnecting_state", False)
-                                and win32gui.GetForegroundWindow() == station_window)
+                                and self._roblox_input_ready(station_window))
 
                     if can_reset():
                         from .fishing import _run_respawn_sequence
@@ -3337,7 +3373,7 @@ class ActionsMixin:
                 "The link you provided is not a valid Roblox link. It could be either a share link or a private server code link. "
                 "Please ensure the link is correct and try again.\n\n"
                 "Valid links should look like:\n"
-                "- Share link: https://www.roblox.com/share?code=1234567899abcdefxyz&type=Server\n"
+                "- Share link: https://www.roblox.com/share?code=<share-code>&type=Server\n"
                 "- Private server code link: https://www.roblox.com/games/15532962292/Sols-RNG?privateServerLinkCode=xxxxxxxx"
             )
             return
@@ -3481,7 +3517,10 @@ class ActionsMixin:
     OFFLINE_REJOIN_LIMIT = 4
     OFFLINE_STABLE_DELAY = 10.0      # gap between the quality probe rounds
     IN_GAME_PROBE_INTERVAL = 20.0    # client-state scan cadence while the client runs
-    IN_GAME_START_GRACE = 180.0      # load + Start window after start / rejoin
+    IN_GAME_START_GRACE = 180.0      # passive menu watchdog grace on macro start
+    RECONNECT_EQUIPPED_WAIT = 360.0
+    RECONNECT_MENU_DISCOVERY_GRACE = 30.0
+    MENU_AUTO_START_WAIT = 320.0     # five-minute countdown + time for Equipped
     IN_GAME_LOST_GRACE = 60.0        # sustained out-of-game time before acting
 
     def _rejoin_failed_reason(self, text):
@@ -3760,9 +3799,16 @@ class ActionsMixin:
                     self._offline_restart_allowed = False
             if not self.detection_running or self._offline_cancel.is_set():
                 return False
-            if self._resume_recovered_client() or self._run_reconnect_cycle():
+            if self._resume_recovered_client():
                 return True
-            if not self._offline_cancel.is_set() and self._offline_watch_active:
+            if self._mode_reconnect_is_parked():
+                return False
+            if self._run_reconnect_cycle():
+                return True
+            if self._mode_reconnect_is_parked():
+                return False
+            if (not self._offline_cancel.is_set() and self._offline_watch_active
+                    and not getattr(self, "_launcher_reconnect_blocked", False)):
                 self._offline_watch_retry = True
                 self.reconnecting_state = True
                 self.set_title_threadsafe(f"EndSol Macro {current_ver} (Waiting to rejoin)")
@@ -3782,6 +3828,306 @@ class ActionsMixin:
             time.sleep(min(0.5, remaining))
         return False
 
+    def _reconnect_launch_state(self):
+        from .reconnect_launcher import observe_launch_state
+
+        return observe_launch_state(psutil, win32gui, win32process)
+
+    def _reconnect_trace_for(self, since):
+        if since is None or not (getattr(self, "config", {}) or {}).get("detailed_logs"):
+            return None
+        trace = getattr(self, "_reconnect_trace", None)
+        if trace is None or trace["since"] != since:
+            trace = {"since": since, "seen": set(), "player": None}
+            self._reconnect_trace = trace
+        return trace
+
+    def _trace_reconnect(self, since, stage, message):
+        trace = self._reconnect_trace_for(since)
+        if trace is None or stage in trace["seen"]:
+            return
+        trace["seen"].add(stage)
+        elapsed = max(0.0, time.time() - since)
+        # Keep links, account identifiers and raw Roblox lines out of diagnostics.
+        try:
+            self.append_log(f"[Reconnect] [Details {int(since * 1000):x} +{elapsed:.1f}s] {message}")
+        except Exception:
+            pass
+
+    def _watch_reconnect_player(self, since, *, mi_mode):
+        trace = self._reconnect_trace_for(since)
+        if trace is None:
+            return
+        try:
+            if trace["player"] is not None:
+                pid, born = trace["player"]
+                try:
+                    proc = psutil.Process(pid)
+                    ended = (proc.create_time() != born or not proc.is_running()
+                             or proc.status() == psutil.STATUS_ZOMBIE)
+                except psutil.NoSuchProcess:
+                    ended = True
+                if ended:
+                    self._trace_reconnect(since, "exit", f"Roblox Player PID {pid} exited.")
+                return
+            # Before a window exists, a second account could be starting too.
+            if mi_mode:
+                return
+            from .reconnect_launcher import PLAYER
+            owner = str(psutil.Process().username() or "").casefold()
+            if not owner:
+                return
+            candidates = [
+                (p.info["pid"], p.info["create_time"])
+                for p in psutil.process_iter(["pid", "name", "username", "create_time"])
+                if (str(p.info.get("name") or "").casefold().removesuffix(".exe") in PLAYER
+                    and str(p.info.get("username") or "").casefold() == owner
+                    and (p.info.get("create_time") or 0) >= since)
+            ]
+            if len(candidates) == 1:
+                trace["player"] = candidates[0]
+                self._trace_reconnect(since, "process", f"New Roblox Player process observed (PID {candidates[0][0]}).")
+        except (OSError, psutil.Error):
+            pass
+
+    def _launcher_recovery_active(self):
+        return self.detection_running and (not getattr(self, "_offline_watch_active", False)
+            or not self._offline_cancel.is_set())
+
+    def _stop_launcher_reconnect(self, reason):
+        self._launcher_reconnect_blocked = True
+        self.append_log(f"[Reconnect] {reason} Press Start to try again.")
+        self.send_webhook_status_async(reason, color=0xff0000)
+        self.stop_detection()
+        return False
+
+    def _settle_reconnect_dialogs(self, since, *, mi_mode, phase):
+        from .reconnect_launcher import handle_launch_windows
+
+        if mi_mode or not getattr(self, "_reconnect_launch_link", None):
+            return 0
+        try:
+            player_pid = None
+            if phase == "ready":
+                if not self._pending_reconnect_window(since, mi_mode=mi_mode):
+                    return 0
+                hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+                player_pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+            def active():
+                return (self._launcher_recovery_active() and (phase not in ("timeout", "fatal_close", "blocked_connection")
+                        or not self._pending_reconnect_window(since, mi_mode=mi_mode)))
+            count = handle_launch_windows(
+                psutil, win32gui, win32process, win32con, since=since,
+                baseline=getattr(self, "_reconnect_launcher_baseline", None), active=active,
+                phase=phase, player_pid=player_pid, launch_link=self._reconnect_launch_link,
+                seen=self._reconnect_dialogs_handled)
+            if count and phase != "fatal_probe":
+                self.append_log(f"[Reconnect] Requested startup window update ({phase}): {count} visible window(s).")
+            return count
+        except Exception as error:
+            self.error_logging(error, "Inspecting startup windows")
+            return 0
+
+    def _recover_startup_timeout(self, since, *, mi_mode, reason, fatal=False):
+        if not self._launcher_recovery_active():
+            return False
+        if not self._network_ready_for_reconnect():
+            self._enter_offline_mode("Roblox connectivity did not pass the recovery check.")
+            return False
+        if not self._launcher_recovery_active():
+            return False
+        if self._pending_reconnect_window(since, mi_mode=mi_mode):
+            return "client"
+        if fatal:
+            if not self._settle_reconnect_dialogs(since, mi_mode=mi_mode, phase="fatal_close"):
+                # The inspected HWND vanished, or the Player appeared while
+                # verifying connectivity. Resume observation, not a second launch.
+                return "observe"
+        else:
+            self._settle_reconnect_dialogs(since, mi_mode=mi_mode, phase="timeout")
+        self._reconnect_timed_out_launch = since
+        self.append_log(f"[Reconnect] {reason}")
+        if not self._sleep_reconnect_delay(15) or not self._launcher_recovery_active():
+            return False
+        if self._pending_reconnect_window(since, mi_mode=mi_mode):
+            return "client"
+        if fatal:
+            # The exception can unwind its own progress window. If it did
+            # not, ask only a still-matched, childless progress window to close.
+            self._settle_reconnect_dialogs(since, mi_mode=mi_mode, phase="timeout")
+            if self._pending_reconnect_window(since, mi_mode=mi_mode):
+                return "client"
+        if getattr(self, "_reconnect_launcher_retry_sent", False):
+            return self._stop_launcher_reconnect(f"{reason} Roblox failed to start after the recovery retry.")
+        return True
+
+    def _pending_reconnect_window(self, since, *, mi_mode):
+        """A new owned player window, even if its launcher remains busy."""
+        if since is None:
+            return False
+        try:
+            windows = self._find_roblox_hwnds()
+            if not mi_mode and len({win32process.GetWindowThreadProcessId(w)[1] for w in windows}) != 1:
+                return False
+            hwnd = self._preferred_main_hwnd(windows)
+            if hwnd not in windows or not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
+                return False
+            pid = int(win32process.GetWindowThreadProcessId(hwnd)[1])
+            proc = psutil.Process(pid)
+            owner = str(psutil.Process().username() or "").strip().casefold()
+            from .base_support import is_roblox_process
+            if (not owner or proc.username().strip().casefold() != owner
+                    or not is_roblox_process({"name":proc.name(),"exe":proc.exe()})
+                    or proc.create_time() < since or not proc.is_running()):
+                return False
+            if mi_mode:
+                from . import multi_instance
+                target_uid, target_name = multi_instance.get_configured_identity()
+                if not (target_uid or target_name):
+                    return False
+                uid, name = self._pid_identity(pid)
+                if multi_instance.identity_matches(uid, name, target_uid, target_name) is not True:
+                    return False
+            matched = win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+            if matched:
+                trace = self._reconnect_trace_for(since)
+                if trace is not None:
+                    try:
+                        born = proc.create_time()
+                        if trace["player"] != (pid, born):
+                            trace["player"] = (pid, born)
+                            trace["seen"].discard("exit")
+                        self._trace_reconnect(since, "process", f"New Roblox Player process observed (PID {pid}).")
+                        self._trace_reconnect(since, "window", f"Verified Roblox Player window (PID {pid}).")
+                    except Exception:
+                        pass
+            return matched
+        except Exception:
+            return False
+
+    def _finish_pending_reconnect(self, since, *, mi_mode):
+        """Do not close or relaunch over a verified late handoff."""
+        self.append_log("[Reconnect] Roblox opened while the launcher was still settling; continuing with that client.")
+        deadline = time.time() + 60
+        while self._launcher_recovery_active() and time.time() < deadline:
+            if self._pending_reconnect_window(since, mi_mode=mi_mode) and self.get_log_created_since(since):
+                self._settle_reconnect_dialogs(since, mi_mode=mi_mode, phase="ready")
+                if not self._ensure_roblox_window_ready():
+                    break
+                if not self._pending_reconnect_window(since, mi_mode=mi_mode):
+                    break
+                if self.reconnect_check_start_button(new_log_since=since):
+                    self._reconnect_launcher_started_at = None
+                    self._reconnect_launcher_baseline = None
+                    self._resume_timer_after_reconnect()
+                    self._disconnect_handled = False
+                    return True
+                break
+            time.sleep(1)
+        if self._mode_reconnect_is_parked():
+            return False
+        if self._launcher_recovery_active() and not getattr(self, "_offline_watch_active", False):
+            return self._stop_launcher_reconnect("The late Roblox window did not reach the game; no duplicate launch was sent.")
+        return False
+
+    def _request_old_window_close(self, *, mi_mode, old_pid):
+        """Close the farmed Player window only, not a bootstrapper or another instance."""
+        from .base_support import is_roblox_process
+        windows = self._find_roblox_hwnds()
+        if not windows:
+            return None
+        hwnd = self._preferred_main_hwnd(windows)
+        if hwnd not in windows:
+            return None
+        pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+        proc = psutil.Process(pid)
+        owner = str(psutil.Process().username() or "").strip().casefold()
+        if (not owner or proc.username().strip().casefold() != owner or not proc.is_running()
+                or not is_roblox_process({"name": proc.name(), "exe": proc.exe()})):
+            return None
+        if mi_mode or len({win32process.GetWindowThreadProcessId(w)[1] for w in windows}) > 1:
+            from . import multi_instance
+            target_uid, target_name = multi_instance.get_configured_identity()
+            uid, name = self._pid_identity(pid)
+            if ((mi_mode and pid != old_pid) or not (target_name or target_uid)
+                    or multi_instance.identity_matches(uid, name, target_uid, target_name) is not True):
+                return None
+        if (not self._launcher_recovery_active() or not win32gui.IsWindow(hwnd)
+                or win32process.GetWindowThreadProcessId(hwnd)[1] != pid):
+            return None
+        born = proc.create_time()
+        win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+        self.append_log(f"[Reconnect] Closing previous Roblox Player window (PID {pid}).")
+        return pid, born
+
+    def _finish_old_window_close(self, identity):
+        """Escalate only the exact old process that received WM_CLOSE."""
+        if not self._launcher_recovery_active():
+            return False
+        pid, born = identity
+        try:
+            proc = psutil.Process(pid)
+            owner = str(psutil.Process().username() or "").strip().casefold()
+            if not proc.is_running() or proc.create_time() != born:
+                return True  # the previous process is already gone
+            from .base_support import is_roblox_process
+            if (not owner or proc.username().strip().casefold() != owner
+                    or not is_roblox_process({"name":proc.name(),"exe":proc.exe()})):
+                return False
+            proc.terminate()
+            proc.wait(timeout=3)
+            self.append_log(f"[Reconnect] Closed previous Roblox Player PID {pid} after its window did not close.")
+            return True
+        except psutil.NoSuchProcess:
+            return True
+        except (psutil.Error, OSError):
+            return False
+
+    def _old_hidden_reconnect_player(self, *, older_than):
+        from .reconnect_launcher import owned_hidden_player
+
+        try:
+            state = self._reconnect_launch_state()
+            if not state.hidden_players:
+                return None
+            previous_log = self.get_latest_log_file()
+            if not previous_log:
+                return None
+            target_name = str(self.config.get("roblox_username") or "").strip()
+            if target_name:
+                from . import multi_instance
+                target_uid, login = multi_instance.get_configured_identity()
+                uid, name = multi_instance._log_identity(previous_log)
+                if multi_instance.identity_matches(uid, name, target_uid, login or target_name) is not True:
+                    return None
+            return owned_hidden_player(psutil, state.hidden_players,
+                log_created_at=os.path.getctime(previous_log), older_than=older_than)
+        except Exception:
+            pass
+        return None
+
+    def _close_old_hidden_reconnect_player(self, identity):
+        from .reconnect_launcher import PLAYER
+
+        if not self._launcher_recovery_active():
+            return False
+        pid, born = identity
+        try:
+            proc = psutil.Process(pid)
+            owner = str(psutil.Process().username() or "").strip().casefold()
+            if (not owner or proc.username().strip().casefold() != owner or proc.create_time() != born
+                    or proc.name().casefold().removesuffix(".exe") not in PLAYER):
+                return False
+            if not self._launcher_recovery_active():
+                return False
+            proc.terminate()
+            self.append_log("[Reconnect] Closed the old Roblox client process without a visible window.")
+            return True
+        except psutil.NoSuchProcess:
+            return True
+        except (psutil.Error, OSError):
+            return False
+
     def _run_reconnect_cycle(self, current_attempt=1) -> bool:
         """Close the Roblox window, wait 30 seconds, start the deep link again
         and get into the game through the Start button.
@@ -3789,9 +4135,10 @@ class ActionsMixin:
         Returns True when the game was reached. Only call this with a verified
         connection — every attempt checks the network again first and parks in
         offline mode if the line died mid-cycle."""
-        if getattr(self, "_reconnect_in_progress", False):
+        if getattr(self, "_reconnect_in_progress", False) or self._mode_reconnect_is_parked():
             return False
         self._reconnect_in_progress = True
+        self._launcher_reconnect_blocked = False
         # The whole close-wait-relaunch window is a reconnect: features must
         # not click into the menu while the client is closed or loading.
         self.reconnecting_state = True
@@ -3802,9 +4149,16 @@ class ActionsMixin:
                 self.append_log(
                     "[Reconnect] No private server link configured - cannot relaunch Roblox automatically.")
                 return False
+            cycle_started_at = time.time()
             max_retries = current_attempt if getattr(self, "_offline_watch_active", False) else 4
             attempt = current_attempt
-            for attempt in range(current_attempt, max_retries + 1):
+            self._reconnect_timed_out_launch = None
+            self._reconnect_launcher_retry_sent = False
+            for attempt in range(current_attempt, max_retries + 2):
+                timed_out_launch = getattr(self, "_reconnect_timed_out_launch", None)
+                if attempt > max_retries and (timed_out_launch is None
+                        or getattr(self, "_reconnect_launcher_retry_sent", False)):
+                    break
                 if not self.detection_running:
                     break
                 if not self._network_ready_for_reconnect():
@@ -3817,32 +4171,65 @@ class ActionsMixin:
                 # MI mode kills the main only, so secondaries don't count.
                 mi_mode = bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False))
                 old_main_pid = self._farmed_main_pid() if mi_mode else None
-                old_client_running = not (mi_mode and old_main_pid is None) and self._main_client_alive(old_main_pid)
+                pending_launch = getattr(self, "_reconnect_launcher_started_at", None)
+                pending_since = pending_launch or cycle_started_at
+                client_ready = lambda: self._pending_reconnect_window(pending_since, mi_mode=mi_mode)
+                if client_ready():
+                    return self._finish_pending_reconnect(pending_since, mi_mode=mi_mode)
+
+                # The active session is expected on an intentional rejoin.
+                # A wrapper, tray watcher, or arbitrary windowless PID is not
+                # evidence of a launcher error and does not occupy a launch slot.
+                old_client_running = False
+                close_identity = None
+                if timed_out_launch is None and not (mi_mode and old_main_pid is None):
+                    if self._main_client_alive(old_main_pid):
+                        close_identity = self._request_old_window_close(mi_mode=mi_mode, old_pid=old_main_pid)
+                        if not close_identity:
+                            return self._stop_launcher_reconnect(
+                                "Could not identify the previous Roblox Player window safely; no client was closed.")
+                        old_main_pid = close_identity[0]
+                        old_client_running = True
+                    elif not mi_mode:
+                        hidden_old = self._old_hidden_reconnect_player(
+                            older_than=min(cycle_started_at - 30, pending_since - 1))
+                        if hidden_old:
+                            if not self._close_old_hidden_reconnect_player(hidden_old):
+                                return self._stop_launcher_reconnect("The previous Roblox Player could not be closed.")
+                            old_main_pid, old_client_running = hidden_old[0], True
                 if old_client_running:
-                    self.terminate_roblox_processes()
-                # MI with no farmed client running: nothing of ours to close,
-                # and other accounts' windows must not hold the close wait.
-                if not (mi_mode and old_main_pid is None):
                     close_deadline = time.time() + 15.0
-                    while self.detection_running and time.time() < close_deadline:
+                    while self._launcher_recovery_active() and time.time() < close_deadline:
                         if not self._main_client_alive(old_main_pid):
                             break
                         time.sleep(0.5)
-                    if self._main_client_alive(old_main_pid):
-                        self.append_log(
-                            "[Reconnect] The old Roblox client is still running after the close request - retrying.")
-                        continue
-                if old_client_running:
+                    if self._main_client_alive(old_main_pid) and not (
+                            close_identity and self._finish_old_window_close(close_identity)):
+                        return self._stop_launcher_reconnect(
+                            f"The previous Roblox Player (PID {old_main_pid}) is still running after the close request.")
                     self.append_log(f"[Reconnect] Roblox client closed; relaunching in {int(self.RECONNECT_CLOSE_DELAY)}s.")
                     if not self._sleep_reconnect_delay(self.RECONNECT_CLOSE_DELAY):
                         return False
-                if not self.detection_running:
+                if not self._launcher_recovery_active():
                     return False
-                if old_client_running and not self._network_ready_for_reconnect():
-                    self._enter_offline_mode("Roblox did not pass the connection check after the close delay.")
+                if client_ready():
+                    return self._finish_pending_reconnect(pending_since, mi_mode=mi_mode)
+                if not self._network_ready_for_reconnect():
+                    self._enter_offline_mode("Roblox did not pass the connection check immediately before launch.")
                     return False
-                if not self.detection_running:
+                if not self._launcher_recovery_active():
                     return False
+                # Snapshot for this dispatch only, not a precondition for
+                # dispatch. On inspection failure disable wrapper cleanup.
+                try:
+                    state = self._reconnect_launch_state()
+                    baseline = state.launcher_processes
+                except Exception:
+                    baseline = None
+                if client_ready():
+                    return self._finish_pending_reconnect(pending_since, mi_mode=mi_mode)
+                if timed_out_launch is not None and getattr(self, "_reconnect_launcher_retry_sent", False):
+                    return self._stop_launcher_reconnect("Roblox did not reach the game after the recovery retry.")
                 self.send_webhook_status_async("Reconnecting to your server.", color=0xffff00)
                 self.set_title_threadsafe(
                     f"""EndSol Macro {current_ver} (Reconnecting)""")
@@ -3855,6 +4242,11 @@ class ActionsMixin:
                 for deep_link in reconnect_deep_links:
                     try:
                         os.startfile(deep_link)
+                        self._reconnect_launcher_baseline = baseline
+                        self._reconnect_launch_link = deep_link
+                        self._reconnect_dialogs_handled = set()
+                        self._reconnect_launcher_started_at = launch_started_at
+                        self._reconnect_launcher_retry_sent = timed_out_launch is not None
                         launched = True
                         break
                     except Exception as e:
@@ -3862,19 +4254,60 @@ class ActionsMixin:
 
                 if not launched:
                     if launch_err is not None: self.error_logging(launch_err, "Failed to launch reconnect link")
+                    if timed_out_launch is not None:
+                        return self._stop_launcher_reconnect("The recovery retry could not open the Roblox launch link.")
                     time.sleep(2)
                     continue
 
+                self._trace_reconnect(launch_started_at, "dispatch", f"Launch request sent (attempt {attempt}).")
                 wait_timeout = 180
                 wait_start = time.time()
                 roblox_opened = False
+                next_dialog_probe = wait_start
+                retry_after_fatal = False
                 while time.time() - wait_start < wait_timeout:
                     if not self.detection_running: break
-                    if self._main_client_window_up(old_main_pid):
+                    self._watch_reconnect_player(launch_started_at, mi_mode=mi_mode)
+                    if self._pending_reconnect_window(launch_started_at, mi_mode=mi_mode):
                         roblox_opened = True
                         break
+                    if time.time() >= next_dialog_probe:
+                        # Give the Player time to arrive despite a warning. A
+                        # different, pre-launch connectivity modal can block an
+                        # installed client until acknowledged; verify it first.
+                        if time.time() - wait_start >= 45:
+                            self._settle_reconnect_dialogs(
+                                launch_started_at, mi_mode=mi_mode, phase="blocked_connection")
+                        if self._settle_reconnect_dialogs(launch_started_at, mi_mode=mi_mode, phase="fatal_probe"):
+                            recovery = self._recover_startup_timeout(
+                                launch_started_at, mi_mode=mi_mode, fatal=True,
+                                reason="A launch exception was confirmed in the bootstrapper window and its log.")
+                            if recovery == "client":
+                                return self._finish_pending_reconnect(launch_started_at, mi_mode=mi_mode)
+                            if not recovery:
+                                return False
+                            if recovery != "observe":
+                                retry_after_fatal = True
+                                break
+                        next_dialog_probe = time.time() + 5
                     time.sleep(2)
 
+                if not self.detection_running:
+                    return False
+                if retry_after_fatal:
+                    continue
+                if not roblox_opened:
+                    if self._pending_reconnect_window(launch_started_at, mi_mode=mi_mode):
+                        roblox_opened = True
+                    else:
+                        recovery = self._recover_startup_timeout(
+                            launch_started_at, mi_mode=mi_mode,
+                            reason="No new Roblox Player window appeared within 180 seconds of opening the launch link.")
+                        if recovery == "client":
+                            return self._finish_pending_reconnect(launch_started_at, mi_mode=mi_mode)
+                        if not recovery:
+                            return False
+                        continue
                 if roblox_opened:
                     self.send_webhook_status_async("Roblox opened. Waiting for the game to load.", color=0x4aff65)
                     if not self._network_ready_for_reconnect():
@@ -3885,44 +4318,68 @@ class ActionsMixin:
                     # Without one the deep link joined the old process, and
                     # clicking Start cannot succeed.
                     new_log = None
-                    new_log_deadline = time.time() + 20.0
+                    new_log_deadline = time.time() + 60.0
                     while self.detection_running and time.time() < new_log_deadline:
                         new_log = self.get_log_created_since(launch_started_at)
                         if new_log:
                             break
                         time.sleep(1)
                     if not new_log:
+                        if getattr(self, "_reconnect_launcher_retry_sent", False) and self._launcher_recovery_active():
+                            return self._stop_launcher_reconnect(
+                                "Roblox opened but did not write a new client log after the recovery retry.")
                         self.append_log(
-                            "[Reconnect] No new Roblox log after the launch - the deep link reused "
-                            "an old client. Retrying the relaunch.")
+                            "[Reconnect] No new Roblox log after the launch - the deep link may have reused "
+                            "an old client.")
                         continue
                     # The log is written before the window exists. Wait for the
                     # relaunched client's window first: relaunching again while
                     # it is still booting would open a second client.
                     window_deadline = time.time() + 60.0
                     while self.detection_running and time.time() < window_deadline:
-                        if self._main_client_window_up(old_main_pid):
+                        if self._pending_reconnect_window(launch_started_at, mi_mode=mi_mode):
                             break
                         time.sleep(2)
-                    if not self._main_client_window_up(old_main_pid):
-                        self.append_log(
-                            "[Reconnect] The relaunched client did not open a window - retrying.")
+                    if not self._pending_reconnect_window(launch_started_at, mi_mode=mi_mode):
+                        recovery = self._recover_startup_timeout(
+                                launch_started_at, mi_mode=mi_mode,
+                                reason="The relaunched Roblox window disappeared during startup.")
+                        if recovery == "client":
+                            return self._finish_pending_reconnect(launch_started_at, mi_mode=mi_mode)
+                        if not recovery:
+                            return False
                         continue
                     # The new client is up now: resolve/focus/restore the MAIN
                     # window (in MI mode the secondary windows exist already
                     # and must not be mistaken for the relaunched client).
+                    self._settle_reconnect_dialogs(launch_started_at, mi_mode=mi_mode, phase="ready")
                     if not self._ensure_roblox_window_ready():
+                        if self._mode_reconnect_is_parked():
+                            return False
+                        if getattr(self, "_reconnect_launcher_retry_sent", False) and self._launcher_recovery_active():
+                            return self._stop_launcher_reconnect(
+                                "Roblox opened after the recovery retry, but its window could not be prepared. "
+                                "Check the Roblox window and focus.")
                         self.append_log("[Reconnect] Roblox window is not usable after launch; retrying.")
                         continue
                     if not self.reconnect_check_start_button(new_log_since=launch_started_at):
+                        if getattr(self, "_reconnect_launcher_retry_sent", False):
+                            if self._launcher_recovery_active():
+                                return self._stop_launcher_reconnect(
+                                    "Roblox opened but did not reach the game after the recovery retry. "
+                                    "Check the private server link and Join Button calibration.")
+                            return False
                         if not getattr(self, "_offline_watch_active", False):
                             self.append_log(f"[Reconnect] Attempt {attempt}/{max_retries}: Sol's RNG did not reach the game.")
                         continue
+                    self._reconnect_launcher_started_at = None
+                    self._reconnect_launcher_baseline = None
                     self._resume_timer_after_reconnect()
                     self._disconnect_handled = False
                     return True
-                time.sleep(1)
 
+            if getattr(self, "_reconnect_launcher_retry_sent", False):
+                return self._stop_launcher_reconnect("Roblox did not reach the game after the recovery retry.")
             if attempt >= max_retries and not getattr(self, "_offline_watch_active", False):
                 self.send_webhook_status("Auto Reconnect could not rejoin Sol's RNG. Check the session log, private server link and Join Button calibration.", color=0xff0000)
                 self.stop_detection()
@@ -3933,6 +4390,10 @@ class ActionsMixin:
         finally:
             self._reconnect_in_progress = False
             self._join_pending = False
+            self._reconnect_launch_link = None
+            self._reconnect_launcher_started_at = None
+            self._reconnect_launcher_baseline = None
+            self._reconnect_trace = None
 
     def _disconnect_log_patterns(self):
         try:
@@ -4092,6 +4553,10 @@ class ActionsMixin:
                     time.sleep(1)
                     continue
 
+                if self._mode_reconnect_is_parked():
+                    time.sleep(1)
+                    continue
+                self._reconnect_window_parked = False
                 fishing_rejoin = bool(getattr(self, "_fishing_rejoin_requested", False))
                 remote_rejoin = bool(getattr(self, "_remote_rejoin_requested", False))
                 if not self.config.get("auto_reconnect"):
@@ -4140,10 +4605,13 @@ class ActionsMixin:
                     # it the full two-minute window before touching anything.
                     if log_disconnect and self._wait_for_self_rejoin():
                         self.append_log("[Disconnect] Roblox client rejoined by itself - macro reconnect not needed.")
-                        self._resume_timer_after_reconnect()
-                        self._disconnect_handled = False
-                        time.sleep(1)
-                        continue
+                        if self._ensure_roblox_window_ready():
+                            self._resume_timer_after_reconnect()
+                            self._disconnect_handled = False
+                            time.sleep(1)
+                            continue
+                        if self._mode_reconnect_is_parked():
+                            continue
 
                     if self.config.get("auto_reconnect"):
                         # Phase 2: reconnect cycle — NEVER without a verified
@@ -4175,7 +4643,7 @@ class ActionsMixin:
                         while self.detection_running and not getattr(self, "_offline_watch_active", False):
                             cycle_round += 1
                             cycle_ok = bool(self._run_reconnect_cycle(current_attempt))
-                            if cycle_ok or getattr(self, "_offline_watch_active", False):
+                            if cycle_ok or self._mode_reconnect_is_parked() or getattr(self, "_offline_watch_active", False):
                                 break
                             if not self.detection_running:
                                 break
@@ -4186,7 +4654,7 @@ class ActionsMixin:
                                 if not self.detection_running or getattr(self, "_offline_watch_active", False):
                                     break
                                 time.sleep(1)
-                        if cycle_ok:
+                        if cycle_ok or self._mode_reconnect_is_parked():
                             time.sleep(1)
                             continue
                         return
@@ -4214,12 +4682,17 @@ class ActionsMixin:
                 f"""EndSol Macro {current_ver} (Reconnecting - In Main Menu)""")
             reconnect_start_button = self.config.get("reconnect_start_button", DEFAULT_CONFIG["reconnect_start_button"])
 
-            deadline = time.monotonic() + self.IN_GAME_START_GRACE
+            started = time.monotonic()
+            base_deadline = started + self.RECONNECT_EQUIPPED_WAIT
+            auto_start_deadline = None
+            waited_for_auto_start = False
             click_interval = 4.0
             clicked_start = False
             saw_menu = False
-            while time.monotonic() < deadline:
+            while True:
                 if not self.detection_running: return False
+                mi_mode = bool(self.config.get("multiple_instances_enabled"))
+                self._watch_reconnect_player(new_log_since, mi_mode=mi_mode)
 
                 # Check first: when the place starts the game on its own, the
                 # Start click would land in the game UI instead.
@@ -4232,8 +4705,27 @@ class ActionsMixin:
 
                 scan = getattr(self, "_client_state_scan", None) or {}
                 menu = scan.get("menu_marker")
-                saw_menu = saw_menu or bool(menu)
-                if menu and self.ensure_roblox_window_state(reason="reconnect start"):
+                now = time.monotonic()
+                if menu and not saw_menu:
+                    # Count from the first observed menu too, but do not grant
+                    # an unbounded load window just because the menu was late.
+                    base_deadline += min(now - started, self.RECONNECT_MENU_DISCOVERY_GRACE)
+                    saw_menu = True
+                notice_at = scan.get("menu_auto_start_at")
+                if notice_at is None:
+                    auto_start_deadline = None
+                if (menu and new_log_since and not waited_for_auto_start
+                        and isinstance(notice_at, (int, float)) and new_log_since <= notice_at):
+                    age = time.time() - notice_at
+                    if 0 <= age < self.MENU_AUTO_START_WAIT:
+                        auto_start_deadline = now + self.MENU_AUTO_START_WAIT - age
+                        waited_for_auto_start = True
+                        self.append_log("[Reconnect] Sol's RNG announced auto-start; waiting for Equipped.")
+                deadline = max(base_deadline, auto_start_deadline or base_deadline)
+                if now >= deadline:
+                    break
+                if (menu and auto_start_deadline is None
+                        and self.ensure_roblox_window_state(reason="reconnect start")):
                     hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
                     rect = get_client_rect_screen(hwnd) if hwnd else None
                     if (valid_client_point(reconnect_start_button, rect) and self.detection_running
@@ -4241,14 +4733,15 @@ class ActionsMixin:
                         current_menu = (getattr(self, "_client_state_scan", None) or {}).get("menu_marker")
                         if current_menu:
                             if self.Global_MouseClick(*map(int, reconnect_start_button)):
+                                self._trace_reconnect(new_log_since, "join", "Join input sent to the verified Roblox window.")
                                 if not clicked_start:
                                     self.append_log("[Reconnect] Clicked the saved Join Button after Sol's RNG reported In Main Menu.")
                                 clicked_start = True
-                time.sleep(click_interval)
+                time.sleep(min(click_interval, max(0, deadline - time.monotonic())))
 
             self.append_log(
                 f"Timed out waiting for the in-game state (\"state\":\"Equipped\") after "
-                f"{int(self.IN_GAME_START_GRACE)}s.")
+                f"{int(time.monotonic() - started)}s.")
             if not saw_menu:
                 self.append_log("[Reconnect] Sol's RNG did not report In Main Menu in the relaunched client log.")
             elif not clicked_start:
@@ -4278,7 +4771,19 @@ class ActionsMixin:
                 return False
 
             from .mixin_detection import DetectionMixin
-            return DetectionMixin._scan_client_session_state(self, log_file_path) == "in_game"
+            ready = DetectionMixin._scan_client_session_state(self, log_file_path) == "in_game"
+            trace = self._reconnect_trace_for(new_log_since)
+            if trace is not None:
+                scan = getattr(self, "_client_state_scan", None) or {}
+                self._trace_reconnect(new_log_since, "fresh_log", "Fresh Roblox Player log selected.")
+                accepted_at = scan.get("server_accepted_at")
+                if isinstance(accepted_at, (int, float)) and accepted_at >= new_log_since:
+                    logged_after = accepted_at - new_log_since
+                    self._trace_reconnect(new_log_since, "accepted",
+                                          f"Roblox Player log: server accepted the connection (+{logged_after:.1f}s).")
+                if ready:
+                    self._trace_reconnect(new_log_since, "equipped", "Equipped received; Sol's RNG is ready.")
+            return ready
 
         except Exception as e:
             self._client_state_scan = None
@@ -4680,7 +5185,7 @@ class ActionsMixin:
                 screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
                 os.makedirs(screenshot_dir, exist_ok=True)
                 filename = os.path.join(screenshot_dir, f"inventory_screenshot_{int(time.time())}.png")
-                img = pyautogui.screenshot()
+                img = self._capture_game_for_notification()
                 img.save(filename)
                 self.send_inventory_screenshot_webhook(filename)
                 self.last_inventory_screenshot_time = datetime.now()
@@ -4701,55 +5206,21 @@ class ActionsMixin:
         except Exception as e:
             self.error_logging(e, "Error in perform_periodic_inventory_screenshot_sync")
 
-    # How often the pre-action window guard may run its probe at all. The
-    # probe is a few cheap win32 calls, but there is no reason to repeat it
-    # on every single click of a long sequence.
-    _PREACTION_CHECK_INTERVAL = 10.0
-
-    def _ensure_main_window_before_action(self, force: bool = False):
-        """Guard for the MAIN Roblox window: focus + geometry must be
-        correct before actions on the main window - with AND without
-        multiple-instance mode.
-
-        THROTTLED: the full probe (window enum + geometry) runs at most once
-        per _PREACTION_CHECK_INTERVAL seconds; `force=True` (once per
-        feature session, e.g. Memory Match cycle start) bypasses the
-        throttle. The repair path (restore / focus / maximize / fullscreen)
-        only runs when the window is actually wrong. Never raises."""
-        try:
-            now = time.time()
-            if not force and now - getattr(self, "_preaction_last_check", 0.0) < self._PREACTION_CHECK_INTERVAL:
-                return
-            self._preaction_last_check = now
-            hwnds = self._find_roblox_hwnds()
-            if not hwnds:
-                return
-            hwnd = self._preferred_main_hwnd(hwnds)
-            if hwnd is None:
-                return
-            if (win32gui.GetForegroundWindow() == hwnd
-                    and not win32gui.IsIconic(hwnd)
-                    and self._window_geometry_ready(hwnd)):
-                return
-            self.ensure_roblox_window_state(reason="pre-action check")
-        except Exception:
-            pass
-
     def Global_MouseClick(self, x, y, click=1):
-        from .coordinates import get_client_rect_screen, valid_client_point
-
         try:
-            self._ensure_main_window_before_action()
+            if not self.is_roblox_focused() and not self.activate_roblox_window():
+                return False
+            hwnd = win32gui.GetForegroundWindow()
+            rect = get_client_rect_screen(hwnd)
+            time.sleep(0.335)
+            if hwnd != win32gui.GetForegroundWindow() or not self.is_roblox_focused():
+                return False
+            if get_client_rect_screen(hwnd) != rect or not valid_client_point((x, y), rect):
+                return False
+            autoit.mouse_click("left", x, y, click, speed=3)
+            return True
         except Exception:
-            pass
-        time.sleep(0.335)
-        hwnd = win32gui.GetForegroundWindow()
-        if not hwnd or not self.is_roblox_focused() or not valid_client_point((x, y), get_client_rect_screen(hwnd)):
             return False
-        if self._mi_window_mode() and hwnd != self._preferred_main_hwnd(self._find_roblox_hwnds()):
-            return False
-        autoit.mouse_click("left", x, y, click, speed=3)
-        return True
 
     def use_portable_crack(self):
         try:
@@ -4785,7 +5256,7 @@ class ActionsMixin:
             def _do_sleep(seconds):
                 if fishing_override or ignore_eden:
                     time.sleep(max(0.0, seconds))
-                    return not _cancelled()
+                    return not _cancelled() and self.is_roblox_focused()
                 return self._sleep_with_cancel(seconds)
 
             if _cancelled(): return
@@ -4831,21 +5302,23 @@ class ActionsMixin:
             self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
             if not _do_sleep(0.4 + inventory_click_delay): return
             try:
-                if not self._ocr_first_slot_matches("crack"):
+                if not self._ocr_first_slot_matches("portable crack"):
                     self.Global_MouseClick(inventory_close_button[0], inventory_close_button[1])
                     _do_sleep(0.15 + inventory_click_delay)
                     return
             except Exception:
-                pass
+                return
             self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
             if not _do_sleep(0.4 + inventory_click_delay): return
             self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
             if not _do_sleep(0.3 + inventory_click_delay): return
 
             if _cancelled(): return
-            self.Global_MouseClick(amount_box[0], amount_box[1])
+            if not self.Global_MouseClick(amount_box[0], amount_box[1]):
+                return
             if not _do_sleep(0.16 + inventory_click_delay): return
-            autoit.send("^{a}")
+            if not select_field_text(autoit.send, lambda: not _cancelled() and self.is_roblox_focused()):
+                return
             if not _do_sleep(0.13 + inventory_click_delay): return
             autoit.send("{BACKSPACE}")
             if not _do_sleep(0.13 + inventory_click_delay): return
@@ -4853,7 +5326,8 @@ class ActionsMixin:
             if not _do_sleep(0.13 + inventory_click_delay): return
 
             if _cancelled(): return
-            self.Global_MouseClick(use_button[0], use_button[1])
+            if not self.Global_MouseClick(use_button[0], use_button[1]):
+                return False
             if not _do_sleep(0.22 + inventory_click_delay): return
 
             if _cancelled(): return
@@ -4961,7 +5435,7 @@ class ActionsMixin:
             def _do_sleep(seconds):
                 if fishing_override:
                     time.sleep(max(0.0, seconds))
-                    return not _cancelled()
+                    return not _cancelled() and self.is_roblox_focused()
                 return self._sleep_with_cancel(seconds)
 
             if _cancelled():
@@ -5027,7 +5501,7 @@ class ActionsMixin:
                     _do_sleep(0.15 + inventory_click_delay)
                     return
             except Exception:
-                pass
+                return
             self.Global_MouseClick(first_item_slot[0], first_item_slot[1])
             if not _do_sleep(0.4 + inventory_click_delay):
                 return
@@ -5036,10 +5510,12 @@ class ActionsMixin:
                 return
             if _cancelled():
                 return
-            self.Global_MouseClick(amount_box[0], amount_box[1])
+            if not self.Global_MouseClick(amount_box[0], amount_box[1]):
+                return
             if not _do_sleep(0.16 + inventory_click_delay):
                 return
-            autoit.send("^{a}")
+            if not select_field_text(autoit.send, lambda: not _cancelled() and self.is_roblox_focused()):
+                return
             if not _do_sleep(0.13 + inventory_click_delay):
                 return
             autoit.send("{BACKSPACE}")
@@ -5051,7 +5527,8 @@ class ActionsMixin:
 
             if _cancelled():
                 return
-            self.Global_MouseClick(use_button[0], use_button[1])
+            if not self.Global_MouseClick(use_button[0], use_button[1]):
+                return False
             if not _do_sleep(0.22 + inventory_click_delay):
                 return
 
@@ -5098,36 +5575,12 @@ class ActionsMixin:
                 return name
         return None
 
-    def _merchant_option_visible(self, point, name_height, option):
-        from .calibration_detection import merchant_option_region
-        region = merchant_option_region(point, name_height)
-        return merchant_option_matches(self.extract_text_winocr(region, preserve_lines=True), option)
-
-    def _merchant_skip_visible(self, name_region, open_point, screenshot=None):
-        from .calibration_detection import merchant_skip_region
-
-        region = merchant_skip_region(name_region, open_point)
-        left, top, width, depth = region
-        image = screenshot.crop((left, top, left + width, top + depth)) if screenshot is not None else None
-        text = self.extract_text_winocr(region, screenshot=image)
-        return bool(re.search(r"\bclick\s+to\s+[sg]kip\b", text, re.IGNORECASE))
-
-    def _merchant_shop_visible(self, close_point, first_slot, name_height, name, *, exchange=False):
-        from .calibration_detection import merchant_shop_region
-
-        region = merchant_shop_region(close_point, first_slot, name_height)
-        if region[2] <= 0:
-            return False
-        text = self.extract_text_winocr(region, preserve_lines=True)
-        return merchant_shop_matches(text, name, exchange=exchange)
-
     def Merchant_Handler(self):
         from .coordinates import get_client_rect_screen, valid_client_point
 
         if getattr(self, "_jake_full_owns_game", lambda: False)():
             return False
         shop_open = False
-        shop_is_exchange = False
         try:
             fishing_override = bool(getattr(self, "_fishing_br_sc_override", False))
             def _cancelled():
@@ -5154,13 +5607,13 @@ class ActionsMixin:
                 return False
 
             self.on_auto_merchant_state = True
-            merchant_name_ocr_pos = self.config["merchant_name_ocr_pos"]
-            merchant_open_button = self.config["merchant_open_button"]
+            merchant_name_ocr_pos = self.config.get("merchant_name_ocr_pos",[])
+            merchant_open_button = self.config.get("merchant_open_button",[])
             merchant_close_button = self.config.get("merchant_close_button", DEFAULT_CONFIG["merchant_close_button"])
             first_item_slot_pos = self.config.get("first_item_merchant_slot_pos", DEFAULT_CONFIG["first_item_merchant_slot_pos"])
             second_item_slot_pos = self.config.get("second_item_merchant_slot_pos")
-            item_name_ocr_pos = self.config["item_name_ocr_pos"]
-            merchant_dialogue_box = self.config["merchant_dialogue_box"]
+            item_name_ocr_pos = self.config.get("item_name_ocr_pos", ())
+            merchant_dialogue_box = self.config.get("merchant_dialogue_box",[])
             shop_points = (merchant_open_button, merchant_close_button, first_item_slot_pos, merchant_dialogue_box)
             if (not all(merchant_point_configured(point) for point in shop_points)
                     or len(merchant_name_ocr_pos) != 4 or min(merchant_name_ocr_pos[2:]) <= 0):
@@ -5201,44 +5654,22 @@ class ActionsMixin:
                             return None
                         detected = self._merchant_dialogue_at(merchant_name_ocr_pos)
                         if detected and (expected is None or detected == expected):
-                            if (self._merchant_skip_visible(merchant_name_ocr_pos, merchant_open_button)
-                                    or self._merchant_option_visible(merchant_open_button, merchant_name_ocr_pos[3], "open")):
-                                self.append_log(f"[Merchant] Confirmed {detected}'s dialogue.")
-                                return detected
+                            self.append_log(f"[Merchant] Confirmed {detected}'s dialogue.")
+                            return detected
                 return None
 
-            def reach_shop(name, option, button, *, exchange=False):
-                for _ in range(10):
-                    if _cancelled() or not self.is_roblox_focused():
-                        return False
-                    if self._merchant_dialogue_at(merchant_name_ocr_pos) == name:
-                        if self._merchant_option_visible(button, merchant_name_ocr_pos[3], option):
-                            self.Global_MouseClick(*button)
-                            break
-                        if self._merchant_skip_visible(merchant_name_ocr_pos, merchant_open_button):
-                            self.Global_MouseClick(*merchant_dialogue_box)
-                    if not wait(0.45):
-                        return False
-                else:
-                    self.append_log(f"[Merchant] {name}'s {option} button was not confirmed.")
+            def open_shop(button, exchange=False):
+                nonlocal shop_open
+                if _cancelled() or not self.is_roblox_focused():
                     return False
-
-                delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-                if not wait(0.55 + delay):
+                if not self.Global_MouseClick(*merchant_dialogue_box) or not wait(0.65):
                     return False
-                for _ in range(10):
-                    if _cancelled() or not self.is_roblox_focused():
-                        return False
-                    if self._merchant_shop_visible(
-                        merchant_close_button, first_item_slot_pos, merchant_name_ocr_pos[3], name,
-                        exchange=exchange,
-                    ):
-                        return True
-                    if not wait(0.4):
-                        return False
-                self.append_log(f"[Merchant] {name}'s {option} window was not confirmed.")
-                return False
+                if not self.is_roblox_focused() or not self.Global_MouseClick(*button):
+                    return False
+                shop_open = True
+                return wait(0.55 + inventory_click_delay)
 
+            inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
             merchant_name = open_dialogue()
             if merchant_name:
                 is_jester_exchange = False
@@ -5247,15 +5678,13 @@ class ActionsMixin:
                     if self.config.get("enable_jester_exchange", False) and j_count >= int(self.config.get("jester_exchange_threshold", 3)):
                         is_jester_exchange = True
 
-                if not reach_shop(merchant_name, "open", merchant_open_button):
+                if not open_shop(merchant_open_button):
                     self._notify_merchant_arrival(merchant_name, source="teleporter")
                     return False
-                shop_open = True
-                inventory_click_delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
                 screenshot = None
                 if webhook_list and webhook_list() and self.is_roblox_focused():
                     try:
-                        screenshot = pyautogui.screenshot()
+                        screenshot = self._capture_game_for_notification()
                     except Exception:
                         self.append_log("[Merchant] Could not capture the shop screenshot.")
                 self._notify_merchant_arrival(merchant_name, screenshot, source="teleporter")
@@ -5269,23 +5698,27 @@ class ActionsMixin:
                 def _process_merchant_slots(item_map, exchange_phase=False):
                     if not isinstance(item_map, dict):
                         item_map = {}
-                    def exchange_name(text):
-                        return re.sub(r"[\s'’]+", "", text.casefold())
 
-                    exchange_aliases = {}
-                    if exchange_phase:
-                        for ex_name in item_map.keys():
-                            alias = exchange_name(ex_name)
-                            exchange_aliases[alias] = "" if alias in exchange_aliases else ex_name.lower()
+                    def item_key(text):
+                        name = merchant_item_name(text)
+                        if name == "genr a":
+                            name = "gear a"
+                        return re.sub(r"[\s']+", "", name) if exchange_phase else name
+
+                    item_keys = {item_name: item_key(item_name) for item_name in item_map}
 
                     # Counts are per UI phase. A shop purchase must not make
                     # an identically named exchange material look already sold.
                     purchased_items = {}
                     stock_seen = set()
-                    return_value = True
                     total_slots = 5 + merchant_extra_slot
                     hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
                     rect = get_client_rect_screen(hwnd) if hwnd else None
+                    if (not item_name_ocr_pos or len(item_name_ocr_pos) != 4
+                            or min(item_name_ocr_pos[2:]) <= 0
+                            or (rect and not valid_client_region(item_name_ocr_pos, rect))):
+                        self.append_log("[Merchant] Check Item Name OCR Region in calibration.")
+                        return False
                     x, y = first_item_slot_pos
                     if merchant_point_configured(second_item_slot_pos) and second_item_slot_pos[0] > x:
                         step_x, step_y = second_item_slot_pos[0] - x, second_item_slot_pos[1] - y
@@ -5301,20 +5734,18 @@ class ActionsMixin:
                         slot = x + slot_index * step_x, y + slot_index * step_y
                         if rect and not valid_client_point(slot, rect):
                             break
-                        self.Global_MouseClick(*slot)
+                        if not self.Global_MouseClick(*slot):
+                            return False
                         if not wait(0.35 + inventory_click_delay):
-                            return
-
-                        item_name_seen = merchant_item_name(self.extract_text_winocr(tuple(item_name_ocr_pos)))
-                        if item_name_seen == "genr a":
-                            item_name_seen = "gear a"
-                        if item_name_seen:
-                            stock_seen.add(item_name_seen)
-
-                        if exchange_phase:
-                            if any(word in item_name_seen for word in ("void", "vold", "coin")):
-                                continue
-                            item_name_seen = exchange_aliases.get(exchange_name(item_name_seen), "")
+                            return False
+                        if not self.is_roblox_focused():
+                            return False
+                        text = self.extract_text_winocr(tuple(item_name_ocr_pos), preserve_lines=True)
+                        stock_seen.update(filter(None,(merchant_item_name(line) for line in text.splitlines())))
+                        visible_keys = {item_key(line) for line in text.splitlines()} - {""}
+                        matches = [item_name for item_name,key in item_keys.items() if key in visible_keys]
+                        if len(matches) != 1:
+                            continue
 
                         for item_name, item_vals in item_map.items():
                             if not isinstance(item_vals, (list, tuple)):
@@ -5323,12 +5754,13 @@ class ActionsMixin:
                             quantity = int(item_vals[1]) if len(item_vals) > 1 else 1
                             buy_all = bool(item_vals[3]) if len(item_vals) > 3 else False
                         
-                            if enabled and item_name_seen == item_name.lower():
+                            if enabled and matches[0] == item_name:
                                 purchased_count = purchased_items.get(item_name, 0)
 
                                 if purchased_count == 0:
                                     self.append_log(
                                         f"[Merchant Detection - {merchant_name}] - Item {item_name} found. Proceeding to buy {('MAX' if buy_all else quantity)}")
+
 
                                     purchase_amount_button = self.config["purchase_amount_button"]
                                     purchase_button = self.config["purchase_button"]
@@ -5345,21 +5777,26 @@ class ActionsMixin:
                                                 return
                                         else:
                                             self.append_log(f"[Merchant] Set to Max button not calibrated! Falling back to typing {quantity}")
-                                            autoit.mouse_click("left", *purchase_amount_button)
-                                            autoit.send("^{a}")
+                                            if not self.Global_MouseClick(*purchase_amount_button):
+                                                return
+                                            if not select_field_text(autoit.send, lambda: not _cancelled() and self.is_roblox_focused()):
+                                                return
                                             self._safe_type_text(str(quantity))
                                             if not wait(0.23):
                                                 return
                                     else:
-                                        autoit.mouse_click("left", *purchase_amount_button)
-                                        autoit.send("^{a}")
+                                        if not self.Global_MouseClick(*purchase_amount_button):
+                                            return
+                                        if not select_field_text(autoit.send, lambda: not _cancelled() and self.is_roblox_focused()):
+                                            return
                                         self._safe_type_text(str(quantity))
                                         if not wait(0.23):
                                             return
 
-                                    if _cancelled():
+                                    if _cancelled() or not self.is_roblox_focused():
                                         return False
-                                    self.Global_MouseClick(*purchase_button)
+                                    if not self.Global_MouseClick(*purchase_button):
+                                        return False
                                     if not wait(3.67):
                                         return
 
@@ -5369,7 +5806,7 @@ class ActionsMixin:
                     if not purchased_items:
                         stock = ", ".join(sorted(stock_seen))[:220] or "unreadable"
                         self.append_log(f"[Merchant] {merchant_name}: no configured items matched. Read: {stock}.")
-                    return return_value
+                    return True
 
                 # Jester's normal shop is always processed first. Exchange is
                 # a second UI phase and must never replace the shop scan.
@@ -5393,10 +5830,8 @@ class ActionsMixin:
                     if not merchant_point_configured(exchange_button):
                         self.append_log("[Jester Exchange] Exchange button is not calibrated.")
                         return False
-                    if not reach_shop("Jester", "exchange", exchange_button, exchange=True):
+                    if not open_shop(exchange_button,exchange=True):
                         return False
-                    shop_open = True
-                    shop_is_exchange = True
                     material_anchor = self.config.get("first_item_merchant_slot_pos", DEFAULT_CONFIG["first_item_merchant_slot_pos"])
                     autoit.mouse_move(material_anchor[0], material_anchor[1], speed=0)
                     try:
@@ -5439,10 +5874,7 @@ class ActionsMixin:
         finally:
             if shop_open and not self.reconnecting_state and self.is_roblox_focused():
                 try:
-                    if self._merchant_shop_visible(
-                        merchant_close_button, first_item_slot_pos, merchant_name_ocr_pos[3], merchant_name,
-                        exchange=shop_is_exchange,
-                    ) and self.is_roblox_focused():
+                    if valid_client_point(merchant_close_button, get_client_rect_screen(win32gui.GetForegroundWindow())):
                         autoit.mouse_click("left", *merchant_close_button, speed=3)
                 except Exception:
                     pass
@@ -5451,45 +5883,18 @@ class ActionsMixin:
     def _ocr_first_slot_matches(self, expected, *, strict=False):
         if not strict and not self.config.get("enable_ocr_failsafe", False):
             return True
-        ocr_pos = self.config.get("first_item_slot_ocr_pos", DEFAULT_CONFIG["first_item_slot_ocr_pos"])
-        region = None
+        from .item_labels import slot_matches_item
+
         try:
-            region = tuple(map(int, ocr_pos[:4]))
-            text = self.extract_text_winocr(region).strip().lower()
+            region = tuple(map(int, self.config.get("first_item_slot_ocr_pos", DEFAULT_CONFIG["first_item_slot_ocr_pos"])[:4]))
+            return len(region) == 4 and min(region[2:]) > 0 and slot_matches_item(expected, self.extract_text_winocr(region))
         except Exception:
-            text = ""
-        if strict:
-            pattern = r"\b" + re.escape(expected.lower()) + r"\b"
-            if re.search(pattern, " ".join(text.split())):
-                return True
-            if expected.lower() == "merchant teleporter" and region and len(region) == 4:
-                x, y, w, h = region
-                if w > 0 and h > 0:
-                    margin = max(8, w // 4)
-                    text = self.extract_text_winocr((x - margin, y, w + 2 * margin, h)).lower()
-                    return bool(re.search(pattern, " ".join(text.split())))
             return False
-        expected_lower = (expected or "").lower()
-        if expected_lower and expected_lower in text:
-            return True
-        tokens = re.findall(r'\w{4,}', expected_lower)
-        for t in tokens:
-            if t in text:
-                return True
-        try:
-            threshold = float(self.config.get("ocr_failsafe_match_threshold", 0.7))
-        except Exception:
-            threshold = 0.7
-        threshold = max(0.0, min(1.0, threshold))
-        candidates = [expected_lower] if expected_lower else []
-        candidates.extend(tokens)
-        if candidates and fuzzy_match_any(text, candidates, threshold=threshold):
-            return True
-        return False
 
     def close_chat_if_open(self, force=False):
         try:
             if not force and not self.config.get("auto_chat_close", False): return
+
 
             chat_hover = self.config.get("chat_hover_pos", DEFAULT_CONFIG["chat_hover_pos"])
             chat_ocr_region = self.config.get("chat_tab_ocr_pos", DEFAULT_CONFIG["chat_tab_ocr_pos"])
@@ -5537,7 +5942,7 @@ class ActionsMixin:
         from .coordinates import get_client_rect_screen
 
         hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
-        if not hwnd or win32gui.GetForegroundWindow() != hwnd:
+        if not self._roblox_input_ready(hwnd):
             return False
         rect = get_client_rect_screen(hwnd)
         if not rect:
@@ -5546,96 +5951,234 @@ class ActionsMixin:
         autoit.mouse_move(x + width // 2, y + height // 2, speed=3)
         return True
 
+    def _apply_min_graphics_after_reconnect(self):
+        from .roblox_graphics import REFERENCE_REGIONS, recognize_words, set_minimum_graphics
+
+        try:
+            if not self.is_in_game_now(force=True):
+                return
+            hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+            rect = get_client_rect_screen(hwnd)
+            if not hwnd or not rect:
+                return
+            region = self.config.get("roblox_graphics_ocr_region")
+            if list(region or ()) == [0, 0, 0, 0] or not region:
+                region = REFERENCE_REGIONS.get(tuple(rect))
+            elif list(self.config.get("_calibration_reference_rect") or ()) != list(rect):
+                region = None
+            if not valid_client_region(region, rect, minimum=(780, 650)):
+                self.append_log("[Graphics] Skipped: match the Roblox viewport or calibrate the Settings panel.")
+                return
+            left, top, _, _ = map(int, region)
+            deadline = time.monotonic() + 32
+
+            def active():
+                return (self.detection_running and self.config.get("min_graphics_on_reconnect") is True
+                        and win32gui.GetForegroundWindow() == hwnd
+                        and get_client_rect_screen(hwnd) == rect)
+
+            def view():
+                image = screenshot_region(region)
+                return image, recognize_words(image, winocr, asyncio)
+
+            def click(x, y):
+                if not active() or time.monotonic() > deadline:
+                    return False
+                target = left + x, top + y
+                if not valid_client_point(target, rect):
+                    return False
+                autoit.mouse_move(*target, speed=3)
+                time.sleep(0.06)
+                if not active():
+                    return False
+                autoit.mouse_click("left", *target, speed=0)
+                # In-game cursor effects can cover the text WinOCR must read.
+                if active():
+                    autoit.mouse_move(left + 220, top + 8, speed=3)
+                return True
+
+            def scroll(direction, x, y):
+                if not active() or time.monotonic() > deadline:
+                    return False
+                autoit.mouse_move(left + x, top + y, speed=3)
+                time.sleep(0.06)
+                if not active():
+                    return False
+                autoit.mouse_wheel(direction, 1)
+                return True
+
+            def toggle_menu():
+                if not active():
+                    return False
+                autoit.send("{ESC}")
+                return True
+
+            def pause():
+                time.sleep(0.46)
+                return active() and time.monotonic() < deadline
+
+            outcome = set_minimum_graphics(view=view, click=click, scroll=scroll,
+                                           toggle_menu=toggle_menu, pause=pause, active=active)
+            self.append_log(f"[Graphics] Reconnect: {outcome}.")
+        except Exception as error:
+            self.error_logging(error, "Minimum Roblox graphics after reconnect")
+
     def _auto_fullscreen_enabled(self) -> bool:
-        return not self.config.get("enable_idle_mode", False) and self._calibration_window_mode() == "fullscreen"
-
-    def _calibration_window_mode(self) -> str:
-        source = self.config.get("_calibration_source")
-        mode = str(self.config.get("calibration_preset_mode", "")).strip().casefold()
-        if source == "preset" and mode in {"fullscreen", "windowed"}:
-            return mode
-        if not source and mode == "windowed":
-            return mode
-        return "fullscreen" if self.config.get("auto_roblox_fullscreen", False) else "windowed"
-
-    def _window_needs_maximize(self, hwnd) -> bool:
-        if self._calibration_window_mode() != "windowed" or self.config.get("enable_idle_mode", False):
-            return False
-        style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
-        if style & win32con.WS_CAPTION != win32con.WS_CAPTION:
-            return False
-        return win32gui.GetWindowPlacement(hwnd)[1] != win32con.SW_SHOWMAXIMIZED
+        return bool(self.config.get("auto_roblox_fullscreen", True)) and not self.config.get("enable_idle_mode", False)
 
     def _ensure_roblox_window_ready(self):
         return self.ensure_roblox_window_state(reason="reconnect")
 
     def ensure_roblox_window_state(self, reason: str = "") -> bool:
+        window_lock = self.__dict__.setdefault("_roblox_window_lock", threading.RLock())
+        with window_lock:
+            try:
+                hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+                if not hwnd:
+                    return False
+                if win32gui.IsIconic(hwnd) and not self.config.get("enable_idle_mode", False):
+                    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+                    time.sleep(0.3)
+                if win32gui.GetForegroundWindow() != hwnd:
+                    self._focus_window_hwnd(hwnd, max_attempts=5, sleep_between=0.1)
+                if reason == "reconnect" and not self.config.get("enable_idle_mode", False):
+                    # Always read the current geometry: Windows can reuse an HWND.
+                    self._roblox_window_mode_request = None
+                    self._roblox_window_mode_retry = None
+                    if not self._confirm_reconnect_window_mode(hwnd):
+                        return False
+                elif win32gui.GetForegroundWindow() != hwnd:
+                    return False
+                else:
+                    self._apply_roblox_window_mode(hwnd)
+                return self._roblox_input_ready(hwnd)
+            except Exception as error:
+                self.error_logging(error, f"Roblox window validation failed: {reason or 'foreground'}")
+                return False
+
+    def _confirm_reconnect_window_mode(self, hwnd) -> bool:
+        mode = "fullscreen" if self._auto_fullscreen_enabled() else "windowed"
+        # Let the normal, rate-limited F11/Maximize retry run before using
+        # coordinates. A resize can take several frames on a busy client.
+        for check in range(19):
+            if (not self.detection_running or self.config.get("enable_idle_mode", False)
+                    or self._auto_fullscreen_enabled() != (mode == "fullscreen")):
+                return False
+            if win32gui.GetForegroundWindow() != hwnd:
+                if not self._roblox_mode_matches(hwnd, mode):
+                    self._park_reconnect_for_window_mode(mode)
+                return False
+            if (self._roblox_mode_matches(hwnd, mode)
+                    and win32gui.GetForegroundWindow() == hwnd):
+                self._roblox_window_mode_request = (hwnd, mode)
+                self._roblox_window_mode_retry = None
+                return True
+            if check < 18:
+                self._apply_roblox_window_mode(hwnd)
+                time.sleep(0.25)
+        self._park_reconnect_for_window_mode(mode)
+        return False
+
+    def _mode_reconnect_is_parked(self) -> bool:
+        return bool(getattr(self, "_reconnect_window_parked", False)
+                    and self.config.get("enable_idle_mode", False))
+
+    def _park_reconnect_for_window_mode(self, mode):
+        if not self.detection_running or self._mode_reconnect_is_parked():
+            return
+        self.config["enable_idle_mode"] = True
+        self._reconnect_window_parked = True
+        self._offline_watch_retry = False
+        self._fishing_rejoin_requested = False
+        self._pending_fishing_failsafe_rejoin = False
+        self._remote_rejoin_requested = False
+        self._join_pending = False
+        self.reconnecting_state = False
+        requested = "Fullscreen" if mode == "fullscreen" else "maximized Windowed"
+        reason = f"Roblox did not switch to {requested}. EndSol entered Idle Mode and left Roblox open."
+        self.append_log(f"[Reconnect] {reason}")
         try:
-            hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
-            if hwnd is None:
-                return False
-            if self._window_needs_maximize(hwnd):
-                win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
-                for _ in range(8):
-                    if not win32gui.IsIconic(hwnd) and not self._window_needs_maximize(hwnd):
-                        break
-                    time.sleep(0.1)
-            elif win32gui.IsIconic(hwnd):
-                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-                time.sleep(0.3)
-            if win32gui.GetForegroundWindow() != hwnd:
-                self._focus_window_hwnd(hwnd, max_attempts=5, sleep_between=0.1)
-            if win32gui.GetForegroundWindow() != hwnd:
-                return False
-            if (self._calibration_window_mode() == "windowed" and not self.config.get("enable_idle_mode", False)
-                    and self._roblox_monitor_filled(hwnd)
-                    and not win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE) & win32con.WS_CAPTION
-                    and time.monotonic() >= getattr(self, "_windowed_last_try", 0)):
-                self._windowed_last_try = time.monotonic() + 10
-                keyboard.press_and_release("f11")
-                time.sleep(0.5)
-                if self._window_needs_maximize(hwnd):
-                    win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
-            if (self._auto_fullscreen_enabled() and not self._roblox_monitor_filled(hwnd)
-                    and time.time() - getattr(self, "_roblox_fullscreen_last_try", 0) > 10):
-                self._force_roblox_fullscreen()
-            self._warn_calibration_mismatch(hwnd)
-            return (win32gui.GetForegroundWindow() == hwnd
-                    and self._window_geometry_ready(hwnd)
-                    and self._roblox_window_mode_ready(hwnd))
+            idle_var = getattr(self, "macro_idle_mode_var", None)
+            if idle_var is not None:
+                idle_var.set(True)
         except Exception as error:
-            self.error_logging(error, f"Roblox window validation failed: {reason or 'foreground'}")
-            return False
+            self.error_logging(error, "Sync Idle Mode after reconnect")
+        try:
+            from .config import save_config as save_idle_config
+            save_idle_config({"enable_idle_mode": True})
+        except Exception as error:
+            self.error_logging(error, "Save Idle Mode after reconnect")
+        self.set_title_threadsafe(f"EndSol Macro {current_ver} (Idle Mode)")
+        self.send_webhook_status_async(reason, color=0xffaa00)
+        on_update = getattr(self, "on_stats_update", None)
+        if callable(on_update):
+            on_update()
+
+    def _roblox_mode_matches(self, hwnd, mode):
+        if mode == "fullscreen":
+            return self._roblox_monitor_filled(hwnd)
+        return (self._roblox_has_caption(hwnd)
+                and win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED)
+
+    def _roblox_input_ready(self, hwnd) -> bool:
+        return bool(hwnd and win32gui.GetForegroundWindow() == hwnd and self._window_geometry_ready(hwnd))
+
+    def _apply_roblox_window_mode(self, hwnd):
+        if self.config.get("enable_idle_mode", False):
+            return
+        mode = "fullscreen" if self._auto_fullscreen_enabled() else "windowed"
+        request = hwnd, mode
+        if request == getattr(self, "_roblox_window_mode_request", None):
+            return
+        completed = getattr(self, "_roblox_window_mode_request", None)
+        if completed is not None and completed != request:
+            self._roblox_window_mode_request = None
+        retry = getattr(self, "_roblox_window_mode_retry", None)
+        attempts = 0
+        if retry and retry[0] == request:
+            attempts = retry[1]
+            if attempts >= 2 or time.monotonic() < retry[2]:
+                return
+        self._match_roblox_fullscreen(hwnd, mode)
+        if (mode == "windowed" and not self._auto_fullscreen_enabled()
+                and not self.config.get("enable_idle_mode", False) and win32gui.GetForegroundWindow() == hwnd
+                and self._roblox_has_caption(hwnd) and win32gui.GetWindowPlacement(hwnd)[1] != win32con.SW_SHOWMAXIMIZED):
+            win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
+        confirmed = win32gui.GetForegroundWindow() == hwnd and self._roblox_mode_matches(hwnd, mode)
+        if confirmed:
+            self._roblox_window_mode_request = request
+            self._roblox_window_mode_retry = None
+        else:
+            # One deferred retry for a missed F11 or a delayed resize, never
+            # oscillate the user's window on every scheduled action.
+            self._roblox_window_mode_retry = (request, attempts + 1, time.monotonic() + 2.0)
+
+    def _match_roblox_fullscreen(self, hwnd, mode):
+        if mode == "fullscreen":
+            # A caption is positive evidence of Windowed. An indeterminate
+            # or transitioning window can already be in fullscreen.
+            needs_toggle = self._roblox_has_caption(hwnd)
+        else:
+            needs_toggle = self._roblox_monitor_filled(hwnd)
+        if (not needs_toggle or win32gui.IsIconic(hwnd) or win32gui.GetForegroundWindow() != hwnd
+                or self.config.get("enable_idle_mode", False)
+                or self._auto_fullscreen_enabled() != (mode == "fullscreen")):
+            return
+        keyboard.press_and_release("f11")
+        for _ in range(10):
+            if win32gui.GetForegroundWindow() != hwnd:
+                return
+            if (self._roblox_monitor_filled(hwnd) if mode == "fullscreen" else self._roblox_has_caption(hwnd)):
+                self.append_log(f"[Roblox] Switched to {mode} via F11.")
+                return
+            time.sleep(0.15)
+        self.append_log(f"[Roblox] Could not confirm {mode} after F11.")
 
     def _window_geometry_ready(self, hwnd) -> bool:
         from .coordinates import get_client_rect_screen
 
-        if win32gui.IsIconic(hwnd) or self._window_needs_maximize(hwnd):
-            return False
         rect = get_client_rect_screen(hwnd)
         return bool(rect and rect[2] > 1 and rect[3] > 1)
-
-    def _roblox_window_mode_ready(self, hwnd) -> bool:
-        if self.config.get("enable_idle_mode", False):
-            return True
-        if self._calibration_window_mode() == "fullscreen":
-            return self._roblox_monitor_filled(hwnd)
-        style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
-        return (style & win32con.WS_CAPTION == win32con.WS_CAPTION
-                and win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED)
-
-    def _warn_calibration_mismatch(self, hwnd):
-        from .coordinates import rect_from_resolution
-
-        rect = get_client_rect_screen(hwnd)
-        expected = self.config.get("_calibration_reference_rect") or self.config.get("_calibration_runtime_rect")
-        if (not expected and self.config.get("_calibration_source") != "custom"
-                and str(self.config.get("calibration_preset_mode", "")).casefold() == "fullscreen"):
-            expected = rect_from_resolution(self.config.get("calibration_preset_resolution", ""))
-        mismatch = (tuple(expected), tuple(rect)) if expected and rect and tuple(expected) != tuple(rect) else None
-        if mismatch and mismatch != getattr(self, "_calibration_mismatch", None):
-            self.append_log(f"[Calibration] The saved calibration expects {mismatch[0]}, but the Roblox client is {mismatch[1]}. Select a matching preset or calibrate this window.")
-        self._calibration_mismatch = mismatch
 
     def _mi_window_mode(self) -> bool:
         """True when the Multiple-Instances preference is on."""
@@ -5668,91 +6211,16 @@ class ActionsMixin:
                 return None
         return hwnds[0]
 
-    def activate_roblox_window(self):
-        hwnd = None
-        try:
-            hwnds = self._find_roblox_hwnds()
-            if hwnds:
-                # Most action sequences call this helper repeatedly.  Re-running
-                # the full focus retry loop while Roblox is already foreground
-                # adds up to ~2 seconds before every key task.  Keep the focus
-                # retries only for an actually inactive window; configured game
-                # cooldowns and recorded path timing are untouched.
-                foreground = win32gui.GetForegroundWindow()
-                if self._mi_window_mode():
-                    # In multi-instance mode the foreground window may be a
-                    # secondary client of another account; main automation has
-                    # to focus the resolved main window instead.
-                    hwnd = self._preferred_main_hwnd(hwnds)
-                else:
-                    hwnd = foreground if foreground in hwnds else self._preferred_main_hwnd(hwnds)
-                if hwnd is None:
-                    # Main window unresolved: the reconnect path owns this
-                    # case, and typing into a foreign window would be worse.
-                    return
-                if foreground != hwnd:
-                    self._focus_window_hwnd(hwnd, max_attempts=3, sleep_between=0.05)
-                # Every action goes through this helper, so this is the place
-                # to catch a wrong window state (minimized / shrunk client /
-                # unexpected window mode) before it breaks calibrated clicks.
-                # The probe itself is a few cheap win32 calls, so it runs on
-                # EVERY call (no throttle); the full check + repair still
-                # only runs when the window is actually wrong.
-                try:
-                    if (not self._window_geometry_ready(hwnd)
-                            or (foreground != hwnd and not self._roblox_window_mode_ready(hwnd))
-                            or (not self.config.get("enable_idle_mode", False)
-                                and self._calibration_window_mode() == "windowed"
-                                and self._roblox_monitor_filled(hwnd))):
-                        self.ensure_roblox_window_state(reason="routine action check")
-                except Exception:
-                    pass
-        except Exception as e:
-            print(f"[activate_roblox_window] hwnd path failed: {e}")
+    def activate_roblox_window(self) -> bool:
+        return self.ensure_roblox_window_state(reason="action")
 
-        if hwnd is None:
-            # fallback
-            try:
-                for title in gw.getAllTitles():
-                    if "Roblox" in title:
-                        win = gw.getWindowsWithTitle(title)[0]
-                        win.activate()
-                        try:
-                            hwnd = win._hWnd
-                        except Exception:
-                            pass
-                        break
-            except Exception as e:
-                print(f"[activate_roblox_window] gw fallback failed: {e}")
-
-        if hwnd is None:
-            print("Roblox window not found.")
-            return
-
-        if self._auto_fullscreen_enabled():
-            now_ts = time.time()
-            if not getattr(self, "_roblox_fullscreened", False):
-                # Do not spam F11 when the last attempt just failed; the
-                # helper itself sets this timestamp on every try.
-                if now_ts - getattr(self, "_roblox_fullscreen_last_try", 0) > 10:
-                    self._force_roblox_fullscreen()
-            elif now_ts - getattr(self, "_fs_last_verify", 0) > 60:
-                self._fs_last_verify = now_ts
-                try:
-                    hwnds = self._find_roblox_hwnds()
-                    preferred = self._preferred_main_hwnd(hwnds)
-                    if hwnds and preferred and not self._roblox_monitor_filled(preferred):
-                        self._roblox_fullscreened = False
-                        self._force_roblox_fullscreen()
-                except Exception:
-                    pass
-        if win32gui.GetForegroundWindow() == hwnd and not win32gui.IsIconic(hwnd):
-            self._warn_calibration_mismatch(hwnd)
+    def _roblox_has_caption(self, hwnd):
+        style = win32gui.GetWindowLong(hwnd, win32con.GWL_STYLE)
+        return style & win32con.WS_CAPTION == win32con.WS_CAPTION
 
     def _roblox_monitor_filled(self, window_handle):
         try:
-            if (win32gui.GetWindowLong(window_handle, win32con.GWL_STYLE) & win32con.WS_CAPTION
-                    == win32con.WS_CAPTION):
+            if self._roblox_has_caption(window_handle):
                 return False
             monitor = win32api.MonitorFromWindow(window_handle, 2)
             monitor_rect = win32api.GetMonitorInfo(monitor)["Monitor"]
@@ -5768,54 +6236,6 @@ class ActionsMixin:
             )
         except Exception:
             return False
-
-    def _force_roblox_fullscreen(self):
-        if not self._auto_fullscreen_enabled():
-            return
-        try:
-            self._roblox_fullscreen_last_try = time.time()
-            hwnds = self._find_roblox_hwnds()
-            if not hwnds:
-                self.append_log("[Roblox] No Roblox window found for fullscreen.")
-                return
-
-            foreground = win32gui.GetForegroundWindow()
-            if self._mi_window_mode():
-                hwnd = self._preferred_main_hwnd(hwnds)
-            else:
-                hwnd = foreground if foreground in hwnds else self._preferred_main_hwnd(hwnds)
-            if hwnd is None:
-                self.append_log("[Roblox] Main client window (multi-instance) not resolved "
-                                "for fullscreen.")
-                return
-            if win32gui.IsIconic(hwnd):
-                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-                time.sleep(0.2)
-
-            _is_monitor_filled = self._roblox_monitor_filled
-
-            # Never press F11 if Roblox is already filling the monitor.
-            if _is_monitor_filled(hwnd):
-                self.append_log("[Roblox] Fullscreen already active; no toggle sent.")
-                self._roblox_fullscreened = True
-                return
-
-            self._focus_window_hwnd(hwnd, max_attempts=3, sleep_between=0.08)
-            if win32gui.GetForegroundWindow() != hwnd or not self._auto_fullscreen_enabled():
-                return
-
-            keyboard.press_and_release("f11")
-            for _ in range(10):
-                if _is_monitor_filled(hwnd):
-                    self.append_log("[Roblox] Fullscreen enabled via F11.")
-                    self._roblox_fullscreened = True
-                    return
-                time.sleep(0.15)
-            self.append_log("[Roblox] Could not confirm fullscreen after F11.")
-            self._roblox_fullscreened = False
-        except Exception as e:
-            print(f"[Roblox] _force_roblox_fullscreen error: {e}")
-            self._roblox_fullscreened = False
 
     def _find_roblox_hwnds(self):
         """Visible, enabled Roblox client windows (window-first shared scan).
@@ -6073,6 +6493,10 @@ class ActionsMixin:
                         if not focused:
                             continue
 
+                    if not self._roblox_input_ready(target):
+                        if hwnd_before and not was_roblox_focused and win32gui.IsWindow(hwnd_before):
+                            win32gui.SetForegroundWindow(hwnd_before)
+                        return
                     jump_success = False
                     try:
                         # Hold the key ~0.15 s instead of an instant tap: an
@@ -6316,13 +6740,15 @@ class ActionsMixin:
                     self.error_logging(e, "Auto Pop item verification failed")
                     return
 
-                self.Global_MouseClick(amount_box[0], amount_box[1])
+                if not self.Global_MouseClick(amount_box[0], amount_box[1]):
+                    return
                 time.sleep(0.22 + inventory_click_delay)
 
                 if not self.detection_running or self.reconnecting_state:
                     return
 
-                autoit.send("^{a}")
+                if not select_field_text(autoit.send, lambda: self.detection_running and not self.reconnecting_state and self.is_roblox_focused()):
+                    return
                 time.sleep(0.285 + inventory_click_delay)
                 autoit.send("{BACKSPACE}")
                 time.sleep(0.285 + inventory_click_delay)
@@ -6331,15 +6757,16 @@ class ActionsMixin:
 
                 if not self.detection_running or self.reconnecting_state or self.current_biome != target_biome:
                     return
-                self.Global_MouseClick(use_button[0], use_button[1])
+                if not self.Global_MouseClick(use_button[0], use_button[1]):
+                    continue
                 time.sleep(0.3 + inventory_click_delay)
 
                 self.Global_MouseClick(*inventory_close_button)
                 inventory_open = False
                 time.sleep(0.32 + inventory_click_delay)
-                self.append_log(f"[Auto Pop] Used {buff} x{amount} in {target_biome}")
+                self.append_log(f"[Auto Pop] Sent Use for {buff} x{amount} in {target_biome}")
                 threading.Thread(target=self.send_webhook_status,
-                                 args=(f"Used x{amount} {buff} in {target_biome}",),
+                                 args=(f"Sent Use for x{amount} {buff} in {target_biome}",),
                                  kwargs={"color": 0x34ebab}, daemon=True).start()
 
                 if additional_wait_time > 0:

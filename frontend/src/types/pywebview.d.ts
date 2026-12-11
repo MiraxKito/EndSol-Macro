@@ -2,6 +2,7 @@ interface PyWebViewApi {
   get_config(): Promise<Record<string, unknown>>;
   get_jake_recipes(): Promise<Record<"gear" | "aura" | "item", string[]>>;
   save_config(config: Record<string, unknown>): Promise<void>;
+  save_config_patch(changes: Record<string, unknown>, before?: Record<string, unknown>): Promise<{ success: boolean }>;
   get_developer_notice_seen?(): Promise<boolean>;
   dismiss_developer_notice?(): Promise<boolean>;
   get_multi_instance_state(): Promise<Record<string, unknown>>;
@@ -21,6 +22,7 @@ interface PyWebViewApi {
   set_biome_detection(enabled: boolean): Promise<void>;
   get_macro_version(): Promise<string>;
   get_active_modules(): Promise<{ modules: Record<string, { active: boolean; enabled: boolean }>; incompatibilities: string[] }>;
+  open_macro_log?(): Promise<{ success: boolean }>;
   get_macro_logs(): Promise<{ lines: string[] }>;
   send_webhook_status(message: string, color: number): Promise<void>;
   send_webhook(biome: string, message_type: string, event_type: "start" | "end", screenshot_path?: string): Promise<void>;

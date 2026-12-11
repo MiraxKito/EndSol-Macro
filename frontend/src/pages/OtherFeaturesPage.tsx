@@ -1,10 +1,40 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useT, usePanelLang, type Lang } from "../i18n";
 import { PANEL_EFFECT_QUALITIES, PanelEffectsContext, normalizePanelEffectQuality } from "../contexts/PanelEffectsContext";
 
+import "./OtherFeaturesPage.css";
+
 const EFFECT_QUALITY_LABELS = { auto: "Auto", full: "Full", light: "Light", static: "Static" };
+
+const sections = {
+    system: { title: "System", note: "Diagnostics, updates and reports", icon: "M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4" },
+    panel: { title: "Panel & media", note: "Language, effects and local media storage", icon: "M2 3h16v11H2zM7 17h6m-3-3v3" },
+    game: { title: "Game & controls", note: "Roblox window, idle behavior and biome actions", icon: "M3 6h14l1 9-4-2H6l-4 2zM5 9h4m-2-2v4m6-2h1m1 2h1" },
+    profiles: { title: "Profiles & backup", note: "Save a setup, switch profiles or restore defaults", icon: "M2 5h6l2 2h8v9H2zM4 3h5l2 2h5" },
+} as const;
+type SectionKey = keyof typeof sections;
+
+function SectionIcon({ name }: { name: SectionKey }) {
+    return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round"><path d={sections[name].icon} /></svg>;
+}
+
+function SettingsSection({ name, children }: { name: SectionKey; children: ReactNode }) {
+    const t = useT();
+    return (
+        <section className="card other-settings-section" aria-labelledby={`other-title-${name}`}>
+            <header className="other-settings-heading">
+                <span className="other-section-icon"><SectionIcon name={name} /></span>
+                <div>
+                    <h3 id={`other-title-${name}`} tabIndex={-1}>{t(sections[name].title)}</h3>
+                    <p>{t(sections[name].note)}</p>
+                </div>
+            </header>
+            {children}
+        </section>
+    );
+}
 
 export default function OtherFeaturesPage() {
     const { config, saveConfig, error } = useConfig();
@@ -18,6 +48,7 @@ export default function OtherFeaturesPage() {
     const [selectedProfile, setSelectedProfile] = useState("");
     const [profileMsg, setProfileMsg] = useState("");
     const [resetArmed, setResetArmed] = useState(false);
+    const [logMsg, setLogMsg] = useState("");
     const [resetMsg, setResetMsg] = useState("");
     const [bookCacheUnit, setBookCacheUnit] = useState<"MB" | "GB">("MB");
     const [bookCacheInput, setBookCacheInput] = useState<string | null>(null);
@@ -110,7 +141,7 @@ export default function OtherFeaturesPage() {
     };
     const handleClearLogs = async () => {
         const res = await window.pywebview?.api?.clear_logs?.();
-        setProfileMsg(res?.success ? t("Logs cleared") : (res?.error || t("Failed to clear logs")));
+        setLogMsg(res?.success ? t("Logs cleared") : (res?.error || t("Failed to clear logs")));
     };
 
     // Language switch. Custom tab labels (panel customization) take priority
@@ -139,60 +170,89 @@ export default function OtherFeaturesPage() {
         setPendingLang(null);
     };
 
+
     return (
-        <>
+        <div className="other-settings">
             <div className="page-header">
                 <h2>{t("Other Features")}</h2>
-                <p>{t("Additional macro capabilities and experimental options")}</p>
+                <p>{t("Choose a section or scroll to its settings.")}</p>
             </div>
-
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-icon">⚡</div>
+            <nav className="other-settings-nav" aria-label={t("Settings sections")}>
+                {(Object.keys(sections) as SectionKey[]).map(name => (
+                    <button key={name} type="button" onClick={() => {
+                        const heading = document.getElementById(`other-title-${name}`);
+                        heading?.focus({ preventScroll: true });
+                        heading?.closest("section")?.scrollIntoView({ block: "start" });
+                    }}><SectionIcon name={name} />{t(sections[name].title)}</button>
+                ))}
+            </nav>
+            <SettingsSection name="system">
+                <h4 className="other-settings-group">{t("Diagnostics")}</h4>
+                <ToggleSwitch
+                    id="detailed-logs"
+                    label={t("Detailed logs")}
+                    description={t("Record fishing, fish sales and Roblox reconnect steps in the local log.")}
+                    checked={config.detailed_logs === true}
+                    onChange={(val) => updateConfig("detailed_logs", val)}
+                />
+                <div className="setting-row other-setting-line">
                     <div>
-                        <h3>Rare Biome Actions</h3>
-                        <p>Actions to take when a rare biome is detected</p>
+                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>Open AppData Folder</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Opens the folder where logs, config, and macro data are stored</div>
                     </div>
+                    <button
+                        className="btn primary"
+                        onClick={() => window.pywebview?.api?.open_appdata()}
+
+                    >
+                        Open Folder
+                    </button>
                 </div>
-
-                <ToggleSwitch
-                    label="Enable buff when Glitched/Dreamspace"
-                    description="ONLY use this feature when you have your buffs DISABLED while hunting for Glitched/Dreamspace"
-                    checked={config.enable_buff_glitched || false}
-                    onChange={(val) => updateConfig("enable_buff_glitched", val)}
-                />
-
-                <ToggleSwitch
-                    label="Reset character when there's a rare biome"
-                    description="Reset character to Sol's Main Island during GLITCHED/DREAMSPACE/CYBERSPACE"
-                    checked={config.reset_on_rare || false}
-                    onChange={(val) => updateConfig("reset_on_rare", val)}
-                />
-
-                <ToggleSwitch
-                    label="Teleport back to Limbo when rare biome ends"
-                    description="Return to limbo automatically when rare biome ended"
-                    checked={config.teleport_back_to_limbo || false}
-                    onChange={(val) => updateConfig("teleport_back_to_limbo", val)}
-                />
-            </div>
-
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-icon">🛠️</div>
+                <div className="setting-row other-setting-line">
                     <div>
-                        <h3>System Settings</h3>
-                        <p>Application-wide preferences</p>
+                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Clear Logs")}</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Archives and truncates the macro and error logs")}</div>
                     </div>
+                    <button
+                        className="btn primary"
+                        onClick={handleClearLogs}
+                        style={{ padding: '8px 18px', cursor: 'pointer', fontWeight: 600 }}
+                    >
+                        {t("Clear")}
+                    </button>
                 </div>
+                {logMsg && <p className="other-settings-message" role="status">{logMsg}</p>}
+                <h4 className="other-settings-group">{t("Updates & reports")}</h4>
+                <ToggleSwitch
+                    label="Auto Update (Startup)"
+                    description="Automatically check for, download and install new releases on startup (EXE builds only). When OFF, the panel still checks on startup and shows an update notice on the Notice page."
+                    checked={config.auto_update_enabled === true}
+                    onChange={(val) => updateConfig("auto_update_enabled", val)}
+                />
 
-                <div className="setting-row" style={{ padding: '15px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <ToggleSwitch
+                    label="Auto Update Biome/Aura Data"
+                    description="Automatically fetch latest biome/aura data from remote sources on startup"
+                    checked={config.auto_update_biome_aura_data !== false}
+                    onChange={(val) => updateConfig("auto_update_biome_aura_data", val)}
+                />
+                <ToggleSwitch
+                    label={t("Daily stats webhook (totals for the day, resets at 00:00 UTC)")}
+                    description={t("Sends one Discord message per day right after the 00:00 UTC reset with that day's totals (auras, biomes, Memory Match pairs, fish, macro runtime). Data is kept in %LOCALAPPDATA%\\EndSolMacro\\daily_stats.json and survives restarts.")}
+                    checked={config.daily_stats_webhook || false}
+                    onChange={(val) => updateConfig("daily_stats_webhook", val)}
+                />
+            </SettingsSection>
+
+            <SettingsSection name="panel">
+                <div className="setting-row other-setting-line">
                     <div>
                         <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Language")}</div>
                         <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Panel interface language")}</div>
                     </div>
                     <select
                         className="form-input"
+                        aria-label={t("Language")}
                         value={panelLang}
                         onChange={(e) => changeLanguage(e.target.value as Lang)}
                         style={{ padding: '8px 12px', cursor: 'pointer', backgroundColor: 'var(--bg-card)', color: 'var(--text)', border: '1px solid var(--border)', width: 'auto' }}
@@ -201,21 +261,6 @@ export default function OtherFeaturesPage() {
                         <option value="ru">{t("Russian")}</option>
                     </select>
                 </div>
-
-                <div className="setting-row" style={{ padding: '15px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>Open AppData Folder</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Opens the folder where logs, config, and macro data are stored</div>
-                    </div>
-                    <button 
-                        className="btn primary" 
-                        onClick={() => window.pywebview?.api?.open_appdata()}
-                        style={{ padding: '8px 16px', borderRadius: '4px', cursor: 'pointer', backgroundColor: 'var(--primary)', color: 'white', border: 'none', fontWeight: 600 }}
-                    >
-                        Open Folder
-                    </button>
-                </div>
-
                 <ToggleSwitch
                     id="panel-gpu-acceleration"
                     label={t("Panel GPU acceleration")}
@@ -224,7 +269,7 @@ export default function OtherFeaturesPage() {
                     onChange={(val) => updateConfig("webview_gpu_acceleration", val)}
                 />
 
-                <div className="setting-row" style={{ padding: "15px 20px", borderBottom: "1px solid var(--border)", display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
+                <div className="setting-row other-setting-line">
                     <div>
                         <label htmlFor="panel-effect-quality" style={{ fontWeight: 600, color: "var(--text-bright)" }}>{t("Panel effect quality")}</label>
                         <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>
@@ -237,8 +282,13 @@ export default function OtherFeaturesPage() {
                         {PANEL_EFFECT_QUALITIES.map(quality => <option key={quality} value={quality}>{t(EFFECT_QUALITY_LABELS[quality])}</option>)}
                     </select>
                 </div>
-
-                <div className="setting-row" style={{ padding: "15px 20px", borderBottom: "1px solid var(--border)", display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", alignItems: "center" }}>
+                <ToggleSwitch
+                    label="GLITCHED visual effect on macro UI when GLITCHED biome is found (to look cool ofc)"
+                    description={<span style={{ color: "red", fontWeight: "bold" }}>ONLY USE THIS IF YOU ARE NON PHOTOSENSITIVE</span>}
+                    checked={config.enable_glitch_effect || false}
+                    onChange={(val) => updateConfig("enable_glitch_effect", val)}
+                />
+                <div className="setting-row other-setting-line">
                     <div>
                         <label htmlFor="sol-book-cache-limit" style={{ fontWeight: 600, color: "var(--text-bright)" }}>{t("Sol's Book media cache limit")}</label>
                         <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>{t("50 MB to 5 GB. The oldest cached media are removed first.")}</div>
@@ -256,110 +306,31 @@ export default function OtherFeaturesPage() {
                         </select>
                     </div>
                 </div>
+            </SettingsSection>
 
+            <SettingsSection name="game">
+                <h4 className="other-settings-group">{t("Window & input")}</h4>
                 <ToggleSwitch
-                    label={t("Daily stats webhook (totals for the day, resets at 00:00 UTC)")}
-                    description={t("Sends one Discord message per day right after the 00:00 UTC reset with that day's totals (auras, biomes, Memory Match pairs, fish, macro runtime). Data is kept in %LOCALAPPDATA%\\EndSolMacro\\daily_stats.json and survives restarts.")}
-                    checked={config.daily_stats_webhook || false}
-                    onChange={(val) => updateConfig("daily_stats_webhook", val)}
+                    label="Make Roblox instance on fullscreen"
+                    description="On uses fullscreen. Off uses a maximized window. Apply a calibration that matches your choice."
+                    checked={config.auto_roblox_fullscreen || false}
+                    onChange={(val) => updateConfig("auto_roblox_fullscreen", val)}
                 />
 
-                <div className="setting-row" style={{ padding: '15px 20px', borderBottom: '1px solid var(--border)' }}>
-                    <div style={{ marginBottom: 10 }}>
-                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Config Profiles")}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Save the current settings under a name and switch between sets (e.g. Biome farming / Eden run)")}</div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <input
-                            className="form-input"
-                            placeholder={t("Profile name")}
-                            value={profileName}
-                            onChange={(e) => setProfileName(e.target.value)}
-                            style={{ width: 180, backgroundColor: 'var(--bg-card)', color: 'var(--text)', border: '1px solid var(--border)' }}
-                        />
-                        <button className="btn primary" onClick={handleSaveProfile} style={{ padding: '8px 16px', cursor: 'pointer' }}>
-                            {t("Save profile")}
-                        </button>
-                    </div>
-                    {profiles.length > 0 && (
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10, alignItems: 'center' }}>
-                            <select
-                                value={selectedProfile}
-                                onChange={(e) => setSelectedProfile(e.target.value)}
-                                style={{
-                                    width: 200, padding: '7px 10px', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.9rem',
-                                    backgroundColor: 'var(--bg-card)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 0,
-                                }}
-                            >
-                                <option value="">{t("Select a profile…")}</option>
-                                {profiles.map((name) => (
-                                    <option key={name} value={name}>{name}</option>
-                                ))}
-                            </select>
-                            <button
-                                className="btn"
-                                disabled={!selectedProfile}
-                                onClick={() => handleLoadProfile(selectedProfile)}
-                                style={{ padding: '8px 16px', cursor: selectedProfile ? 'pointer' : 'default', opacity: selectedProfile ? 1 : 0.5 }}
-                            >
-                                {t("Load")}
-                            </button>
-                            <button
-                                className="btn"
-                                disabled={!selectedProfile}
-                                onClick={() => handleDeleteProfile(selectedProfile)}
-                                style={{ padding: '8px 16px', cursor: selectedProfile ? 'pointer' : 'default', opacity: selectedProfile ? 1 : 0.5, color: '#f87171' }}
-                            >
-                                {t("Delete")}
-                            </button>
-                        </div>
-                    )}
-                    {profileMsg && <div style={{ marginTop: 8, fontSize: '0.85rem', color: 'var(--text-muted)' }}>{profileMsg}</div>}
-                </div>
-
-                <div className="setting-row" style={{ padding: '15px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Clear Logs")}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Archives and truncates the macro and error logs")}</div>
-                    </div>
-                    <button
-                        className="btn primary"
-                        onClick={handleClearLogs}
-                        style={{ padding: '8px 18px', cursor: 'pointer', fontWeight: 600 }}
-                    >
-                        {t("Clear")}
-                    </button>
-                </div>
-
-                <div className="setting-row" style={{ padding: '15px 20px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Reset All Settings")}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Resets every setting of the active config to defaults. Webhooks and the bot token are kept; a backup of the old config is saved. The panel reloads after the reset.")}</div>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-                        <button
-                            className="btn"
-                            onClick={handleResetSettings}
-                            style={{
-                                padding: '8px 18px', cursor: 'pointer', fontWeight: 600,
-                                backgroundColor: resetArmed ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
-                                color: '#f87171',
-                                border: '1px solid var(--border)',
-                            }}
-                        >
-                            {resetArmed ? t("Click again to confirm") : t("Reset settings")}
-                        </button>
-                        {resetMsg && <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: 420, textAlign: 'right' }}>{resetMsg}</div>}
-                    </div>
-                </div>
-
                 <ToggleSwitch
-                    label="GLITCHED visual effect on macro UI when GLITCHED biome is found (to look cool ofc)"
-                    description={<span style={{ color: "red", fontWeight: "bold" }}>ONLY USE THIS IF YOU ARE NON PHOTOSENSITIVE</span>}
-                    checked={config.enable_glitch_effect || false}
-                    onChange={(val) => updateConfig("enable_glitch_effect", val)}
+                    label={t("Minimum Roblox graphics on reconnect")}
+                    description={t("After Roblox rejoins, use Settings to set Graphics Quality to 1. Skips if the controls cannot be verified.")}
+                    checked={config.min_graphics_on_reconnect === true}
+                    onChange={(val) => updateConfig("min_graphics_on_reconnect", val)}
                 />
 
+                <ToggleSwitch
+                    label="AZERTY Keyboard Mode (experimental)"
+                    description="Enable this if you currently using AZERTY keyboard layout :aga:"
+                    checked={config.azerty_mode || false}
+                    onChange={(val) => updateConfig("azerty_mode", val)}
+                />
+                <h4 className="other-settings-group">{t("Idle & Anti-AFK")}</h4>
                 <ToggleSwitch
                     label="Anti-AFK"
                     description="Prevents Roblox disconnection even when Roblox isn't focused"
@@ -381,21 +352,6 @@ export default function OtherFeaturesPage() {
                     />
                 </div>
                 )}
-
-                <ToggleSwitch
-                    label="Auto Update (Startup)"
-                    description="Automatically check for, download and install new releases on startup (EXE builds only). When OFF, the panel still checks on startup and shows an update notice on the Notice page."
-                    checked={config.auto_update_enabled === true}
-                    onChange={(val) => updateConfig("auto_update_enabled", val)}
-                />
-
-                <ToggleSwitch
-                    label="Auto Update Biome/Aura Data"
-                    description="Automatically fetch latest biome/aura data from remote sources on startup"
-                    checked={config.auto_update_biome_aura_data !== false}
-                    onChange={(val) => updateConfig("auto_update_biome_aura_data", val)}
-                />
-
                 <ToggleSwitch
                     label="Auto-Start Macro After Inactivity"
                     description={`Automatically start only the safe Idle Mode cycle after ${config.auto_start_idle_minutes || 15} min of user inactivity. Requires the EndSol app and Roblox to already be running; it does not rejoin or start Roblox.`}
@@ -435,21 +391,107 @@ export default function OtherFeaturesPage() {
                     checked={config.enable_idle_mode || false}
                     onChange={(val) => updateConfig("enable_idle_mode", val)}
                 />
-
+                <h4 className="other-settings-group">{t("Rare Biome Actions")}</h4>
                 <ToggleSwitch
-                    label="Make Roblox instance on fullscreen"
-                    description="With custom calibrations, use fullscreen when on or a maximized window when off. Presets use their own window mode."
-                    checked={config.auto_roblox_fullscreen || false}
-                    onChange={(val) => updateConfig("auto_roblox_fullscreen", val)}
+                    label="Enable buff when Glitched/Dreamspace"
+                    description="ONLY use this feature when you have your buffs DISABLED while hunting for Glitched/Dreamspace"
+                    checked={config.enable_buff_glitched || false}
+                    onChange={(val) => updateConfig("enable_buff_glitched", val)}
                 />
 
                 <ToggleSwitch
-                    label="AZERTY Keyboard Mode (experimental)"
-                    description="Enable this if you currently using AZERTY keyboard layout :aga:"
-                    checked={config.azerty_mode || false}
-                    onChange={(val) => updateConfig("azerty_mode", val)}
+                    label="Reset character when there's a rare biome"
+                    description="Reset character to Sol's Main Island during GLITCHED/DREAMSPACE/CYBERSPACE"
+                    checked={config.reset_on_rare || false}
+                    onChange={(val) => updateConfig("reset_on_rare", val)}
                 />
-            </div>
+
+                <ToggleSwitch
+                    label="Teleport back to Limbo when rare biome ends"
+                    description="Return to limbo automatically when rare biome ended"
+                    checked={config.teleport_back_to_limbo || false}
+                    onChange={(val) => updateConfig("teleport_back_to_limbo", val)}
+                />
+            </SettingsSection>
+
+            <SettingsSection name="profiles">
+                <div className="setting-row" style={{ padding: '15px 20px', borderBottom: '1px solid var(--border)' }}>
+                    <div style={{ marginBottom: 10 }}>
+                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Config Profiles")}</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Save the current settings under a name and switch between sets (e.g. Biome farming / Eden run)")}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <input
+                            className="form-input"
+                            aria-label={t("Profile name")}
+                            placeholder={t("Profile name")}
+                            value={profileName}
+                            onChange={(e) => setProfileName(e.target.value)}
+                            style={{ width: 180, backgroundColor: 'var(--bg-card)', color: 'var(--text)', border: '1px solid var(--border)' }}
+                        />
+                        <button className="btn primary"onClick={handleSaveProfile} style={{ padding: '8px 16px', cursor: 'pointer' }}>
+                            {t("Save profile")}
+                        </button>
+                    </div>
+                    {profiles.length > 0 && (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10, alignItems: 'center' }}>
+                            <select
+                                aria-label={t("Select a profile:")}
+                                value={selectedProfile}
+                                onChange={(e) => setSelectedProfile(e.target.value)}
+                                style={{
+                                    width: 200, padding: '7px 10px', cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.9rem',
+                                    backgroundColor: 'var(--bg-card)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 0,
+                                }}
+                            >
+                                <option value="">{t("Select a profile…")}</option>
+                                {profiles.map((name) => (
+                                    <option key={name} value={name}>{name}</option>
+                                ))}
+                            </select>
+                            <button
+                                className="btn"
+                                disabled={!selectedProfile}
+                                onClick={() => handleLoadProfile(selectedProfile)}
+                                style={{ padding: '8px 16px', cursor: selectedProfile ? 'pointer' : 'default', opacity: selectedProfile ? 1 : 0.5 }}
+                            >
+                                {t("Load")}
+                            </button>
+                            <button
+                                className="btn"
+                                disabled={!selectedProfile}
+                                onClick={() => handleDeleteProfile(selectedProfile)}
+                                style={{ padding: '8px 16px', cursor: selectedProfile ? 'pointer' : 'default', opacity: selectedProfile ? 1 : 0.5, color: '#f87171' }}
+                            >
+                                {t("Delete")}
+                            </button>
+                        </div>
+                    )}
+                    {profileMsg && <div role="status" style={{ marginTop: 8, fontSize: '0.85rem', color: 'var(--text-muted)' }}>{profileMsg}</div>}
+                </div>
+                <h4 className="other-settings-group">{t("Restore defaults")}</h4>
+                <div className="setting-row other-setting-line">
+                    <div>
+                        <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Reset All Settings")}</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Resets every setting of the active config to defaults. Webhooks and the bot token are kept; a backup of the old config is saved. The panel reloads after the reset.")}</div>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                        <button
+                            className="btn"
+                            onClick={handleResetSettings}
+                            style={{
+                                padding: '8px 18px', cursor: 'pointer', fontWeight: 600,
+                                backgroundColor: resetArmed ? 'rgba(239, 68, 68, 0.2)' : 'transparent',
+                                color: '#f87171',
+                                border: '1px solid var(--border)',
+                            }}
+                        >
+                            {resetArmed ? t("Click again to confirm") : t("Reset settings")}
+                        </button>
+                        {resetMsg && <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: 420, textAlign: 'right' }}>{resetMsg}</div>}
+                    </div>
+                </div>
+            </SettingsSection>
 
             {pendingLang && (
                 <div className="biome-confirm-overlay" onClick={() => setPendingLang(null)}>
@@ -470,6 +512,6 @@ export default function OtherFeaturesPage() {
                     </div>
                 </div>
             )}
-        </>
+        </div>
     );
 }

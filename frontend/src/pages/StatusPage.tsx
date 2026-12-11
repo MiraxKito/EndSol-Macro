@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
-import { useConfig } from "../contexts/ConfigContext";
 import { useT } from "../i18n";
+import { useConfig } from "../contexts/ConfigContext";
 
 interface ModuleStatus {
     active: boolean;
@@ -12,12 +12,13 @@ interface ActiveModulesResponse {
     incompatibilities: string[];
 }
 
-export default function StatusPage() {
-    const { isMacroRunning } = useConfig();
+export default function StatusPage({ active = true }: { active?: boolean }) {
     const t = useT();
+    const { isMacroRunning } = useConfig();
     const [statusData, setStatusData] = useState<ActiveModulesResponse | null>(null);
     const [diagnostics, setDiagnostics] = useState<any>(null);
     const [logLines, setLogLines] = useState<string[]>([]);
+    const [logOpenFailed, setLogOpenFailed] = useState(false);
     const [autoScroll, setAutoScroll] = useState(true);
     const [modulePage, setModulePage] = useState(0);
     const [moduleFilter, setModuleFilter] = useState<"all" | "active" | "idle" | "disabled">("all");
@@ -134,36 +135,42 @@ export default function StatusPage() {
     }, []);
 
     useEffect(() => {
-        let isMounted = true;
-        let retries = 0;
-        const maxRetries = 5;
-        
+        if (!active) return;
+        let current = true;
+        let pending = false;
         const fetchLogs = async () => {
-            if (!window.pywebview?.api?.get_macro_logs) {
-                if (retries < maxRetries) {
-                    retries++;
-                    setTimeout(fetchLogs, 1000);
-                }
-                return;
-            }
+            const api = window.pywebview?.api;
+            if (document.hidden || !current || pending || !api?.get_macro_logs) return;
+            pending = true;
             try {
-                const data = await window.pywebview.api.get_macro_logs() as { lines: string[] };
-                if (isMounted && data?.lines) {
-                    setLogLines(data.lines);
+                const { lines } = await api.get_macro_logs();
+                if (current && !document.hidden && Array.isArray(lines)) {
+                    const tail = lines.slice(-50);
+                    setLogLines(prev => prev.length === tail.length && prev.every((v, i) => v === tail[i]) ? prev : tail);
                 }
             } catch (err) {
-                console.error("Failed to fetch macro logs:", err);
+                if (current) console.error("Failed to fetch macro logs:", err);
+            } finally {
+                pending = false;
             }
         };
-
-        fetchLogs();
-        const logInterval = setInterval(fetchLogs, 3000);
-
+        void fetchLogs();
+        const timer = window.setInterval(fetchLogs, 3000);
+        document.addEventListener("visibilitychange", fetchLogs);
         return () => {
-            isMounted = false;
-            clearInterval(logInterval);
+            current = false;
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", fetchLogs);
         };
-    }, []);
+    }, [active]);
+
+    const openLog = async () => {
+        try {
+            setLogOpenFailed(!(await window.pywebview?.api?.open_macro_log?.())?.success);
+        } catch {
+            setLogOpenFailed(true);
+        }
+    };
 
     useEffect(() => {
         if (autoScroll && logContainerRef.current) {
@@ -261,11 +268,6 @@ export default function StatusPage() {
                     <div className="form-hint">Latest log: {diagnostics?.logs?.latest?.name || "not found"}</div>
                     <div className="form-hint">Player events: {diagnostics?.logs?.player_events ?? "—"}</div>
                     <div className="form-hint">Saved calibration area: {diagnostics?.calibration?.reference_rect?.join(", ") ?? "—"}</div>
-                    {diagnostics?.calibration?.mismatch && (
-                        <div className="form-hint" style={{ color: "#fbbf24" }}>
-                            {t("The Roblox window does not match the saved calibration.")}
-                        </div>
-                    )}
                     <div className="form-hint">Macro: {diagnostics?.macro?.running ? "running" : "stopped"}{diagnostics?.macro?.idle_mode ? " · Idle Mode" : ""}</div>
                     {multiState?.enabled && (
                         <div className="form-hint">Multi-Instances: main PID {multiState.main_pid ?? "?"} · {Math.max(0, (multiState.window_count || 0) - 1)} secondary · last action: {multiState.last_action?.status || "—"}</div>
@@ -433,10 +435,15 @@ export default function StatusPage() {
             <div className="card">
                 <div className="card-header">
                     <div className="card-icon">📋</div>
-                    <div>
+                    <div style={{ flex: 1 }}>
                         <h3>Macro Session Log</h3>
+                        <p>{t("Last 50 lines")}</p>
                     </div>
+                    {window.pywebview?.api?.open_macro_log && (
+                        <button className="btn" type="button" onClick={openLog}>{t("Open log file")}</button>
+                    )}
                 </div>
+                {logOpenFailed && <p role="status">{t("Could not open the current session log.")}</p>}
 
                 <div
                     ref={logContainerRef}

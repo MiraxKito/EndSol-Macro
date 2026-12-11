@@ -44,27 +44,11 @@ def merchant_dialogue_name(text):
     return None
 
 
-def merchant_option_matches(text, option):
-    labels = {"open", "shop"} if option == "open" else {option}
-    return any(line.casefold().strip(" \t[]") in labels for line in (text or "").splitlines())
-
 def merchant_item_name(text):
     name = " ".join(text.split("|", 1)[0].replace("’", "'").casefold().split())
     name = re.sub(r"[li1]\s*<", "k", name)
-    return _ITEM_RARITY.sub("", name)
-
-
-def merchant_shop_matches(text, name, *, exchange=False):
-    for line in (text or "").lower().splitlines():
-        line = line.strip()
-        if exchange:
-            if re.fullmatch(r"(?:item|jester'?s)\s+exchange(?:r)?", line):
-                return True
-        else:
-            title = re.fullmatch(r"([a-z0-9]+?)\s*'?s?\s+shop", line)
-            if title and _NAMES.get(title[1]) == name:
-                return True
-    return False
+    name = _ITEM_RARITY.sub("", name)
+    return "curruptaine" if name == "curruptoine" else name
 
 
 def merchant_point_configured(value):

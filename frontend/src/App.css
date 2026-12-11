@@ -2174,3 +2174,19 @@ body {
 .developer-notice-skip:hover {
   text-decoration: underline;
 }
+
+/* One media surface: fullscreen moves it instead of decoding a second copy. */
+.book-media-stage { position: relative; height: 100%; background: #100d18; overflow: hidden; }
+.book-media-stage[data-fullscreen] {
+  position: fixed;
+  inset: 12px;
+  height: auto;
+  z-index: 10000;
+  outline: 12px solid #100d18;
+}
+
+/* Text and tables are laid out when they approach the viewport. */
+.book-section {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
+}

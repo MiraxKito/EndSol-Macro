@@ -6,10 +6,31 @@
 // User ID...) and the Sol's Book tab stay in English on purpose.
 
 export const RU_P7: Record<string, string> = {
+    // Other Features
+    "System": "Система",
+    "Diagnostics, updates and reports": "Диагностика, обновления и отчёты",
+    "Panel & media": "Панель и медиа",
+    "Language, effects and local media storage": "Язык, эффекты и кэш медиа",
+    "Game & controls": "Игра и управление",
+    "Roblox window, idle behavior and biome actions": "Окно Roblox, бездействие и действия в биомах",
+    "Profiles & backup": "Профили и сброс",
+    "Save a setup, switch profiles or restore defaults": "Сохранение профилей, переключение и сброс настроек",
+    "Settings sections": "Разделы настроек",
+    "Choose a section or scroll to its settings.": "Выбери раздел или прокрути страницу до нужной настройки.",
+    "Diagnostics": "Диагностика",
+    "Updates & reports": "Обновления и отчёты",
+    "Window & input": "Окно и ввод",
+    "Idle & Anti-AFK": "Бездействие и Anti-AFK",
+    "Restore defaults": "Сброс настроек",
+
     // ── App shell / sidebar / header ──
     "(WIP)": "(в разработке)",
     "Macro Theme:": "Тема:",
     // ── Music player ──
+    "Play": "Воспроизвести",
+    "Pause": "Пауза",
+    "Seek": "Позиция воспроизведения",
+    "List, read or change supported numeric settings (Jake interval, idle timeout, fishing path multiplier)": "Показать или изменить числовые настройки: интервал Джейка, таймер простоя и множитель маршрута рыбалки",
     "Music player": "Музыкальный плеер",
     "▶ Play": "▶ Играть",
     "⏸ Pause": "⏸ Пауза",
@@ -359,6 +380,7 @@ export const RU_P7: Record<string, string> = {
         "Скриншот при выпадении новой ауры (Работает только если Roblox в фокусе и режим рыбалки ВЫКЛ!)",
 
     // ── Auto Pop Buff ──
+    "Enabled items are used from top to bottom. Use the arrows to change the order.": "Выбранные предметы применяются сверху вниз. Меняй порядок стрелками.",
     "Top": "Вверх",
     "Bottom": "Вниз",
     "Loading auto pop buff settings...": "Загрузка настроек авто-баффов…",
@@ -514,8 +536,11 @@ export const RU_P7: Record<string, string> = {
         "Только вебхук. В перерыве макрос ищет в чате Roblox новое объявление о мерчанте и отправляет уведомление в Discord.",
     "Fishing actions delay (in miliseconds)": "Задержка действий рыбалки (в мс)",
     "Fishing failsafe (two missed routes)": "Фейлсейф рыбалки (два промаха маршрута)",
-    "If fishing is still undetected 60 seconds after each of two consecutive routes, request a rejoin through Auto Reconnect.":
-        "Если рыбалка не обнаружена в течение 60 секунд после каждого из двух маршрутов подряд, запрашивает перезаход через Auto Reconnect.",
+    "Detailed logs": "Подробные логи",
+    "Record fishing, fish sales and Roblox reconnect steps in the local log.":
+        "Записывать этапы рыбалки, продажи рыбы и перезахода в Roblox в локальный лог.",
+    "Request a rejoin after two confirmed route failures in a row. A missing bite alone does not count if the fishing button is hidden.":
+        "Запрашивает перезаход после двух подтверждённых сбоев маршрута подряд. Если кнопка рыбалки скрыта, одно лишь отсутствие поклёвки не считается сбоем маршрута.",
     "Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.":
         "Режим рыбалки активен. Перемещения, крафт зелий, периодические скриншоты, скриншоты аур, забор дневных квестов и другие несущественные действия мыши приостановлены. Авто-мерчант, BR/SC, Memory Match и квестборд могут работать, если включены выше.",
     "Fishing Path Playback Multiplier (FPS Compensation)": "Множитель скорости рыболовного пути (компенсация FPS)",

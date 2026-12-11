@@ -1,4 +1,7 @@
 export const RU_P2: Record<string, string> = {
+    "Minimum Roblox graphics on reconnect": "Минимальная графика Roblox после переподключения",
+    "After Roblox rejoins, use Settings to set Graphics Quality to 1. Skips if the controls cannot be verified.": "После входа в игру выставляет качество графики на 1 через настройки Roblox. Если меню не распознано, ничего не меняет.",
+    "Roblox Settings Panel OCR Region (entire menu, tabs and controls)": "Область распознавания меню Roblox целиком: вкладки и настройки",
     "General automation, recovery, screenshot, and quest settings": "Общие настройки автоматизаций, восстановления, скриншотов и квестов",
     "Item Usage": "Использование предметов",
     "Limbo Item Usage & Eden Detection": "Предметы Лимбо и детект Eden",
@@ -15,7 +18,7 @@ export const RU_P2: Record<string, string> = {
     "Teleport to Limbo using Portable Crack": "Телепорт в Лимбо через Portable Crack",
     "Teleport back to the limbo area after efficient pathing": "Возврат в зону лимбо после быстрого пути",
     "Make Roblox instance on fullscreen": "Разворачивать Roblox в фуллскрин",
-    "With custom calibrations, use fullscreen when on or a maximized window when off. Presets use their own window mode.": "Для своих калибровок переключает между полноэкранным режимом и развёрнутым окном. Пресеты используют свой режим.",
+    "On uses fullscreen. Off uses a maximized window. Apply a calibration that matches your choice.": "Включено — полноэкранный режим. Выключено — развёрнутое окно. Примени калибровку для выбранного режима.",
     "Enable Buff in Glitched/Dreamspace": "Бафф в Glitched/Dreamspace",
     "Enable buff when Glitched/Dreamspace": "Включать бафф в Glitched/Dreamspace",
     "ONLY use this feature when you have your buffs DISABLED while hunting for Glitched/Dreamspace": "Используйте ТОЛЬКО если ваши баффы выключены во время охоты на Glitched/Dreamspace",

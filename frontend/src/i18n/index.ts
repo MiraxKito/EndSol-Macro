@@ -146,7 +146,25 @@ const RU: Record<string, string> = {
     "Main window set to PID": "Главное окно: PID",
     "Main window set to automatic.": "Главное окно — автоматически.",
     "Failed to set the main window": "Не удалось выбрать главное окно",
-    "Waiting for login in the new Roblox window…": "Ожидание входа в новом окне Roblox…",
+    "Save accounts from Roblox Player and launch those accounts from the panel.": "Сохраняйте аккаунты из Roblox Player и запускайте их из панели.",
+    "Saved sessions are encrypted with Windows DPAPI and stay on this PC. EndSol uses them with Roblox authentication.": "Сохранённые сессии зашифрованы с помощью Windows DPAPI и остаются на этом ПК. EndSol использует их для аутентификации в Roblox.",
+    "Close all Roblox Player instances, press Add account, then join a game from the browser already signed into that account.": "Закройте все экземпляры Roblox Player, нажмите «Добавить аккаунт», затем зайдите в игру через браузер, где уже выполнен вход в нужный аккаунт.",
+    "Could not start account setup.": "Не удалось начать добавление аккаунта.",
+    "Waiting for Roblox Player. Launch from your signed-in browser and join a game.": "Ожидание Roblox Player. Запустите игру из браузера, где уже выполнен вход в нужный аккаунт.",
+    "Leave one newly launched Roblox Player open to save its account.": "Оставьте открытым только один новый экземпляр Roblox Player, чтобы сохранить аккаунт.",
+    "Roblox Player detected. Join a game to confirm the account.": "Roblox Player найден. Зайдите в игру для подтверждения аккаунта.",
+    "Waiting for Roblox to finish signing in from the browser.": "Ожидание завершения входа в Roblox из браузера.",
+    "The saved Roblox session does not match the new Player.": "Сессия Roblox не совпадает с аккаунтом в новом Player.",
+    "Account saved.": "Аккаунт сохранён.",
+    "Account setup cancelled.": "Добавление аккаунта отменено.",
+    "Timed out waiting for a signed-in Roblox Player.": "Истекло время ожидания входа в Roblox Player.",
+    "Could not save the account.": "Не удалось сохранить аккаунт.",
+    "Close all Roblox Player instances before adding an account.": "Перед добавлением аккаунта закройте все экземпляры Roblox Player.",
+    "Account setup is already running.": "Добавление аккаунта уже запущено.",
+    "Wait for the pending Roblox launch to finish.": "Дождитесь завершения запуска Roblox.",
+    "A previous Roblox session backup is still present. Restore it before adding an account.": "Осталась резервная копия предыдущей сессии Roblox. Восстановите её перед добавлением аккаунта.",
+    "Account saved. The previous Roblox session backup could not be removed.": "Аккаунт сохранён. Не удалось удалить резервную копию предыдущей сессии Roblox.",
+    "The previous Roblox session backup could not be restored.": "Не удалось восстановить резервную копию предыдущей сессии Roblox.",
     "Discord Webhook Customization": "Кастомизация вебхуков",
     "Panel Customization": "Кастомизация панели",
     "Instructions": "Инструкции",
@@ -465,7 +483,16 @@ function i18nStopWatcher() {
 
 /** Mount once inside App: re-applies DOM translation whenever it changes. */
 export function I18nDom() {
-    const lang = usePanelLang();
+    useI18nDomLanguage(usePanelLang());
+    return null;
+}
+
+export function I18nDomLanguage({ lang }: { lang: Lang }) {
+    useI18nDomLanguage(lang);
+    return null;
+}
+
+function useI18nDomLanguage(lang: Lang) {
     useEffect(() => {
         if (lang !== "ru") {
             i18nRuActive = false;
@@ -488,5 +515,4 @@ export function I18nDom() {
             i18nStopWatcher();
         };
     }, [lang]);
-    return null;
 }

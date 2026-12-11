@@ -670,12 +670,12 @@ class QuestBoardMixin:
                 walk_mult = eff if eff is not None else (_nv if non_vip_now else 1.0)
                 self.append_log(f"[QuestBoard] Walking to board via {events_source} "
                                 f"({len(events)} events{', non-VIP speed' if walk_mult > 1.0 else ''})...")
-                self.activate_roblox_window()
-                if not self._qb_sleep(0.3):
+                if not self.activate_roblox_window() or not self._qb_sleep(0.3) or not self.is_roblox_focused():
                     return False
                 should_continue = lambda: bool(getattr(self, "detection_running", False))
-                can_run = lambda: True
-                if not _replay_walk_path(events, self._qb_sleep, should_continue, can_run, walk_mult):
+                if not _replay_walk_path(events, self._qb_sleep, should_continue, self.is_roblox_focused, walk_mult):
+                    return False
+                if not self.is_roblox_focused():
                     return False
                 # Press E after walking
                 try:
@@ -690,8 +690,7 @@ class QuestBoardMixin:
 
         # No path at all — open the board through the game interaction key.
         # Press E is intentionally not a mouse calibration: it is keyboard input.
-        self.activate_roblox_window()
-        if not self._qb_sleep(0.3):
+        if not self.activate_roblox_window() or not self._qb_sleep(0.3) or not self.is_roblox_focused():
             return False
         try:
             autoit.send("e")
@@ -726,7 +725,7 @@ class QuestBoardMixin:
 
     def _qb_click_arrow(self, arrow_pos: list) -> None:
         """Click a navigation arrow (left or right) to switch quest view."""
-        if not arrow_pos or len(arrow_pos) != 2 or not arrow_pos[0]:
+        if not arrow_pos or len(arrow_pos) != 2 or not arrow_pos[0] or not self.is_roblox_focused():
             return
         try:
             autoit.mouse_click("left", int(arrow_pos[0]), int(arrow_pos[1]), 1, speed=3)
@@ -737,7 +736,7 @@ class QuestBoardMixin:
         try:
             close_btn = self._qb_get("quest_board_close_button")
             hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
-            if (not self.reconnecting_state and hwnd and win32gui.GetForegroundWindow() == hwnd
+            if (not self.reconnecting_state and self.is_roblox_focused()
                     and valid_client_point(close_btn, get_client_rect_screen(hwnd))
                     and (self.detection_running or self._owned_window_close_visible(close_btn))):
                 autoit.mouse_click("left", int(close_btn[0]), int(close_btn[1]), 1, speed=3)
@@ -752,7 +751,7 @@ class QuestBoardMixin:
                     or getattr(self, "reconnecting_state", False)):
                 return False
             time.sleep(min(slice_len, end - time.time()))
-        return True
+        return self.is_roblox_focused()
 
     # ---- progress tracking helpers (called by other modules) ----
     def qb_notify_roll(self, aura_name: str = "", aura_rarity: int = 0):

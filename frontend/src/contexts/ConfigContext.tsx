@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import type { ReactNode } from "react";
+import { changedSettings, mergeSettingsEdit } from "../data/settingsEdit";
 import type { BiomeCatalog } from "../data/biomes";
 export interface AppConfig {
     webhook_url: string[];
@@ -33,9 +34,18 @@ interface ConfigContextType {
 const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
 
 export function ConfigProvider({ children }: { children: ReactNode }) {
-    const [config, setConfig] = useState<AppConfig | null>(null);
+    const [config, setConfigState] = useState<AppConfig | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+
+    const sequence = useRef(0);
+    const pending = useRef(0);
+    const writeQueue = useRef<Promise<void>>(Promise.resolve());
+    const [saveFailed, setSaveFailed] = useState(false);
+    const setConfig = useCallback((value: AppConfig) => {
+        sequence.current++;
+        setConfigState(value);
+    }, []);
 
     // Macro State
     const [isMacroRunning, setIsMacroRunningState] = useState(false);
@@ -100,6 +110,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const loadConfig = async () => {
+        if (pending.current) return;
+        const request = ++sequence.current;
         try {
             console.log("Loading config...");
             if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.get_config !== 'function') {
@@ -109,6 +121,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
             }
             const data = await window.pywebview.api.get_config() as AppConfig;
 
+            if (request !== sequence.current || pending.current) return;
             if (data.session_time) {
                 const parts = data.session_time.split(":");
                 if (parts.length === 3) {
@@ -121,7 +134,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
                 }
             }
 
-            setConfig(data);
+            setConfigState(data);
+            setError(null);
             setIsLoading(false);
 
             try {
@@ -133,23 +147,32 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
                 console.warn("Could not load the biome catalog:", e);
             }
         } catch (err) {
+            if (request !== sequence.current || pending.current) return;
             console.error("Failed to load config:", err);
             setError(String(err));
             setIsLoading(false);
         }
     };
 
-    const saveConfig = async (newConfig: AppConfig) => {
-        try {
-            setConfig(newConfig); // Optimistic update
-            if (window.pywebview && window.pywebview.api) {
-                await window.pywebview.api.save_config(newConfig);
-            }
-            console.log("Config saved successfully");
-        } catch (err) {
-            console.error("Failed to save config:", err);
-            setError(String(err));
-        }
+    const saveConfig = (edited: AppConfig): Promise<void> => {
+        if (!config) return Promise.reject(new Error("Settings are not loaded."));
+        const { changes, before } = changedSettings(config, edited);
+        if (!Object.keys(changes).length) return Promise.resolve();
+        sequence.current++;
+        pending.current++;
+        setConfigState(latest => latest ? mergeSettingsEdit(latest, before, changes) as AppConfig : latest);
+        const task = writeQueue.current.then(async () => {
+            const api = window.pywebview?.api;
+            if (!api?.save_config_patch) throw new Error("Settings bridge is unavailable.");
+            const result = await api.save_config_patch(changes, before);
+            if (!result?.success) throw new Error("Settings were not saved.");
+        });
+        // Keep the queue usable after a failed edit. The original task still
+        // rejects so callers don't display their success confirmation.
+        writeQueue.current = task.catch(() => { setSaveFailed(true); }).finally(() => {
+            if (--pending.current === 0) void loadConfig();
+        });
+        return task;
     };
 
     return (
@@ -159,6 +182,12 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
             biomeCatalog, biomeColors: Object.fromEntries(Object.entries(biomeCatalog).map(([name, entry]) => [name, entry.color]))
         }}>
             {children}
+            {saveFailed && <div role="alert" style={{ position: "fixed", bottom: 12, left: 12, right: 12, zIndex: 10000, background: "var(--bg-card, #202026)", border: "1px solid #e66", padding: 12 }}>
+                {config?.panel_language === "ru"
+                    ? "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0443. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u043e\u0435 \u043c\u0435\u0441\u0442\u043e \u0438 \u0434\u043e\u0441\u0442\u0443\u043f \u043a \u043f\u0430\u043f\u043a\u0435 EndSol, \u0437\u0430\u0442\u0435\u043c \u043f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u0435 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0435."
+                    : "Could not save this setting. Check free disk space and access to the EndSol folder, then try the change again."}
+                <button type="button" className="btn" onClick={() => setSaveFailed(false)} style={{ marginLeft: 10 }}>OK</button>
+            </div>}
         </ConfigContext.Provider>
     );
 }

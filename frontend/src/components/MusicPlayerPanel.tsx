@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import type { DragEvent } from "react";
+import type { CSSProperties, DragEvent } from "react";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
-import type { MusicTrack } from "../contexts/MusicPlayerContext";
+import type { MusicTrack, RepeatMode } from "../contexts/MusicPlayerContext";
 import { useT } from "../i18n";
+import "./MusicPlayerPanel.css";
 
-const REPEAT_LABELS: Record<string, string> = { off: "No repeat", one: "Repeat one", all: "Repeat all" };
+const REPEAT_LABELS: Record<RepeatMode, string> = { off: "No repeat", one: "Repeat one", all: "Repeat all" };
+
+function PlayerGlyph({ kind }: { kind: "play" | "pause" | "close" }) {
+    return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
+        fill={kind === "play" ? "currentColor" : "none"} stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d={kind === "play" ? "M9 5l11 7-11 7z" : kind === "pause" ? "M9 5v14m6-14v14" : "M6 6l12 12M18 6L6 18"} />
+    </svg>;
+}
 
 const fmtTime = (t: number) => {
     if (!Number.isFinite(t) || t < 0) return "0:00";
@@ -49,12 +58,9 @@ export default function MusicPlayerPanel() {
 
     if (!player.open) return null;
 
-    const seek = (e: React.MouseEvent<HTMLDivElement>) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        player.seekTo((e.clientX - rect.left) / rect.width);
-    };
-
-    const progress = player.duration > 0 ? Math.min(100, (player.time / player.duration) * 100) : 0;
+    const canSeek = Number.isFinite(player.duration) && player.duration > 0;
+    const progress = canSeek && Number.isFinite(player.time)
+        ? Math.max(0, Math.min(100, (player.time / player.duration) * 100)) : 0;
     const clearDrag = () => {
         setDraggedId(null);
         setDropTarget(null);
@@ -67,7 +73,8 @@ export default function MusicPlayerPanel() {
         >
             <div
                 onClick={(e) => e.stopPropagation()}
-                className="card"
+                className="card music-panel"
+                aria-label={t("Music player")}
                 style={{
                     position: "absolute", top: 12, right: 12,
                     width: "min(420px, calc(100vw - 24px))",
@@ -80,73 +87,78 @@ export default function MusicPlayerPanel() {
                     <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                         <div className="card-icon">🎵</div>
                         <div style={{ minWidth: 0 }}>
-                            <h3 style={{ margin: 0, fontSize: 14 }}>Music player</h3>
+                            <h3 style={{ margin: 0, fontSize: 14 }}>{t("Music player")}</h3>
                             <p style={{ margin: 0, fontSize: 11, color: "var(--text-secondary)" }}>
-                                {player.tracks.length} collected · {player.settings.playlist.length} in the playlist
+                                {t("Starred")}: {player.tracks.length} | {t("Playlist")}: {player.settings.playlist.length}
                             </p>
                         </div>
                     </div>
-                    <button className="btn" onClick={() => player.setOpen(false)} title="Close">✕</button>
+                    <button type="button" className="btn music-close" onClick={() => player.setOpen(false)}
+                        title={t("Close")} aria-label={t("Close")}><PlayerGlyph kind="close" /></button>
                 </div>
 
-                {/* Now playing + seek bar */}
-                <div style={{ padding: "12px 14px", borderBottom: "1px solid rgba(255,255,255,.08)" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                        <button className="btn" onClick={player.togglePlay} style={{ minWidth: 66, fontSize: 12 }} title={player.playing ? "Pause" : "Play"}>
-                            {player.playing ? "❚❚ Pause" : "▶ Play"}
+                <div className="music-now">
+                    <div className="music-now-main">
+                        <button type="button" className="btn music-play" onClick={player.togglePlay}
+                            aria-label={t(player.playing ? "Pause" : "Play")} title={t(player.playing ? "Pause" : "Play")}>
+                            <PlayerGlyph kind={player.playing ? "pause" : "play"} />
                         </button>
-                        <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {player.current ? player.current.title : "Nothing playing"}
+                        <div className="music-now-details">
+                            <div className="music-now-title" title={player.current?.title}>
+                                {player.current?.title ?? t("Nothing playing")}
+                            </div>
+                            {player.current?.source_name && <div className="music-now-source" title={player.current.source_name}>
+                                {player.current.source_name}
+                            </div>}
                         </div>
                     </div>
-                    <div
-                        onClick={seek}
-                        title="Seek"
-                        style={{ height: 8, borderRadius: 4, background: "rgba(255,255,255,.10)", border: "1px solid rgba(255,255,255,.12)", cursor: "pointer", position: "relative", overflow: "hidden" }}
-                    >
-                        <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: `${progress}%`, background: "var(--accent)", transition: "width .12s linear" }} />
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "var(--text-muted)", fontVariantNumeric: "tabular-nums", marginTop: 4 }}>
+                    <input type="range" className="music-seek" min={0} max={100} step={0.1} value={progress}
+                        aria-label={t("Seek")} aria-valuetext={fmtTime(player.time)} disabled={!canSeek}
+                        onChange={(e) => player.seekTo(e.currentTarget.valueAsNumber / 100)}
+                        style={{ "--music-progress": `${progress}%` } as CSSProperties}
+                    />
+                    <div className="music-times">
                         <span>{fmtTime(player.time)}</span>
-                        <span>{player.duration > 0 ? fmtTime(player.duration) : "-:--"}</span>
+                        <span>{canSeek ? fmtTime(player.duration) : "-:--"}</span>
                     </div>
                 </div>
 
                 {/* Options */}
                 <div style={{ padding: "10px 14px", borderBottom: "1px solid rgba(255,255,255,.08)", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 11, color: "var(--text-secondary)" }}>
                     <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        Repeat
+                        {t("Repeat")}
                         <select
                             className="form-input"
                             value={player.settings.repeat}
-                            onChange={(e) => player.setRepeat(e.target.value as any)}
+                            onChange={(e) => player.setRepeat(e.target.value as RepeatMode)}
                             style={{ fontSize: 11, padding: "3px 6px" }}
                         >
                             {Object.entries(REPEAT_LABELS).map(([value, label]) => (
-                                <option key={value} value={value}>{label}</option>
+                                <option key={value} value={value}>{t(label)}</option>
                             ))}
                         </select>
                     </label>
                     <label style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
-                        Vol
+                        {t("Volume")}
                         <input
                             type="range" min={0} max={100} value={Math.round(player.settings.volume * 100)}
                             onChange={(e) => player.setVolume(Number(e.target.value) / 100)}
-                            style={{ width: 68 }}
+                            className="music-volume" style={{ width: 78 }}
                         />
                     </label>
                 </div>
 
                 <div style={{ padding: "10px 14px", borderBottom: "1px solid rgba(255,255,255,.08)", display: "flex", alignItems: "center", gap: 8, fontSize: 11.5, color: "var(--text-secondary)" }}>
-                    <input
-                        type="checkbox"
-                        id="music-autoplay"
-                        checked={player.settings.autoplay}
-                        onChange={(e) => player.setAutoplay(e.target.checked)}
-                    />
-                    <label htmlFor="music-autoplay">Play the playlist in the background after the panel starts</label>
+                    <label className="music-autoplay">
+                        <span>{t("Play the playlist in the background after the panel starts")}</span>
+                        <span className="toggle-switch">
+                            <input type="checkbox" role="switch" checked={player.settings.autoplay}
+                                onChange={(e) => player.setAutoplay(e.target.checked)} />
+                            <span className="toggle-slider" aria-hidden="true" />
+                        </span>
+                    </label>
                     {player.settings.playlist.length > 0 && (
-                        <button className="btn" style={{ marginLeft: "auto", fontSize: 11 }} onClick={player.clearPlaylist}>Clear the playlist</button>
+                        <button className="btn" style={{ marginLeft: "auto", fontSize: 11 }} onClick={player.clearPlaylist}>{t("Clear the playlist")}</button>
                     )}
                 </div>
 
@@ -157,18 +169,19 @@ export default function MusicPlayerPanel() {
                             key={value}
                             className="btn"
                             onClick={() => setFilter(value)}
+                            aria-pressed={filter === value}
                             style={{
                                 fontSize: 11, padding: "3px 10px",
                                 borderColor: filter === value ? "var(--accent)" : undefined,
                                 color: filter === value ? "var(--accent)" : undefined,
                             }}
                         >
-                            {label}
+                            {t(label)}
                         </button>
                     ))}
                     <input
                         className="form-input"
-                        placeholder="Search…"
+                        placeholder={t("Search:")} aria-label={t("Search:")}
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         style={{ flex: "1 1 140px", fontSize: 12, padding: "4px 8px", minWidth: 110 }}
@@ -190,6 +203,7 @@ export default function MusicPlayerPanel() {
                         <div
                             key={track.id}
                             className="music-track-row"
+                            data-current={player.currentId === track.id}
                             data-drop={dropTarget?.id === track.id ? (dropTarget.after ? "after" : "before") : undefined}
                             onDragOver={e => {
                                 if (!draggedId) return;
@@ -209,7 +223,6 @@ export default function MusicPlayerPanel() {
                                 clearDrag();
                             }}
                             style={{
-                                background: player.currentId === track.id ? "rgba(124,91,245,.16)" : "transparent",
                                 opacity: draggedId === track.id ? 0.45 : undefined,
                             }}
                         >
@@ -234,7 +247,9 @@ export default function MusicPlayerPanel() {
                             </button>
                             <button
                                 className="btn"
-                                title={player.inPlaylist(track.id) ? "Remove from the playlist" : "Add to the playlist"}
+                                title={t(player.inPlaylist(track.id) ? "Remove from the playlist" : "Add to the playlist")}
+                                aria-label={t(player.inPlaylist(track.id) ? "Remove from the playlist" : "Add to the playlist")}
+                                aria-pressed={!!player.inPlaylist(track.id)}
                                 onClick={(e) => { e.stopPropagation(); player.toggleInPlaylist(track.id); }}
                                 style={{
                                     padding: "1px 7px", fontSize: 11,
@@ -245,7 +260,8 @@ export default function MusicPlayerPanel() {
                             </button>
                             <button
                                 className="btn"
-                                title="Remove"
+                                title={t("Remove")}
+                                aria-label={t("Remove")}
                                 onClick={(e) => { e.stopPropagation(); player.toggleFavorite(track.id); }}
                                 style={{ padding: "1px 7px", fontSize: 12 }}
                             >

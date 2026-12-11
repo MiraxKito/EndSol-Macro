@@ -196,7 +196,7 @@ def _is_client_log_name(name: str) -> bool:
     once matched to a PID they hide that window's real log (and its userid)
     from the ownership scan."""
     low = name.lower()
-    return low.endswith(".log") and "crashhandler" not in low
+    return low.endswith(".log") and "crashhandler" not in low and "_studio_" not in low
 
 
 def _latest_log_path_raw(tracker: Any) -> str | None:
@@ -1074,7 +1074,7 @@ def _roblox_logs_dir() -> str | None:
     return path if os.path.isdir(path) else None
 
 
-def _assign_logs_to_pids(pids, candidates, create_time_fn) -> dict[int, str]:
+def _assign_logs_to_pids(pids, candidates, create_time_fn, *, allow_fallback=True) -> dict[int, str]:
     """Greedy log<->PID assignment by process creation time.
 
     Strict pass: closest ctime within 20s wins, every file claimed once.
@@ -1093,8 +1093,14 @@ def _assign_logs_to_pids(pids, candidates, create_time_fn) -> dict[int, str]:
             continue
         for ctime, path in candidates:
             delta = abs(ctime - start)
-            if delta <= 20.0:
+            if delta <= 20.0 and (allow_fallback or ctime >= start):
                 entries.append((delta, pid, path))
+    if not allow_fallback:
+        from collections import Counter
+
+        per_pid = Counter(pid for _, pid, _ in entries)
+        per_path = Counter(path for _, _, path in entries)
+        return {pid: path for _, pid, path in entries if per_pid[pid] == 1 and per_path[path] == 1}
     for delta, pid, path in sorted(entries):
         if pid in mapping or path in claimed:
             continue
@@ -1115,7 +1121,7 @@ def _assign_logs_to_pids(pids, candidates, create_time_fn) -> dict[int, str]:
     return mapping
 
 
-def _map_logs_to_pids(pids: list[int]) -> dict[int, str]:
+def _map_logs_to_pids(pids: list[int], *, new_player_since: float | None = None) -> dict[int, str]:
     """Map every running Roblox PID to its OWN client log file.
 
     Each client creates its log file right at startup, so the file's
@@ -1135,6 +1141,8 @@ def _map_logs_to_pids(pids: list[int]) -> dict[int, str]:
         for name in os.listdir(log_dir):
             if not _is_client_log_name(name):
                 continue
+            if new_player_since is not None and "_player_" not in name.casefold():
+                continue
             path = os.path.join(log_dir, name)
             try:
                 st = os.stat(path)
@@ -1142,6 +1150,8 @@ def _map_logs_to_pids(pids: list[int]) -> dict[int, str]:
                 continue
             # Only logs that are actually being written right now.
             if now - st.st_mtime > 300:
+                continue
+            if new_player_since is not None and st.st_ctime < new_player_since:
                 continue
             candidates.append((st.st_ctime, path))
     except Exception:
@@ -1152,7 +1162,7 @@ def _map_logs_to_pids(pids: list[int]) -> dict[int, str]:
     def create_time_fn(pid: int) -> float:
         return psutil.Process(pid).create_time()
 
-    return _assign_logs_to_pids(list(pids), candidates, create_time_fn)
+    return _assign_logs_to_pids(list(pids), candidates, create_time_fn, allow_fallback=new_player_since is None)
 
 
 # Cached log identity per path: (userid, username, checked_at, scan_pos).
@@ -1524,6 +1534,7 @@ def screenshot_all_window_images() -> list[dict[str, Any]]:
     WITHOUT changing focus. Returns [{pid, title, path}]. Used by the remote
     /screenshot_all command; safe while the macro cycle is running."""
     import os
+    from .coordinates import capture_roblox_client
     out: list[dict[str, Any]] = []
     windows = [w for w in _windows() if w.get("visible", True)]
     if not windows:
@@ -1538,7 +1549,7 @@ def screenshot_all_window_images() -> list[dict[str, Any]]:
         pass
     stamp = int(time.time())
     for idx, w in enumerate(windows, 1):
-        img = capture_window_image(w["hwnd"])
+        img = capture_roblox_client(w["hwnd"])
         if img is None:
             continue
         path = os.path.join(images_dir, f"multi_window_{stamp}_{idx}_pid{w['pid']}.png")
@@ -1740,6 +1751,7 @@ def _announce_window_count(count: int, main_pid: int | None, force: bool = False
     except Exception:
         main_user = ""
     main_part = ("1 main" + (f" ({main_user})" if main_user else "")) if main_pid else "main not resolved yet"
+    _session_event("windows", count)
     _send_multi_status(
         f"Multi-instance active — {count} window(s): {main_part}"
         + (f" + {secondary} secondary" if secondary else ", no secondary windows")
@@ -1772,6 +1784,7 @@ def _announce_start(count: int, main_pid: int | None) -> None:
     except Exception:
         main_user = ""
     main_part = ("1 main" + (f" ({main_user})" if main_user else "")) if main_pid else "main not resolved yet"
+    _session_event("started", count)
     alerts = "on" if _alerts_enabled() else "off"
     _send_multi_status(
         f"Multi-instance started — {count} window(s): {main_part}"
@@ -1788,6 +1801,7 @@ def _announce_stop() -> None:
             return
         _STATUS_STATE["announced_start"] = False
         _STATUS_STATE["announced_count"] = None
+    _session_event("stopped")
     _send_multi_status("Multi-instance paused — the macro has stopped.", color=0xe67e22)
 
 
@@ -1799,6 +1813,38 @@ def _instance_join_link(uname: str) -> str:
         return instance_launcher.join_server_link(uname)
     except Exception:
         return ""
+
+
+def _profile_event(pid, state, kind, value=""):
+    try:
+        from .config import APPDATA_BASE
+        from .instance_launcher import verified_profile_source
+        from .profile_activity import record_account
+        identity = verified_profile_source(pid, str(state.get("log_file") or ""))
+        if identity:
+            record_account(APPDATA_BASE, identity, kind, value)
+    except (OSError, RuntimeError, ValueError) as exc:
+        _warn_profile_history(exc)
+
+
+_history_warn_at = None
+
+
+def _warn_profile_history(exc):
+    global _history_warn_at
+    now = time.monotonic()
+    if _history_warn_at is None or now - _history_warn_at >= 60:
+        _history_warn_at = now
+        print(f"[MultiInstance] Local profile history unavailable: {type(exc).__name__}", flush=True)
+
+
+def _session_event(kind, count=""):
+    try:
+        from .config import APPDATA_BASE
+        from .profile_activity import ActivityStore
+        ActivityStore(APPDATA_BASE).record("main", kind, count)
+    except (OSError, RuntimeError, ValueError) as exc:
+        _warn_profile_history(exc)
 
 
 def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
@@ -1845,6 +1891,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
                         concert = catalog[biome].get("category") == "concert"
                         name = biome_display_name(biome)
                         state["last_event"] = f"{'concert' if concert else 'biome'} {name}"
+                        _profile_event(pid, state, "biome", name)
                         mode = _TRACKER.config.get("biome_notifier", {}).get(biome, "Message")
                         hot = not _rare_biomes_only() or biome in special_message_biomes
                         if hot and (not concert or mode != "None"):
@@ -1863,6 +1910,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
                 if aura and aura != state.get("aura"):
                     state["aura"] = aura
                     state["last_event"] = f"aura {aura}"
+                    _profile_event(pid, state, "aura", aura)
                     rarity = _aura_rarity(aura)
                     threshold = _aura_min_rarity()
                     if threshold <= 0 or (rarity is not None and rarity >= threshold):
@@ -1876,6 +1924,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
             if any(pat in low for pat in DISCONNECT_LOG_PATTERNS):
                 if state.get("last_event") != "disconnect":
                     state["last_event"] = "disconnect"
+                    _profile_event(pid, state, "disconnect")
                     _send_instance_alert(
                         f"> ## Client disconnected\n{account_line}",
                         color=0xff0000)

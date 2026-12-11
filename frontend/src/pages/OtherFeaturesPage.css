@@ -1,0 +1,74 @@
+.other-settings {
+    container-type: inline-size;
+}
+.other-settings-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+    gap: 6px;
+    margin: 0 0 16px;
+}
+.other-settings-nav button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 10px;
+    text-align: start;
+    color: var(--text-bright);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    font: inherit;
+    font-size: .84rem;
+    cursor: pointer;
+}
+.other-settings-nav svg, .other-section-icon {
+    color: var(--accent, var(--text-bright));
+    flex-shrink: 0;
+}
+.other-settings-nav button:hover, .other-settings-nav button:focus-visible {
+    border-color: var(--accent, var(--text-bright));
+}
+.other-settings-section { scroll-margin-block-start: 10px; }
+.other-settings-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+}
+.other-section-icon {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border);
+}
+.other-settings-heading h3 { margin: 0; color: var(--text-bright); font-size: 1.04rem; }
+.other-settings-heading p, .other-settings-message {
+    margin: 3px 0 0;
+    color: var(--text-muted);
+    font-size: .84rem;
+}
+.other-settings-group {
+    margin: 0;
+    padding: 12px 20px 6px;
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: .79rem;
+    letter-spacing: .025em;
+}
+.other-setting-line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 13px 20px;
+    border-bottom: 1px solid var(--border);
+}
+.other-setting-line > :first-child { flex: 1 1 230px; min-width: 0; }
+.other-settings-message { padding: 4px 20px 10px; }
+@container (max-width: 520px) {
+    .other-settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .other-settings-heading, .other-setting-line, .other-settings-group { padding-inline: 12px; }
+}

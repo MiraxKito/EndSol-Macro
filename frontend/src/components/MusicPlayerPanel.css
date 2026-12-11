@@ -1,0 +1,129 @@
+.music-now {
+    padding: 14px;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.music-now-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.music-play.btn,
+.music-close.btn {
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    flex: none;
+}
+
+.music-play.btn {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: var(--accent);
+    border-color: transparent;
+    color: var(--bg-root);
+}
+
+.music-close.btn {
+    min-width: 32px;
+    min-height: 32px;
+}
+
+.music-now-details {
+    flex: 1;
+    min-width: 0;
+}
+
+.music-now-title,
+.music-now-source {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.music-now-title {
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.music-now-source,
+.music-times {
+    color: var(--text-secondary);
+    font-size: 11px;
+}
+
+.music-seek {
+    appearance: none;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: 24px;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.music-seek::-webkit-slider-runnable-track {
+    height: 5px;
+    border-radius: 999px;
+    background: linear-gradient(to right, var(--accent) var(--music-progress), var(--bg-input) var(--music-progress));
+}
+
+.music-seek::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px;
+    height: 12px;
+    margin-top: -3.5px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.music-seek:disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+.music-seek:focus-visible,
+.music-play:focus-visible,
+.music-close:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.music-times {
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+}
+
+.music-volume {
+    accent-color: var(--accent);
+}
+
+.music-panel .music-track-row:hover,
+.music-panel .music-track-row:focus-within {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+
+.music-panel .music-track-row[data-current="true"] {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.music-autoplay {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+.music-autoplay input:focus-visible + .toggle-slider {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
