@@ -168,7 +168,7 @@ const colorGroups: { label: string; keys: string[] }[] = [
 ];
 
 export default function PanelCustomizationPage({ active }: { active?: boolean }) {
-  const { config, setConfig, saveConfig } = useConfig();
+  const { config, saveConfig } = useConfig();
   const [theme, setTheme] = useState<ThemeData>(DEFAULT_THEME);
   const [activeSection, setActiveSection] = useState<string>("colors");
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -199,10 +199,14 @@ export default function PanelCustomizationPage({ active }: { active?: boolean })
     setTimeout(() => setMessage(null), 4000);
   };
 
-  const resetToDefaults = () => {
+  const resetToDefaults = async () => {
     const next = { ...DEFAULT_THEME, variables: { ...DEFAULT_THEME.variables }, custom_labels: {}, custom_icons: {} };
     setTheme(next);
-    persistTheme(next);
+    try {
+      await persistTheme(next);
+    } catch {
+      return;
+    }
     showMessage("success", "Theme reset to defaults and applied as \"My Palette\".");
   };
 
@@ -212,9 +216,8 @@ export default function PanelCustomizationPage({ active }: { active?: boolean })
   const persistTheme = useCallback((nextTheme: ThemeData) => {
     if (!config) return;
     const next = { ...config, custom_theme_data: nextTheme, selected_theme: "custom" } as any;
-    setConfig(next);
-    saveConfig(next);
-  }, [config, setConfig, saveConfig]);
+    return saveConfig(next);
+  }, [config, saveConfig]);
 
   const updateVariable = (key: string, value: string) => {
     const next = { ...theme, variables: { ...theme.variables, [key]: value } };
@@ -327,11 +330,7 @@ export default function PanelCustomizationPage({ active }: { active?: boolean })
         // made the preset picker look broken.
         if (config) {
           const next = { ...config, custom_theme_data: theme, selected_theme: "custom" } as any;
-          setConfig(next);
-          // The setting has to be written to the config as well, otherwise the
-          // panel starts on the default preset after a restart and the saved
-          // colours are nowhere to be seen.
-          saveConfig(next);
+          await saveConfig(next);
         }
         showMessage("success", "Theme saved and applied as \"My Palette\"! Changes will persist after restart.");
       } else {
@@ -371,7 +370,7 @@ export default function PanelCustomizationPage({ active }: { active?: boolean })
         setTheme(imported);
         // Importing is a customization change: it must become "My Palette"
         // immediately, not stay on the previously selected preset.
-        persistTheme(imported);
+        await persistTheme(imported);
         showMessage("success", "Theme imported from the local EndSolMacro folder.");
       } else if (result.error && result.error !== "No theme selected") {
         showMessage("error", result.error);

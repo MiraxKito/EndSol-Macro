@@ -541,8 +541,8 @@ export const RU_P7: Record<string, string> = {
         "Записывать этапы рыбалки, продажи рыбы и перезахода в Roblox в локальный лог.",
     "Request a rejoin after two confirmed route failures in a row. A missing bite alone does not count if the fishing button is hidden.":
         "Запрашивает перезаход после двух подтверждённых сбоев маршрута подряд. Если кнопка рыбалки скрыта, одно лишь отсутствие поклёвки не считается сбоем маршрута.",
-    "Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.":
-        "Режим рыбалки активен. Перемещения, крафт зелий, периодические скриншоты, скриншоты аур, забор дневных квестов и другие несущественные действия мыши приостановлены. Авто-мерчант, BR/SC, Memory Match и квестборд могут работать, если включены выше.",
+    "Fishing mode is active. If Auto claim daily quests is enabled, due quests are claimed after a catch or sale. Movements, potion crafting, periodic screenshots and aura screenshots are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.":
+        "Режим рыбалки активен. Если включён автосбор ежедневных квестов, по истечении интервала макрос заберёт награды после улова или продажи. Перемещения, крафт зелий, периодические скриншоты и скриншоты аур приостановлены. Авто-мерчант, BR/SC, Memory Match и квестборд могут работать, если включены выше.",
     "Fishing Path Playback Multiplier (FPS Compensation)": "Множитель скорости рыболовного пути (компенсация FPS)",
     "Features that keep running while fishing:": "Функции, продолжающие работать при рыбалке:",
     "Play Memory Match during fishing mode": "Играть в Memory Match в режиме рыбалки",

@@ -306,7 +306,7 @@ export default function FishingPage() {
 
                 {fishingMode && (
                     <div className="info-banner" style={{ marginTop: "10px" }}>
-                        Fishing mode is active. Movements, potion crafting, periodic screenshots, aura screenshots, daily quest claiming, and other non-essential mouse actions are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.
+                        Fishing mode is active. If Auto claim daily quests is enabled, due quests are claimed after a catch or sale. Movements, potion crafting, periodic screenshots and aura screenshots are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.
                     </div>
                 )}
             </div>

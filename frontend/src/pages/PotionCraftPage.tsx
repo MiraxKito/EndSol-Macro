@@ -1,48 +1,27 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useConfig } from "../contexts/ConfigContext";
 import { useT } from "../i18n";
 
+function useTextDraft(saved: string) {
+    const [value, setValue] = useState(saved);
+    useEffect(() => { setValue(saved); }, [saved]);
+    return [value, setValue] as const;
+}
+
 export default function PotionCraftPage() {
     const { config, saveConfig: saveSharedConfig } = useConfig();
     const t = useT();
-    const configRef = useRef(config);
-    useEffect(() => { configRef.current = config; }, [config]);
-    const [enableCrafting, setEnableCrafting] = useState(false);
-    const [selectedPotion, setSelectedPotion] = useState("");
     const [potionFiles, setPotionFiles] = useState<string[]>([]);
+    const [autoStateInfo, setAutoStateInfo] = useState("");
+    const [potion1, setPotion1] = useTextDraft(config?.potion_file_1 ?? "");
+    const [potion2, setPotion2] = useTextDraft(config?.potion_file_2 ?? "");
+    const [potion3, setPotion3] = useTextDraft(config?.potion_file_3 ?? "");
+    const [potionName, setPotionName] = useTextDraft(config?.potion_simple_name ?? "");
+    const [addDelay, setAddDelay] = useTextDraft(String(config?.potion_add_wait ?? "0.9"));
+    const [craftDelay, setCraftDelay] = useTextDraft(String(config?.potion_craft_wait ?? "3.5"));
 
-    const [enableSwitching, setEnableSwitching] = useState(false);
-    const [switchInterval, setSwitchInterval] = useState(60);
-    const [potion1, setPotion1] = useState("");
-    const [potion2, setPotion2] = useState("");
-    const [potion3, setPotion3] = useState("");
-
-    const [craftMode, setCraftMode] = useState("recording");
-    const [potionName, setPotionName] = useState("");
-    const [occupancy, setOccupancy] = useState("full");
-    const [partialInterval, setPartialInterval] = useState(60);
-    const [partialDuration, setPartialDuration] = useState(10);
-    const [autoTarget, setAutoTarget] = useState("on");
-    const [addDelay, setAddDelay] = useState("0.9");
-    const [craftDelay, setCraftDelay] = useState("3.5");
-    const [autoStateInfo, setAutoStateInfo] = useState<string>("");
-    const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
-
-    useEffect(() => {
-        refreshFiles();
-        loadConfig();
-    }, []);
-
-    useEffect(() => {
-        const handler = () => { loadConfig(); };
-        window.addEventListener("endsol:refresh", handler);
-        const timer = window.setInterval(handler, 30000);
-        return () => {
-            window.removeEventListener("endsol:refresh", handler);
-            window.clearInterval(timer);
-        };
-    }, []);
+    useEffect(() => { void refreshFiles(); }, []);
 
     const refreshFiles = async () => {
         try {
@@ -55,46 +34,20 @@ export default function PotionCraftPage() {
         }
     };
 
-    const loadConfig = async () => {
-        try {
-            if (window.pywebview && window.pywebview.api) {
-                const cfg: any = await window.pywebview.api.get_config();
-                if (cfg) {
-                    if (typeof cfg.enable_potion_crafting === 'boolean') setEnableCrafting(cfg.enable_potion_crafting);
-                    setSelectedPotion(cfg.selected_potion_file ?? "");
-                    if (typeof cfg.enable_potion_switching === 'boolean') setEnableSwitching(cfg.enable_potion_switching);
-                    setSwitchInterval(Number(cfg.potion_switch_interval ?? 60));
-                    setPotion1(cfg.potion_file_1 ?? "");
-                    setPotion2(cfg.potion_file_2 ?? "");
-                    setPotion3(cfg.potion_file_3 ?? "");
-                    setCraftMode(cfg.potion_craft_mode === "simple" ? "simple" : "recording");
-                    setPotionName(cfg.potion_simple_name ?? "");
-                    setOccupancy(cfg.potion_occupancy === "partial" ? "partial" : "full");
-                    setPartialInterval(Number(cfg.potion_partial_interval_min ?? 60));
-                    setPartialDuration(Number(cfg.potion_partial_duration_min ?? 10));
-                    const target = cfg.potion_auto_target_state;
-                    setAutoTarget(target === "on_craft" || target === "none" ? target : "on");
-                    setAddDelay(String(cfg.potion_add_wait ?? "0.9"));
-                    setCraftDelay(String(cfg.potion_craft_wait ?? "3.5"));
-                }
-            }
-        } catch (e) {
-            console.error("Failed to load config:", e);
-        }
-    };
+    if (!config) return null;
+    const enableCrafting = !!config.enable_potion_crafting;
+    const selectedPotion = config.selected_potion_file ?? "";
+    const enableSwitching = !!config.enable_potion_switching;
+    const switchInterval = Number(config.potion_switch_interval ?? 60);
+    const craftMode = config.potion_craft_mode === "simple" ? "simple" : "recording";
+    const occupancy = config.potion_occupancy === "partial" ? "partial" : "full";
+    const partialInterval = Number(config.potion_partial_interval_min ?? 60);
+    const partialDuration = Number(config.potion_partial_duration_min ?? 10);
+    const target = config.potion_auto_target_state;
+    const autoTarget = target === "on_craft" || target === "none" ? target : "on";
 
-    // The saves are chained so two quick changes cannot overwrite each other.
-    const saveConfig = (key: string, value: any) => {
-        saveQueueRef.current = saveQueueRef.current
-            .then(async () => {
-                const base = configRef.current ?? await window.pywebview?.api?.get_config?.();
-                const updated = { ...(base || {}), [key]: value };
-                configRef.current = updated;
-                await saveSharedConfig(updated);
-            })
-            .catch((e) => {
-                console.error("Failed to save config:", e);
-            });
+    const saveConfig = (key: string, value: unknown) => {
+        void saveSharedConfig({ ...config, [key]: value });
     };
 
     const saveDelay = (key: string, value: string, minimum: number, fallback: string, setValue: (value: string) => void) => {
@@ -106,7 +59,6 @@ export default function PotionCraftPage() {
 
     const handleNumberChange = (val: string) => {
         const num = parseInt(val) || 0;
-        setSwitchInterval(num);
         saveConfig("potion_switch_interval", num);
     };
 
@@ -189,7 +141,6 @@ export default function PotionCraftPage() {
                                 alert("No potion recipe selected!\n\nPlease select a potion recipe file before enabling Auto Craft.");
                                 return;
                             }
-                            setEnableCrafting(v);
                             saveConfig("enable_potion_crafting", v);
                         }}
                     />
@@ -201,7 +152,6 @@ export default function PotionCraftPage() {
                     checked={craftMode === "simple"}
                     onChange={(v) => {
                         const mode = v ? "simple" : "recording";
-                        setCraftMode(mode);
                         saveConfig("potion_craft_mode", mode);
                     }}
                 />
@@ -222,7 +172,7 @@ export default function PotionCraftPage() {
                         <label className="form-label">Selected Recipe</label>
                         <PotionDropdown
                             value={selectedPotion}
-                            onChange={(v: string) => { setSelectedPotion(v); saveConfig("selected_potion_file", v); }}
+                            onChange={(v: string) => { saveConfig("selected_potion_file", v); }}
                             placeholder="— Select a recipe file —"
                         />
                     </div>
@@ -233,7 +183,7 @@ export default function PotionCraftPage() {
                     <select
                         className="form-input"
                         value={occupancy}
-                        onChange={(e) => { setOccupancy(e.target.value); saveConfig("potion_occupancy", e.target.value); }}
+                        onChange={(e) => { saveConfig("potion_occupancy", e.target.value); }}
                     >
                         <option value="full">Full — craft non-stop while the macro runs</option>
                         <option value="partial">Scheduled — walk to the station and craft on a timer</option>
@@ -248,7 +198,7 @@ export default function PotionCraftPage() {
                                 type="number"
                                 className="form-input"
                                 value={partialInterval}
-                                onChange={(e) => { const n = parseInt(e.target.value) || 60; setPartialInterval(n); saveConfig("potion_partial_interval_min", n); }}
+                                onChange={(e) => { const n = parseInt(e.target.value) || 60; saveConfig("potion_partial_interval_min", n); }}
                             />
                         </div>
                         <div className="form-group" style={{ flex: 1 }}>
@@ -257,7 +207,7 @@ export default function PotionCraftPage() {
                                 type="number"
                                 className="form-input"
                                 value={partialDuration}
-                                onChange={(e) => { const n = parseInt(e.target.value) || 10; setPartialDuration(n); saveConfig("potion_partial_duration_min", n); }}
+                                onChange={(e) => { const n = parseInt(e.target.value) || 10; saveConfig("potion_partial_duration_min", n); }}
                             />
                         </div>
                     </div>
@@ -281,7 +231,7 @@ export default function PotionCraftPage() {
                             className="form-input"
                             style={{ marginTop: 8 }}
                             value={autoTarget}
-                            onChange={(e) => { setAutoTarget(e.target.value); saveConfig("potion_auto_target_state", e.target.value); }}
+                            onChange={(e) => { saveConfig("potion_auto_target_state", e.target.value); }}
                         >
                             <option value="on">Target: auto-add only (ON, green)</option>
                             <option value="on_craft">Target: auto-add + AUTO CRAFT (dark turquoise)</option>
@@ -336,7 +286,7 @@ export default function PotionCraftPage() {
                     label="Enable potion switching"
                     description="Switch to next potion after interval"
                     checked={enableSwitching}
-                    onChange={(v) => { setEnableSwitching(v); saveConfig("enable_potion_switching", v); }}
+                    onChange={(v) => { saveConfig("enable_potion_switching", v); }}
                 />
 
 

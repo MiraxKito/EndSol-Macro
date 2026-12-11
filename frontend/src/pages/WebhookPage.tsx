@@ -56,6 +56,7 @@ export default function WebhookPage() {
     const { config, saveConfig, error, biomeColors, biomeCatalog } = useConfig();
     const t = useT();
     const [testing, setTesting] = useState(false);
+    const [urlDraft, setUrlDraft] = useState<{ rows: string[]; saved: string[] } | null>(null);
     const [visible, setVisible] = useState<Record<number, boolean>>({});
     const [usernameCheck, setUsernameCheck] = useState<{ state: "idle" | "checking" | "ok" | "warn" | "fail"; message: string }>({ state: "idle", message: "" });
 
@@ -93,7 +94,10 @@ export default function WebhookPage() {
     const savedUrls = Array.isArray(config.webhook_url)
         ? config.webhook_url.filter(value => typeof value === "string")
         : [String(config.webhook_url || "")];
-    const urls = savedUrls.length ? savedUrls : [""];
+    // Empty rows belong to the editor. Only keep them against the same saved list.
+    const urls = urlDraft && urlDraft.saved.length === savedUrls.length
+        && urlDraft.saved.every((url, i) => url === savedUrls[i])
+        ? urlDraft.rows : savedUrls.length ? savedUrls : [""];
     const restrictedUrls: string[] = Array.isArray(config.webhook_rare_join_only_urls) ? config.webhook_rare_join_only_urls : [];
     const disabledUrls: string[] = Array.isArray(config.webhook_disabled_urls) ? config.webhook_disabled_urls : [];
     const dedicatedUrl = String(config.multi_instance_webhook_url || "");
@@ -137,17 +141,16 @@ export default function WebhookPage() {
     }
 
     const updateUrls = (newUrls: string[], joinRestrictions = restrictedUrls, disabled = disabledUrls) => {
-        saveConfig({ ...config, webhook_url: newUrls, webhook_urls: newUrls,
+        const saved = [...new Set(newUrls.map(url => url.trim()).filter(Boolean))];
+        const rows = newUrls.map(url => url.trim());
+        setUrlDraft(rows.includes("") ? { rows, saved } : null);
+        saveConfig({ ...config, webhook_url: saved, webhook_urls: saved,
             webhook_rare_join_only_urls: joinRestrictions, webhook_disabled_urls: disabled });
     };
 
-    const addUrl = () => updateUrls([...urls, ""]);
+    const addUrl = () => setUrlDraft({ rows: [...urls, ""], saved: savedUrls });
     const removeUrl = (i: number) => {
-        setVisible(prev => {
-            const next = { ...prev };
-            delete next[i];
-            return next;
-        });
+        setVisible({});
         const remaining = urls.filter((_: string, idx: number) => idx !== i);
         const other = [...remaining, dedicatedUrl];
         updateUrls(remaining, moveWebhookJoinRestriction(restrictedUrls, urls[i], "", other),

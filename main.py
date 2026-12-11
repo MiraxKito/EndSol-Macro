@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.8"
+current_version = "v1.1.8-hotfix"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.8"
+current_release_tag = "v1.1.8-hotfix"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
@@ -3576,6 +3576,7 @@ class Api:
                         if save_config(changes) is False:
                             raise OSError("Could not write the calibration.")
                         self._tracker.config.update(changes)
+                    self._emit_config_update()
             except Exception as e:
                 print(f"[Calibration] Failed to persist result: {e}")
                 return

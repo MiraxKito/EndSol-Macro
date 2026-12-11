@@ -1,5 +1,5 @@
 import { useConfig } from "../contexts/ConfigContext";
-import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { isTrackedBiome } from "../data/biomes";
 import { useT } from "../i18n";
 
@@ -71,7 +71,18 @@ function checkBiomeThumbnail(url: string): ThumbnailCheck {
 export default function CustomizationPage() {
     const { config, saveConfig } = useConfig();
     const t = useT();
-    const [biomes, setBiomes] = useState<Record<string, BiomeData>>({});
+    const [defaults, setDefaults] = useState<Record<string, BiomeData>>({});
+    const [drafts, setDrafts] = useState<Record<string, Partial<BiomeData>>>({});
+    const overrides = config?.custom_biome_overrides;
+    const biomes = useMemo(() => {
+        const merged = { ...defaults };
+        for (const layer of [overrides ?? {}, drafts]) {
+            for (const [name, fields] of Object.entries(layer)) {
+                merged[name] = { ...merged[name], ...fields };
+            }
+        }
+        return merged;
+    }, [defaults, overrides, drafts]);
     const [rareCustom, setRareCustom] = useState<Record<string, RareCustom>>({});
     const [selectedBiome, setSelectedBiome] = useState<string>("");
     const [previewWebhook, setPreviewWebhook] = useState(0);
@@ -81,17 +92,12 @@ export default function CustomizationPage() {
     const previewMode = "start";
     const [sendingTest, setSendingTest] = useState(false);
     const [testResult, setTestResult] = useState<{ success: boolean; error?: string } | null>(null);
-    const [customMessages, setCustomMessages] = useState<Record<string, { start?: string; end?: string }>>({});
+    const customMessages = config?.custom_webhook_messages ?? {};
     const selectRef = useRef<HTMLSelectElement>(null);
-
-    useEffect(() => {
-        setCustomMessages((config as any)?.custom_webhook_messages || {});
-    }, [config]);
 
     const updateCustomMessage = (biome: string, phase: string, value: string) => {
         if (!config || !biome) return;
         const next = { ...customMessages, [biome]: { ...(customMessages[biome] || {}), [phase]: sanitizeCustomMessage(value) } };
-        setCustomMessages(next);
         saveConfig({ ...config, custom_webhook_messages: next } as any);
     };
 
@@ -143,24 +149,11 @@ export default function CustomizationPage() {
                 const rareOverrides = config.custom_rare_biome_overrides || {};
                 rareData = { ...rareData, ...rareOverrides } as Record<string, RareCustom>;
 
-                const overrides = config.custom_biome_overrides || {};
-                const merged: Record<string, BiomeData> = {};
-
-                for (const biome of Object.keys(defaultData)) {
-                    merged[biome] = {
-                        ...defaultData[biome],
-                        ...overrides[biome]
-                    };
-                }
-                for (const biome of Object.keys(overrides)) {
-                    if (!merged[biome]) merged[biome] = overrides[biome];
-                }
-
                 if (isMounted) {
-                    setBiomes(merged);
+                    setDefaults(defaultData);
                     setRareCustom(rareData);
                     if (!selectedBiome) {
-                        const keys = Object.keys(merged).filter(isTrackedBiome);
+                        const keys = Object.keys({ ...defaultData, ...overrides }).filter(isTrackedBiome);
                         if (keys.length > 0) setSelectedBiome(keys[0]);
                     }
                 }
@@ -174,34 +167,33 @@ export default function CustomizationPage() {
 
     const handleBiomeChange = (field: "color" | "thumbnail_url", value: string) => {
         if (!selectedBiome) return;
-        setBiomes(prev => ({
-            ...prev,
-            [selectedBiome]: {
-                ...prev[selectedBiome],
-                [field]: value
-            }
+        setDrafts(prev => ({
+            ...prev, [selectedBiome]: { ...prev[selectedBiome], [field]: value },
         }));
     };
 
     const saveBiomes = async () => {
         if (!config) return;
-        let defaultData: Record<string, BiomeData> = {};
-        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_full_biome_data === 'function') {
-            defaultData = await window.pywebview.api.get_full_biome_data() as Record<string, BiomeData>;
-        }
-        const overridesToSave: Record<string, any> = {};
-        for (const [biome, data] of Object.entries(biomes)) {
-            const def = defaultData[biome] || {};
-            const hasColorDiff = data.color !== def.color && data.color !== undefined;
-            const hasThumbDiff = data.thumbnail_url !== def.thumbnail_url && data.thumbnail_url !== undefined;
-            if (hasColorDiff || hasThumbDiff) {
-                overridesToSave[biome] = {
-                    ...(hasColorDiff && { color: data.color }),
-                    ...(hasThumbDiff && { thumbnail_url: data.thumbnail_url })
-                };
+        const next = { ...overrides };
+        for (const [name, changes] of Object.entries(drafts)) {
+            const entry = { ...next[name] };
+            for (const field of ["color", "thumbnail_url"] as const) {
+                if (changes[field] === undefined) continue;
+                if (changes[field] === defaults[name]?.[field]) delete entry[field];
+                else entry[field] = changes[field];
             }
+            if (Object.keys(entry).length) next[name] = entry;
+            else delete next[name];
         }
-        saveConfig({ ...config, custom_biome_overrides: overridesToSave } as any);
+        try {
+            await saveConfig({ ...config, custom_biome_overrides: next });
+        } catch {
+            // The shared save alert is visible. Keep the edits for a retry.
+            return;
+        }
+        setDrafts(current => Object.fromEntries(
+            Object.entries(current).filter(([name, value]) => value !== drafts[name])
+        ));
     };
 
     const biomeKeys = Object.keys(biomes).filter(isTrackedBiome);

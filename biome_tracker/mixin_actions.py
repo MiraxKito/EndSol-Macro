@@ -982,27 +982,17 @@ class ActionsMixin:
                 pass
 
 
-    def perform_quest_claim_sequence_sync(self):
-        try:
-            self._action_scheduler.enqueue_action(self._perform_quest_claim_sequence_impl, name="quest_claim", priority=5)
-        except Exception:
-            try:
-                self._perform_quest_claim_sequence_impl()
-            except Exception:
-                pass
-
     def _perform_quest_claim_sequence_impl(self):
         opened = False
         try:
-            if self.config.get("enable_idle_mode", False):
+            if not self.detection_running or self.config.get("enable_idle_mode", False):
                 return
-            if self._is_fishing_blocked():
+            if self._is_fishing_blocked() or self._macro_busy_reason(include_scheduler=False):
                 return
             if not getattr(self, "auto_claim_quests_var", None) or not self.auto_claim_quests_var.get():
                 return
-            if (getattr(self, "_eden_running", False) or getattr(self, "_potion_thread_active", False)):
+            if self._potion_owns_game():
                 return
-            if getattr(self, "enable_potion_crafting_var", None) and self.enable_potion_crafting_var.get(): return
             if not self.check_roblox_procs():
                 return
             # The sequence clicks the quest menu; on the loading screen or the
@@ -1021,9 +1011,11 @@ class ActionsMixin:
                 if not self._sleep_with_cancel(0.15):
                     return
 
-            if not quest_menu or not quest_menu[0]:
+            if not all(point and point[0] for point in (quest_menu, claim_btn, *quests)):
                 return
-            self.Global_MouseClick(*quest_menu)
+            if (self._biome_action_pending() or not self.auto_claim_quests_var.get()
+                    or not self._game_ready_for_actions() or not self.Global_MouseClick(*quest_menu)):
+                return
             opened = True
             if not self._sleep_with_cancel(0.5):
                 return
@@ -1043,20 +1035,16 @@ class ActionsMixin:
                 return
 
             for quest in quests:
-                if self._biome_action_pending():
-                    self.perform_quest_claim_sequence_sync()
-                    break
-                if quest and quest[0]:
-                    self.Global_MouseClick(*quest)
-                    if not self._sleep_with_cancel(0.5):
+                for point in (quest, claim_btn):
+                    if (self._biome_action_pending() or self.reconnecting_state or not self.detection_running
+                            or self.config.get("enable_idle_mode") or not self.auto_claim_quests_var.get()):
                         return
-                if claim_btn and claim_btn[0]:
-                    self.Global_MouseClick(*claim_btn)
-                    if not self._sleep_with_cancel(0.5):
+                    if not self.Global_MouseClick(*point) or not self._sleep_with_cancel(0.5):
                         return
+            return True
 
         except Exception as e:
-            self.error_logging(e, "Error in perform_quest_claim_sequence_sync")
+            self.error_logging(e, "Error in _perform_quest_claim_sequence_impl")
         finally:
             if opened and self.detection_running and not self.reconnecting_state:
                 close = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
@@ -2240,9 +2228,22 @@ class ActionsMixin:
 
     def quest_claim_loop(self):
         last_claim_time = datetime.min
+        last_screenshots = datetime.min
+        pending = threading.Event()
+        generation = getattr(self, "_detection_gen", 0)
+
+        def claim():
+            nonlocal last_claim_time
+            try:
+                if getattr(self, "_detection_gen", 0) == generation and self._perform_quest_claim_sequence_impl():
+                    last_claim_time = datetime.now()
+            finally:
+                pending.clear()
+
+        claim._on_action_discarded = lambda _reason: pending.clear()
         while self.detection_running:
             try:
-                if self.is_fishing_mode_enabled():
+                if pending.is_set() or self.config.get("enable_idle_mode") or self._potion_owns_game():
                     time.sleep(2)
                     continue
                 if not getattr(self, "auto_claim_quests_var", None) or not self.auto_claim_quests_var.get():
@@ -2261,16 +2262,17 @@ class ActionsMixin:
                 if not self._game_ready_for_actions():
                     time.sleep(2)
                     continue
-                with self.lock:
-                    if not self.detection_running:
-                        break
-                    self._action_scheduler.enqueue_action(self.perform_periodic_aura_screenshot_sync, name="periodical:aura", priority=2)
-                    time.sleep(0.5)
-                    self._action_scheduler.enqueue_action(self.perform_periodic_inventory_screenshot_sync, name="periodical:inventory", priority=3)
-                    time.sleep(0.5)
-                    self._action_scheduler.enqueue_action(self.perform_quest_claim_sequence_sync, name="periodic:quest_claim", priority=4)
-                    last_claim_time = datetime.now()
+                scheduler = self._action_scheduler
+                if not self.is_fishing_mode_enabled() and datetime.now() - last_screenshots >= timedelta(minutes=interval_min):
+                    scheduler.enqueue_action(self.perform_periodic_aura_screenshot_sync, name="periodical:aura", priority=2)
+                    scheduler.enqueue_action(self.perform_periodic_inventory_screenshot_sync, name="periodical:inventory", priority=3)
+                    last_screenshots = datetime.now()
+                # The fishing worker drains this queue only after a catch or sale.
+                pending.set()
+                if not scheduler.enqueue_action(claim, name="quest_claim", priority=5, coalesce=True):
+                    pending.clear()
             except Exception as e:
+                pending.clear()
                 self.error_logging(e, "Error in quest_claim_loop")
             time.sleep(1)
 

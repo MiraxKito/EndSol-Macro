@@ -1,4 +1,4 @@
-import { useConfig, type AppConfig } from "../contexts/ConfigContext";
+import { useConfig } from "../contexts/ConfigContext";
 import { useState, useEffect } from "react";
 import { BUILTIN_CALIBRATION_PRESETS } from "../data/calibrationPresets";
 import { useT } from "../i18n";
@@ -186,13 +186,6 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
     }
 ];
 
-const CALIBRATION_MODE_BY_KEY = CALIBRATION_GROUPS.reduce((acc, group) => {
-    group.fields.forEach((field) => {
-        acc[field.key] = field.isRegion ? "region" : "point";
-    });
-    return acc;
-}, {} as Record<string, "point" | "region">);
-
 const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
     { page: "Fishing", feature: "Fishing Mode Core Loop", calibrations: ["Fishing Calibration"] },
     { page: "Fishing", feature: "Fishing Auto Sell", calibrations: ["Fishing Calibration"] },
@@ -226,30 +219,6 @@ const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
     { page: "Remote", feature: "Remote use item command", calibrations: ["Inventory Click Calibration"] },
 ];
 
-function normalizeCalibrationData(data: any, expectedMode: "point" | "region"): number[] | null {
-    let value: unknown = data?.value;
-
-    if (!Array.isArray(value)) {
-        if (expectedMode === "region" && data && data.x !== undefined && data.y !== undefined && data.w !== undefined && data.h !== undefined) {
-            value = [data.x, data.y, data.w, data.h];
-        } else if (expectedMode === "point" && data && data.x !== undefined && data.y !== undefined) {
-            value = [data.x, data.y];
-        } else {
-            return null;
-        }
-    }
-
-    const arr = value as unknown[];
-    const expectedLength = expectedMode === "region" ? 4 : 2;
-    if (arr.length < expectedLength) return null;
-
-    const normalized = arr.slice(0, expectedLength).map((v: any) => Math.round(Number(v)));
-    if (normalized.some((n) => !Number.isFinite(n))) return null;
-
-    if (expectedMode === "region" && (normalized[2] <= 0 || normalized[3] <= 0)) return null;
-    return normalized;
-}
-
 // Helper component for coordinate inputs
 function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
     label: string,
@@ -260,12 +229,21 @@ function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
 }) {
     const vals = value || (isRegion ? [0, 0, 0, 0] : [0, 0]);
 
-    const update = (idx: number, val: string) => {
-        const num = parseInt(val) || 0;
-        const next = [...vals];
-        next[idx] = num;
-        onChange(next);
-    };
+    const coordinate = (idx: number) => (
+        <input key={vals[idx]} className="coord-input" type="number" defaultValue={vals[idx]}
+            onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
+            onBlur={event => {
+                const input = event.currentTarget;
+                const num = Math.trunc(input.valueAsNumber);
+                if (!Number.isFinite(num) || num === vals[idx]) {
+                    input.value = String(vals[idx]);
+                    return;
+                }
+                const next = [...vals];
+                next[idx] = num;
+                onChange(next);
+            }} />
+    );
 
     return (
         <div className="coord-input-group" style={{ marginBottom: "12px" }}>
@@ -301,23 +279,23 @@ function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
                 {/* X */}
                 <div className="coord-box">
                     <span className="coord-label">X</span>
-                    <input className="coord-input" type="number" value={vals[0]} onChange={(e) => update(0, e.target.value)} />
+                    {coordinate(0)}
                 </div>
                 {/* Y */}
                 <div className="coord-box">
                     <span className="coord-label">Y</span>
-                    <input className="coord-input" type="number" value={vals[1]} onChange={(e) => update(1, e.target.value)} />
+                    {coordinate(1)}
                 </div>
                 {/* W/H if region */}
                 {isRegion && (
                     <>
                         <div className="coord-box">
                             <span className="coord-label">W</span>
-                            <input className="coord-input" type="number" value={vals[2]} onChange={(e) => update(2, e.target.value)} />
+                            {coordinate(2)}
                         </div>
                         <div className="coord-box">
                             <span className="coord-label">H</span>
-                            <input className="coord-input" type="number" value={vals[3]} onChange={(e) => update(3, e.target.value)} />
+                            {coordinate(3)}
                         </div>
                     </>
                 )}
@@ -328,7 +306,7 @@ function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
 
 export default function CalibrationPage() {
     const t = useT();
-    const { config, setConfig, error } = useConfig();
+    const { config, refreshConfig, saveCalibration, error } = useConfig();
     const [expandedSection, setExpandedSection] = useState<string | null>(null);
     const [showRequirements, setShowRequirements] = useState(false);
     const [presets, setPresets] = useState<any[]>([]);
@@ -341,39 +319,6 @@ export default function CalibrationPage() {
     const [calibrationName, setCalibrationName] = useState("");
     const [calibrationStatus, setCalibrationStatus] = useState("");
 
-
-    useEffect(() => {
-        (window as any).onCalibrationResult = async (data: any) => {
-            if (!data || typeof data.key !== "string") return;
-
-            const expectedMode = CALIBRATION_MODE_BY_KEY[data.key] || "point";
-            const value = normalizeCalibrationData(data, expectedMode);
-            if (!value) {
-                console.warn("Ignored invalid calibration payload:", data);
-                return;
-            }
-
-            try {
-                if (window.pywebview?.api?.get_config) {
-                    const latestConfig = await window.pywebview.api.get_config() as AppConfig;
-                    if (latestConfig && typeof latestConfig === "object") {
-                        setConfig({ ...latestConfig, [data.key]: value });
-                        return;
-                    }
-                }
-            } catch (err) {
-                console.warn("Failed to refresh config after calibration:", err);
-            }
-
-            if (config) {
-                setConfig({ ...config, [data.key]: value });
-            }
-        };
-
-        return () => {
-            delete (window as any).onCalibrationResult;
-        };
-    }, [config, setConfig]);
 
     const exportCalibrationFile = async () => {
         const result = await (window.pywebview?.api as any)?.export_calibration_file?.(calibrationName.trim());
@@ -388,8 +333,7 @@ export default function CalibrationPage() {
         const backup = result?.backup ? ` Backup updated: ${result.backup}.` : "";
         setCalibrationStatus(result?.success ? `Imported ${result.count} calibration values${source ? ` from ${source}` : ""}.${backup}` : ((result?.error || "Import cancelled.") + (details ? ` ${details}` : "")));
         if (result?.success) {
-            const latest = await window.pywebview?.api?.get_config?.();
-            if (latest) setConfig(latest as AppConfig);
+            await refreshConfig();
         }
     };
 
@@ -434,15 +378,17 @@ export default function CalibrationPage() {
         setSelectedRes(String((config as any).calibration_preset_resolution || "1920x1080"));
         setSelectedScale(String((config as any).calibration_preset_scale || "100%"));
         setSelectedMode(String((config as any).calibration_preset_mode || "Fullscreen"));
-    }, [config]);
+    }, [config?.calibration_preset_resolution, config?.calibration_preset_scale, config?.calibration_preset_mode]);
 
     if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
 
     const updateConfig = async (key: string, value: number[]) => {
-        setConfig({ ...config, [key]: value });
-        const result = await window.pywebview?.api?.save_calibration_value?.(key, value);
-        if (result?.success === false) setCalibrationStatus(result.error ?? "Could not save calibration.");
+        try {
+            await saveCalibration(key, value);
+        } catch (reason) {
+            setCalibrationStatus(String(reason));
+        }
     };
 
     const toggleSection = (section: string) => {
@@ -470,8 +416,7 @@ export default function CalibrationPage() {
             try {
                 const result = await (window.pywebview?.api as any)?.apply_calibration_preset?.(pendingPreset);
                 if (!result?.success) throw new Error(result?.error || "Could not apply the preset.");
-                const latest = await window.pywebview?.api?.get_config?.();
-                if (latest) setConfig(latest as AppConfig);
+                await refreshConfig();
                 setPresetStatus(`Preset applied: ${pendingPreset.resolution} (${pendingPreset.scale} ${pendingPreset.mode}); previous values backed up.`);
             } catch (err) {
                 setPresetStatus("Failed to apply preset: " + String(err));

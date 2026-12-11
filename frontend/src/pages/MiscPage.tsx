@@ -75,11 +75,8 @@ const GAME_BIOMES = [
 ] as const;
 
 export default function MiscPage() {
-  const { config, setConfig, saveConfig, error, biomeCatalog } = useConfig();
+  const { config, saveCalibration, saveConfig, error, biomeCatalog } = useConfig();
   const gameBiomes = [...new Set([...GAME_BIOMES, ...Object.keys(biomeCatalog)])].filter(isTrackedBiome);
-  const [calibrationTarget, setCalibrationTarget] = useState<
-    "ocr" | "reconnect" | "eden_contract" | "eden_contract_extra1" | "eden_contract_extra2" | "autoroll_region" | "autoroll_button" | null
-  >(null);
   const [ocrStatus, setOcrStatus] = useState<{
     installed: boolean;
     version: string | null;
@@ -87,112 +84,6 @@ export default function MiscPage() {
   const [autorollPickerOpen, setAutorollPickerOpen] = useState(false);
   const [mmMsg, setMmMsg] = useState("");
   const [mmOk, setMmOk] = useState(false);
-  useEffect(() => {
-    (window as any).onCalibrationResultMisc = (data: any) => {
-      if (!calibrationTarget || !config) return;
-
-      let nextValue: number[] | null = null;
-      if (calibrationTarget === "ocr" || calibrationTarget === "autoroll_region") {
-        if (
-          Array.isArray(data?.value) &&
-          data?.key === "first_item_slot_ocr_pos"
-        ) {
-          const candidate = data.value
-            .slice(0, 4)
-            .map((value: any) => Math.round(Number(value)));
-          if (
-            candidate.length === 4 &&
-            candidate.every((value: number) => Number.isFinite(value)) &&
-            candidate[2] > 0 &&
-            candidate[3] > 0
-          ) {
-            nextValue = candidate;
-          }
-        } else if (data?.w !== undefined) {
-          const candidate = [
-            Math.round(Number(data.x)),
-            Math.round(Number(data.y)),
-            Math.round(Number(data.w)),
-            Math.round(Number(data.h)),
-          ];
-          if (
-            candidate.every((value) => Number.isFinite(value)) &&
-            candidate[2] > 0 &&
-            candidate[3] > 0
-          ) {
-            nextValue = candidate;
-          }
-        }
-      } else if (
-        calibrationTarget === "reconnect" ||
-        calibrationTarget === "eden_contract" ||
-        calibrationTarget === "eden_contract_extra1" ||
-        calibrationTarget === "eden_contract_extra2" ||
-        calibrationTarget === "autoroll_button"
-      ) {
-        const targetKey =
-          calibrationTarget === "reconnect"
-            ? "reconnect_start_button"
-            : calibrationTarget === "eden_contract"
-              ? "eden_contract_button"
-              : calibrationTarget === "eden_contract_extra1"
-                ? "eden_contract_extra1_button"
-                : calibrationTarget === "eden_contract_extra2"
-                  ? "eden_contract_extra2_button"
-                  : "autoroll_toggle_button";
-        if (Array.isArray(data?.value) && data?.key === targetKey) {
-          const candidate = data.value
-            .slice(0, 2)
-            .map((value: any) => Math.round(Number(value)));
-          if (
-            candidate.length === 2 &&
-            candidate.every((value: number) => Number.isFinite(value))
-          ) {
-            nextValue = candidate;
-          }
-        } else if (
-          data?.x !== undefined &&
-          data?.y !== undefined &&
-          data?.w === undefined &&
-          data?.h === undefined
-        ) {
-          const candidate = [
-            Math.round(Number(data.x)),
-            Math.round(Number(data.y)),
-          ];
-          if (candidate.every((value) => Number.isFinite(value))) {
-            nextValue = candidate;
-          }
-        }
-      }
-
-      if (!nextValue) return;
-
-      if (calibrationTarget === "ocr") {
-        saveConfig({ ...config, first_item_slot_ocr_pos: nextValue });
-      } else if (calibrationTarget === "reconnect") {
-        saveConfig({ ...config, reconnect_start_button: nextValue });
-      } else if (calibrationTarget === "eden_contract") {
-        saveConfig({ ...config, eden_contract_button: nextValue });
-      } else if (calibrationTarget === "eden_contract_extra1") {
-        saveConfig({ ...config, eden_contract_extra1_button: nextValue });
-      } else if (calibrationTarget === "eden_contract_extra2") {
-        saveConfig({ ...config, eden_contract_extra2_button: nextValue });
-      } else if (calibrationTarget === "autoroll_region") {
-        saveConfig({ ...config, autoroll_status_region: nextValue });
-      } else if (calibrationTarget === "autoroll_button") {
-        saveConfig({ ...config, autoroll_toggle_button: nextValue });
-      }
-
-      setCalibrationTarget(null);
-    };
-
-    return () => {
-      delete (window as any).onCalibrationResultMisc;
-    };
-  }, [calibrationTarget, config, saveConfig]);
-
-
   useEffect(() => {
     let alive = true;
     let retryTimer: number | undefined;
@@ -253,13 +144,11 @@ export default function MiscPage() {
     saveConfig({ ...config, [key]: value });
   };
 
-  const clearEdenPoint = async (key: "eden_contract_extra1_button" | "eden_contract_extra2_button") => {
-    const result = await window.pywebview?.api?.save_calibration_value?.(key, [0, 0]);
-    if (result?.success) setConfig({ ...config, [key]: [0, 0] });
+  const clearEdenPoint = (key: "eden_contract_extra1_button" | "eden_contract_extra2_button") => {
+    void saveCalibration(key, [0, 0]);
   };
 
   const startOCRCalibration = async () => {
-    setCalibrationTarget("ocr");
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -270,12 +159,10 @@ export default function MiscPage() {
     } catch (errorValue) {
       console.error("Failed to open calibration window", errorValue);
       alert("Failed to open calibration tool: " + errorValue);
-      setCalibrationTarget(null);
     }
   };
 
   const startReconnectCalibration = async () => {
-    setCalibrationTarget("reconnect");
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -286,7 +173,6 @@ export default function MiscPage() {
     } catch (errorValue) {
       console.error("Failed to open calibration window", errorValue);
       alert("Failed to open calibration tool: " + errorValue);
-      setCalibrationTarget(null);
     }
   };
 
@@ -295,7 +181,6 @@ export default function MiscPage() {
   ) => {
     const calibrationKey =
       target === "eden_contract" ? "eden_contract_button" : `${target}_button`;
-    setCalibrationTarget(target);
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -306,11 +191,9 @@ export default function MiscPage() {
     } catch (errorValue) {
       console.error("Failed to open calibration window", errorValue);
       alert("Failed to open calibration tool: " + errorValue);
-      setCalibrationTarget(null);
     }
   };
   const startAutorollRegionCalibration = async () => {
-    setCalibrationTarget("autoroll_region");
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -321,12 +204,10 @@ export default function MiscPage() {
     } catch (errorValue) {
       console.error("Failed to open calibration window", errorValue);
       alert("Failed to open calibration tool: " + errorValue);
-      setCalibrationTarget(null);
     }
   };
 
   const startAutorollButtonCalibration = async () => {
-    setCalibrationTarget("autoroll_button");
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -337,7 +218,6 @@ export default function MiscPage() {
     } catch (errorValue) {
       console.error("Failed to open calibration window", errorValue);
       alert("Failed to open calibration tool: " + errorValue);
-      setCalibrationTarget(null);
     }
   };
 

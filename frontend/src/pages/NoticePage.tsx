@@ -12,6 +12,15 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card"><div className="card-header"><div><h3>v1.1.8-hotfix — Daily quests and settings</h3></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Daily quests while fishing</b> — Enable Auto claim daily quests and the macro will wait for a catch or sale before collecting rewards, then resume fishing.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Discord webhooks</b> — New URL fields stay open so you can add multiple destinations.</li>
+        <li><b>Settings</b> — Refreshing the panel no longer clears unfinished webhook designs, potion names or calibration preset selections. Custom items and calibration edits save in order with other changes.</li>
+      </ul></div>
+    </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.8 — Fishing, reconnects and panel updates</h3><p>Changes to fish sales, recorded routes and the settings panel.</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Minimum graphics on reconnect:</b> optional in Other Features. It waits for the game to load before changing Roblox graphics and is off by default.</li>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { useConfig, type AppConfig } from "../contexts/ConfigContext";
 import { isTrackedBiome, type BiomeCatalog } from "../data/biomes";
 
@@ -161,14 +161,13 @@ function getBiomeColor(config: Record<string, unknown>, biomeName: string, conte
 }
 
 export default function AutoPopBuffPage() {
-    const { config, setConfig, saveConfig, error, biomeColors: contextColors, biomeCatalog } = useConfig();
-    return <AutoPopBuffSettings config={config} setConfig={setConfig} saveConfig={saveConfig}
+    const { config, saveConfig, error, biomeColors: contextColors, biomeCatalog } = useConfig();
+    return <AutoPopBuffSettings config={config} saveConfig={saveConfig}
         error={error} contextColors={contextColors} biomeCatalog={biomeCatalog} />;
 }
 
 type SettingsProps = {
     config: AppConfig | null;
-    setConfig: (config: AppConfig) => void;
     saveConfig: (config: AppConfig) => Promise<void>;
     error: string | null;
     contextColors?: Record<string, string>;
@@ -177,45 +176,14 @@ type SettingsProps = {
 };
 
 export function AutoPopBuffSettings({
-    config, setConfig, saveConfig, error, contextColors, biomeCatalog, useDesktopApi = true,
+    config, saveConfig, error, contextColors, biomeCatalog, useDesktopApi = true,
 }: SettingsProps) {
     const [selectedBiome, setSelectedBiome] = useState<string | null>(null);
-    const [customItems, setCustomItems] = useState<string[]>([]);
+    const customItems = customBuffNames(config, useDesktopApi);
     const [newItemName, setNewItemName] = useState("");
     const [itemError, setItemError] = useState("");
     const [itemSuccess, setItemSuccess] = useState("");
     const [draggedBuff, setDraggedBuff] = useState<string | null>(null);
-
-    // Load custom items from backend on mount
-    const loadCustomItems = useCallback(async () => {
-        try {
-            const api = useDesktopApi ? window.pywebview?.api : undefined;
-            if (api && typeof api.get_auto_pop_items === "function") {
-                const result = await api.get_auto_pop_items() as { items: string[]; custom: string[] };
-                if (result && Array.isArray(result.custom)) {
-                    setCustomItems(result.custom);
-                }
-            } else {
-                // Fallback: read from config
-                const typedConfig = (config ?? {}) as Record<string, unknown>;
-                const custom = typedConfig.custom_auto_pop_buffs;
-                if (Array.isArray(custom)) {
-                    setCustomItems(custom.filter((x): x is string => typeof x === "string"));
-                }
-            }
-        } catch {
-            // API not available, use config fallback
-            const typedConfig = (config ?? {}) as Record<string, unknown>;
-            const custom = typedConfig.custom_auto_pop_buffs;
-            if (Array.isArray(custom)) {
-                setCustomItems(custom.filter((x): x is string => typeof x === "string"));
-            }
-        }
-    }, [config, useDesktopApi]);
-
-    useEffect(() => {
-        loadCustomItems();
-    }, [loadCustomItems]);
 
     const addCustomItem = async () => {
         const name = newItemName.trim();
@@ -225,77 +193,27 @@ export function AutoPopBuffSettings({
         }
         setItemError("");
         setItemSuccess("");
+        if (!config) return;
+        if (DEFAULT_BUFFS.includes(name) || customItems.includes(name)) {
+            setItemError("Item already exists");
+            return;
+        }
         try {
-            const api = useDesktopApi ? window.pywebview?.api : undefined;
-            if (api && typeof api.add_auto_pop_item === "function") {
-                const result = await api.add_auto_pop_item(name) as { success: boolean; error?: string; custom?: string[]; items?: string[] };
-                if (result.success) {
-                    // Use whatever backend returned, fall back to merging with current state
-                    const returnedItems = Array.isArray(result.custom) ? result.custom : result.items;
-                    const updated = Array.isArray(returnedItems) && returnedItems.length > 0
-                        ? returnedItems
-                        : [...customItems.filter((i) => i !== name), name];
-                    setCustomItems(updated);
-                    // Keep the SHARED config state in sync: it is the source of
-                    // every later saveConfig() payload, and a stale
-                    // custom_auto_pop_buffs there used to overwrite the backend
-                    // list ("one item replaces another" in the UI).
-                    if (config) {
-                        setConfig({ ...config, custom_auto_pop_buffs: updated } as AppConfig);
-                    }
-                    setNewItemName("");
-                    setItemSuccess(`Added "${name}"`);
-                    return;
-                } else {
-                    setItemError(result.error ?? "Failed to add item");
-                    return;
-                }
-            }
-            // Fallback: update config directly (API missing or no method)
-            const typedConfig = (config ?? {}) as Record<string, unknown>;
-            const existing = Array.isArray(typedConfig.custom_auto_pop_buffs)
-                ? (typedConfig.custom_auto_pop_buffs as string[])
-                : [];
-            if (DEFAULT_BUFFS.includes(name) || existing.includes(name)) {
-                setItemError("Item already exists");
-                return;
-            }
-            const updated = [...existing, name];
-            saveConfig({ ...config, custom_auto_pop_buffs: updated } as AppConfig);
-            setCustomItems(updated);
-            setNewItemName("");
+            await saveConfig({ ...config, custom_auto_pop_buffs: [...customItems, name] });
+            setNewItemName(current => current === newItemName ? "" : current);
             setItemSuccess(`Added "${name}"`);
         } catch {
             setItemError("Failed to add item");
         }
     };
 
-    const removeCustomItem = async (name: string) => {
-        try {
-            const api = useDesktopApi ? window.pywebview?.api : undefined;
-            if (api && typeof api.remove_auto_pop_item === "function") {
-                const result = await api.remove_auto_pop_item(name) as { success: boolean; error?: string; custom?: string[]; items?: string[] };
-                if (result.success) {
-                    const updated = (Array.isArray(result.custom) ? result.custom : result.items)
-                        ?? customItems.filter((i) => i !== name);
-                    setCustomItems(updated);
-                    if (config) {
-                        setConfig({ ...config, custom_auto_pop_buffs: updated } as AppConfig);
-                    }
-                }
-            } else {
-                const typedConfig = (config ?? {}) as Record<string, unknown>;
-                const existing = Array.isArray(typedConfig.custom_auto_pop_buffs)
-                    ? (typedConfig.custom_auto_pop_buffs as string[])
-                    : [];
-                const updated = existing.filter((i) => i !== name);
-                const biomes = useDesktopApi ? config?.auto_pop_biomes : dropCustomItem(config?.auto_pop_biomes, name);
-                saveConfig({ ...config, auto_pop_biomes: biomes, custom_auto_pop_buffs: updated } as AppConfig);
-                setCustomItems(updated);
-            }
-        } catch {
-            // ignore
-        }
+    const removeCustomItem = (name: string) => {
+        if (!config) return;
+        void saveConfig({
+            ...config,
+            custom_auto_pop_buffs: customItems.filter(item => item !== name),
+            auto_pop_biomes: dropCustomItem(config.auto_pop_biomes, name),
+        });
     };
 
     if (error) {
@@ -650,6 +568,18 @@ export function AutoPopBuffSettings({
             </div>
         </>
     );
+}
+
+function customBuffNames(config: AppConfig | null, desktop: boolean): string[] {
+    const direct = config?.custom_auto_pop_buffs ?? config?.custom_auto_pop_items;
+    const names = new Set<string>(Array.isArray(direct) ? direct : []);
+    // Older desktop profiles sometimes only listed custom items inside loadouts.
+    if (desktop) {
+        for (const entry of Object.values((config?.auto_pop_biomes ?? {}) as AutoPopBiomeMap)) {
+            for (const name of Object.keys(entry?.buffs ?? {})) names.add(name);
+        }
+    }
+    return [...names].filter(name => typeof name === "string" && name.trim() && !DEFAULT_BUFFS.includes(name));
 }
 
 function dropCustomItem(raw: AutoPopBiomeMap | undefined, name: string) {

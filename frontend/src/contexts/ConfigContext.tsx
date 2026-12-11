@@ -18,7 +18,8 @@ export type BiomeColorMap = Record<string, string>;
 
 interface ConfigContextType {
     config: AppConfig | null;
-    setConfig: (config: AppConfig) => void;
+    refreshConfig: () => Promise<void>;
+    saveCalibration: (key: string, value: number[]) => Promise<void>;
     saveConfig: (newConfig: AppConfig) => Promise<void>;
     isLoading: boolean;
     error: string | null;
@@ -42,11 +43,6 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     const pending = useRef(0);
     const writeQueue = useRef<Promise<void>>(Promise.resolve());
     const [saveFailed, setSaveFailed] = useState(false);
-    const setConfig = useCallback((value: AppConfig) => {
-        sequence.current++;
-        setConfigState(value);
-    }, []);
-
     // Macro State
     const [isMacroRunning, setIsMacroRunningState] = useState(false);
     const [sessionDuration, setSessionDuration] = useState(0);
@@ -154,19 +150,11 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         }
     };
 
-    const saveConfig = (edited: AppConfig): Promise<void> => {
-        if (!config) return Promise.reject(new Error("Settings are not loaded."));
-        const { changes, before } = changedSettings(config, edited);
-        if (!Object.keys(changes).length) return Promise.resolve();
+    const queueWrite = (changes: Record<string, unknown>, before: Record<string, unknown>, write: () => Promise<void>) => {
         sequence.current++;
         pending.current++;
         setConfigState(latest => latest ? mergeSettingsEdit(latest, before, changes) as AppConfig : latest);
-        const task = writeQueue.current.then(async () => {
-            const api = window.pywebview?.api;
-            if (!api?.save_config_patch) throw new Error("Settings bridge is unavailable.");
-            const result = await api.save_config_patch(changes, before);
-            if (!result?.success) throw new Error("Settings were not saved.");
-        });
+        const task = writeQueue.current.then(write);
         // Keep the queue usable after a failed edit. The original task still
         // rejects so callers don't display their success confirmation.
         writeQueue.current = task.catch(() => { setSaveFailed(true); }).finally(() => {
@@ -175,9 +163,28 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         return task;
     };
 
+    const saveConfig = (edited: AppConfig): Promise<void> => {
+        if (!config) return Promise.reject(new Error("Settings are not loaded."));
+        const { changes, before } = changedSettings(config, edited);
+        if (!Object.keys(changes).length) return Promise.resolve();
+        return queueWrite(changes, before, async () => {
+            const api = window.pywebview?.api;
+            if (!api?.save_config_patch) throw new Error("Settings bridge is unavailable.");
+            const result = await api.save_config_patch(changes, before);
+            if (!result?.success) throw new Error("Settings were not saved.");
+        });
+    };
+
+    // Coordinates use a dedicated API but must be ordered with other panel edits.
+    const saveCalibration = (key: string, value: number[]) =>
+        queueWrite({ [key]: value }, { [key]: config?.[key] }, async () => {
+            const result = await window.pywebview?.api?.save_calibration_value?.(key, value);
+            if (!result?.success) throw new Error(result?.error ?? "Could not save calibration.");
+        });
+
     return (
         <ConfigContext.Provider value={{
-            config, setConfig, saveConfig, isLoading, error,
+            config, refreshConfig: loadConfig, saveCalibration, saveConfig, isLoading, error,
             isMacroRunning, setMacroRunning, sessionDuration, lastStartTime,
             biomeCatalog, biomeColors: Object.fromEntries(Object.entries(biomeCatalog).map(([name, entry]) => [name, entry.color]))
         }}>
