@@ -161,6 +161,8 @@ class LifecycleMixin:
         self.detection_running = False
         self.detection_thread = None
         self.lock = threading.Lock()
+        self._spot_fishing_active = False
+        self._spot_fishing_stop = None
         self._log_lock = threading.Lock()
         self.biome_history = []
 
@@ -243,7 +245,7 @@ class LifecycleMixin:
         self.enable_aura_detection_var = ConfigVar(self.config, "enable_aura_detection", False)
         self.enable_aura_record_var   = ConfigVar(self.config, "enable_aura_record", False)
         self.aura_record_keybind_var  = ConfigVar(self.config, "aura_record_keybind", "shift + F8")
-        self.aura_record_minimum_var  = ConfigVar(self.config, "aura_record_minimum", "500000")
+        self.aura_record_minimum_var  = ConfigVar(self.config, "aura_record_minimum", "200000")
         self.aura_screenshot_var      = ConfigVar(self.config, "aura_detection_screenshot", False)
         self.periodical_aura_var      = ConfigVar(self.config, "periodical_aura_screenshot", False)
         self.periodical_aura_interval_var = ConfigVar(self.config, "periodical_aura_interval", "5")
@@ -294,25 +296,6 @@ class LifecycleMixin:
         self._eden_checking_pending     = False
         self._eden_checking             = False
         
-        if not hasattr(self, "_help_command_list"):
-            self._help_command_list = [
-                ("start", "", "Start the macro (biome detection)."),
-                ("stop", "", "Stop the macro at the next safe point."),
-                ("status", "", "Show current macro status."),
-                ("close_roblox_and_stop_macro", "", "Stop the macro and close Roblox at the next safe point."),
-                ("screenshot", "[target]", "Send a screenshot to your webhooks. Fullscreen keeps the fishing spot."),
-                ("screenshot_all", "", "Send a screenshot of every Roblox window in Multi-Instances mode."),
-                ("equip_aura", "{name}", "Search for and equip an aura by name."),
-                ("reroll_quest", "{quest name}", "Reroll a daily quest."),
-                ("check_merchant", "", "Use merchant teleporter and check for merchant."),
-                ("use", "{item_name} {amount}", "Use an item remotely."),
-                ("rejoin", "", "Request a server rejoin through Auto Reconnect."),
-                ("toggle", "{feature} [on|off]", "Turn a macro feature on or off (fishing, idle, potion, ...)."),
-                ("logs", "[lines]", "Send the last lines of the macro log."),
-                ("biome", "", "Show the current biome, the last aura and the biome counts."),
-                ("stats", "", "Show today's macro stats."),
-                ("restart_macro", "", "Stop and start the macro again."),
-            ]
         if not hasattr(self, "remote_worker_running"):
             self.remote_worker_running = False
         if not hasattr(self, "remote_bot_thread"):
@@ -399,7 +382,9 @@ class LifecycleMixin:
         last_report = 0.0
         while getattr(self, "_idle_monitor_running", False):
             try:
-                enabled = bool(self.config.get("auto_start_on_idle", False))
+                enabled = (bool(self.config.get("auto_start_on_idle", False))
+                           and self.config.get("fishing_on_spot") is not True
+                           and not getattr(self, "_spot_fishing_active", False))
                 idle_seconds = self._system_idle_seconds()
                 try:
                     timeout_minutes = float(self.config.get("auto_start_idle_minutes", 15))
@@ -505,6 +490,9 @@ class LifecycleMixin:
     def _on_exit_handler(self):
         try:
             self.detection_running = False
+            spot_stop = getattr(self, "_spot_fishing_stop", None)
+            if spot_stop is not None:
+                spot_stop.set()
             if getattr(self, 'has_started_once', False):
                 if self.start_time:
                     now = datetime.now()

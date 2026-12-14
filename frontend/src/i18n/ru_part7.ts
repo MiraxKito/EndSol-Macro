@@ -334,8 +334,6 @@ export const RU_P7: Record<string, string> = {
         "Получение крафтовых аур (напр. Fragments of the Crimson Moon) теперь перечисляет каждый источник зелий с точным шансом.",
     "Limbo-locked auras (Anima and friends) are marked \"Exclusive to THE LIMBO\" instead of \"anywhere\".":
         "Ауры, залоченные за Лимбо (Anima и другие), помечены как \"Exclusive to THE LIMBO\" вместо \"anywhere\".",
-    "Webhook ping policy: event auras are never pinged; Transcendent / Challenged / Challenged+ bypass the minimum-rarity threshold but are sent without a ping; other auras ping only at or above the configured minimum.":
-        "Политика пингов вебхука: ивентовые ауры никогда не пингуются; Transcendent / Challenged / Challenged+ обходят порог минимальной редкости, но отправляются без пинга; остальные пингуются только при достижении заданного минимума.",
     "Quest Board: tutorial and one-time NPC/location quests can no longer be automated (always dismissed); per-type preferences remain for automatable quests.":
         "Квестборд: обучающие и одноразовые квесты NPC/локаций больше не автоматизируются (всегда отклоняются); настройки по типам остаются для автоматизируемых квестов.",
     "Aura article details are cached per session, reducing repeat Fandom requests.":

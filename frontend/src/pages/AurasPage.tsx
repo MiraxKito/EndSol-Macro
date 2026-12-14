@@ -1,176 +1,105 @@
 import { useConfig } from "../contexts/ConfigContext";
+import AuraNameInput from "../components/AuraNameInput";
 import ToggleSwitch from "../components/ToggleSwitch";
+import { useT } from "../i18n";
+
+const fields = {
+    display: "grid", gap: 12, marginTop: 12,
+    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 185px), 1fr))",
+};
+const hint = { color: "var(--text-secondary)", fontSize: 12, lineHeight: 1.5 };
+const limits = ["0", "100000", "1000000", "10000000", "100000000", "1000000000", "10000000000"];
 
 export default function AurasPage() {
     const { config, saveConfig, error } = useConfig();
+    const t = useT();
+    if (error) return <div role="alert" style={{ padding: 20 }}>{error}</div>;
+    if (!config) return <div style={{ padding: 20 }}>{t("Loading...")}</div>;
 
-    if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
-    if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
-
-    const updateConfig = (key: string, value: any) => {
-        saveConfig({ ...config, [key]: value });
+    const update = (key: string, value: string | boolean) => {
+        void saveConfig({ ...config, [key]: value }).catch(() => {});
     };
-
-    return (
-        <>
-            <div className="page-header">
-                <h2>Auras</h2>
-                <p>Aura detection, recording, and notification settings</p>
-            </div>
-
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-icon">✨</div>
-                    <div>
-                        <h3>Aura Detection</h3>
-                        <p>Detect and notify about rare auras</p>
-                    </div>
-                </div>
-
-                <ToggleSwitch
-                    label="Enable Aura Detection"
-                    description="Detect aura rolls and send webhook notifications"
-                    checked={config.enable_aura_detection || false}
-                    onChange={(val) => updateConfig("enable_aura_detection", val)}
-                />
-
-                {config.enable_aura_detection && (
-                    <>
-                        <ToggleSwitch
-                            label="Aura Detection Screenshot"
-                            description="Take a screenshot when you rolled a new aura (Only works if Roblox is focused/Fishing mode is OFF!)"
-                            checked={config.aura_detection_screenshot || false}
-                            onChange={(val) => updateConfig("aura_detection_screenshot", val)}
-                        />
-
-                        <div className="form-row" style={{ marginTop: "10px" }}>
-                            <div className="form-group">
-                                <label className="form-label">Ping Minimum Rarity</label>
-                                <input
-                                    className="form-input"
-                                    value={config.ping_minimum || "100000"}
-                                    onChange={(e) => updateConfig("ping_minimum", e.target.value)}
-                                    style={{ width: "140px" }}
-                                />
-                            </div>
-                            <div className="form-group">
-                                <label className="form-label">Minimum Rarity for Webhook</label>
-                                <select
-                                    className="form-input"
-                                    value={config.aura_webhook_minimum_rarity || "0"}
-                                    onChange={(e) => updateConfig("aura_webhook_minimum_rarity", e.target.value)}
-                                    style={{ width: "180px" }}
-                                >
-                                    <option value="0">Any rolling aura</option>
-                                    <option value="100000">1 in 100,000+</option>
-                                    <option value="1000000">1 in 1,000,000+</option>
-                                    <option value="10000000">1 in 10,000,000+</option>
-                                    <option value="100000000">1 in 100,000,000+</option>
-                                    <option value="1000000000">1 in 1,000,000,000+</option>
-                                    <option value="10000000000">1 in 10,000,000,000+</option>
-                                </select>
-                            </div>
-                            <div className="form-group">
-                                <label className="form-label">Discord ping IDs</label>
-                                <input
-                                    className="form-input"
-                                    value={config.aura_user_id || ""}
-                                    onChange={(e) => updateConfig("aura_user_id", e.target.value)}
-                                    placeholder="User ID, &Role ID"
-                                    title="Separate IDs with commas. Use & before a role ID, or paste a Discord mention."
-                                    style={{ width: "220px" }}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="form-group" style={{ marginTop: "10px" }}>
-                            <label className="form-label">Force Ping Auras</label>
-                            <input
-                                className="form-input"
-                                value={config.force_ping_auras || ""}
-                                onChange={(e) => updateConfig("force_ping_auras", e.target.value)}
-                                placeholder="e.g. Oblivion, Illusionary,... (comma-separated)"
-                                style={{ width: "100%" }}
-                            />
-                            <small style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "4px", display: "block" }}>
-                                Ping the selected Discord recipients for these auras at any rarity.
-                            </small>
-                        </div>
-                    </>
-                )}
-            </div>
-
-            <div className="card">
-                <div className="card-header">
-                    <div className="card-icon">🎬</div>
-                    <div>
-                        <h3>Aura Recording</h3>
-                        <p>Auto-clip when a rare aura is rolled</p>
-                    </div>
-                </div>
-
-                <ToggleSwitch
-                    label="Enable Aura Recording"
-                    description="Trigger a recording keybind on rare aura rolls"
-                    checked={config.enable_aura_record || false}
-                    onChange={(val) => updateConfig("enable_aura_record", val)}
-                />
-
-                {config.enable_aura_record && (
-                    <>
-                        <div className="form-row" style={{ marginTop: "10px" }}>
-                            <div className="form-group">
-                                <label className="form-label">Record Keybind</label>
-                                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                                    <input
-                                        className="form-input"
-                                        value={config.aura_record_keybind || "F8"}
-                                        onChange={(e) => updateConfig("aura_record_keybind", e.target.value)}
-                                        style={{ width: "100px" }}
-                                    />
-                                    <button
-                                        className="btn btn-accent"
-                                        onClick={() => {
-                                            if ((window as any).pywebview) {
-                                                (window as any).pywebview.api.test_aura_keybind();
-                                            }
-                                        }}
-                                        style={{ padding: "8px 16px", whiteSpace: "nowrap" }}
-                                    >
-                                        Test Keybind
-                                    </button>
-                                    <small style={{ color: "var(--text-muted)", fontSize: "11px", whiteSpace: "nowrap" }}>
-                                        (Fires after 2s delay)
-                                    </small>
-                                </div>
-                            </div>
-                            <div className="form-group">
-                                <label className="form-label">Min Rarity to Record</label>
-                                <input
-                                    className="form-input"
-                                    value={config.aura_record_minimum || "100000"}
-                                    onChange={(e) => updateConfig("aura_record_minimum", e.target.value)}
-                                    style={{ width: "140px" }}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="form-group" style={{ marginTop: "10px" }}>
-                            <label className="form-label">Force Record Auras</label>
-                            <input
-                                className="form-input"
-                                value={config.force_record_auras || ""}
-                                onChange={(e) => updateConfig("force_record_auras", e.target.value)}
-                                placeholder="e.g. Oblivion, Illusionary,... (comma-separated)"
-                                style={{ width: "100%" }}
-                            />
-                            <small style={{ color: "var(--text-muted)", fontSize: "12px", marginTop: "4px", display: "block" }}>
-                                Force aura record even if rarity is not met (otherwise don't put the auras in the box if you don't want the macro to force record)
-                            </small>
-                        </div>
-                    </>
-                )}
-            </div>
-        </>
+    const auraList = (key: string, title: string, note: string) => (
+        <div className="form-group" style={{ marginTop: 14 }}>
+            <label htmlFor={key} className="form-label">{t(title)}</label>
+            <AuraNameInput id={key} csv className="form-input" value={config[key] ?? ""}
+                onValueChange={value => update(key, value)} placeholder={t("Aura names, separated by commas")}
+                aria-describedby={key + "-note"} style={{ width: "100%" }} />
+            <small id={key + "-note"} style={hint}>{t(note)}</small>
+        </div>
     );
+    const rarity = (key: string, title: string, fallback: string) => (
+        <div className="form-group">
+            <label htmlFor={key} className="form-label">{t(title)}</label>
+            <input id={key} inputMode="numeric" className="form-input" style={{ width: "100%" }}
+                value={config[key] ?? fallback} placeholder={fallback}
+                onChange={event => {
+                    const value = event.target.value.replace(/[,\s]/g, "");
+                    if (/^[0-9]{0,20}$/.test(value)) update(key, value);
+                }}
+                onBlur={event => { if (!event.target.value) update(key, fallback); }} />
+        </div>
+    );
+    const minimum = String(config.aura_webhook_minimum_rarity ?? "0");
+
+    return <>
+        <div className="page-header">
+            <h2>{t("Auras")}</h2>
+            <p>{t("Choose what reaches Discord and what to save as a clip.")}</p>
+        </div>
+        <div className="card">
+            <ToggleSwitch label={t("Enable Aura Detection")}
+                description={t("Send aura rolls to your enabled Discord webhooks.")}
+                checked={!!config.enable_aura_detection} onChange={value => update("enable_aura_detection", value)} />
+            {config.enable_aura_detection && <>
+                <div style={fields}>
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="aura-limit">{t("Minimum Rarity for Webhook")}</label>
+                        <select id="aura-limit" className="form-input" style={{ width: "100%" }} value={minimum}
+                            onChange={event => update("aura_webhook_minimum_rarity", event.target.value)}>
+                            {[...new Set([...limits, minimum])].map(value =>
+                                <option key={value} value={value}>{value === "0" ? t("Any rolling aura")
+                                    : t("1 in") + " " + Number(value).toLocaleString("en-US") + "+"}</option>)}
+                        </select>
+                    </div>
+                    {rarity("ping_minimum", "Ping Minimum Rarity", "100000")}
+                    <div className="form-group">
+                        <label htmlFor="aura-recipients" className="form-label">{t("Discord ping IDs")}</label>
+                        <input id="aura-recipients" className="form-input" value={config.aura_user_id ?? ""}
+                            placeholder={t("User ID, &Role ID")} style={{ width: "100%" }}
+                            onChange={event => update("aura_user_id", event.target.value)} />
+                    </div>
+                </div>
+                <small style={hint}>{t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}</small>
+                {auraList("force_ping_auras", "Force Ping Auras", "Ping the selected recipients even below the rarity limits.")}
+                {auraList("no_ping_auras", "Never ping", "Keep the usual webhook message without a mention. This overrides Force Ping.")}
+                {auraList("no_report_auras", "Never report", "Skip the message, screenshot and ping. Local clips still work.")}
+                <ToggleSwitch label={t("Aura Detection Screenshot")}
+                    description={t("Attach a screenshot only when Roblox is focused and Fishing Mode is off.")}
+                    checked={!!config.aura_detection_screenshot} onChange={value => update("aura_detection_screenshot", value)} />
+            </>}
+        </div>
+        <div className="card">
+            <ToggleSwitch label={t("Enable Aura Recording")}
+                description={t("Press your recorder shortcut 30 seconds after the roll, even when Discord alerts are off.")}
+                checked={!!config.enable_aura_record} onChange={value => update("enable_aura_record", value)} />
+            {config.enable_aura_record && <>
+                <div style={fields}>
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="aura-keybind">{t("Record Keybind")}</label>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                            <input id="aura-keybind" className="form-input" style={{ flex: "1 0 96px", minWidth: 0 }}
+                                value={config.aura_record_keybind ?? "shift + F8"}
+                                onChange={event => update("aura_record_keybind", event.target.value)} />
+                            <button className="btn btn-accent" disabled={!String(config.aura_record_keybind ?? "shift + F8").trim()}
+                                onClick={() => void window.pywebview?.api.test_aura_keybind?.()}>{t("Test Keybind")}</button>
+                        </div>
+                        <small style={hint}>{t("The test runs after 2 seconds.")}</small>
+                    </div>
+                    {rarity("aura_record_minimum", "Min Rarity to Record", "200000")}
+                </div>
+                {auraList("force_record_auras", "Force Record Auras", "Save a clip for these auras at any rarity.")}
+            </>}
+        </div>
+    </>;
 }

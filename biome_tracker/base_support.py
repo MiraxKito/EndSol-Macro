@@ -1,7 +1,6 @@
 import traceback
 from ctypes import wintypes
 import socket
-import pygetwindow as gw
 from tkinter import messagebox, filedialog, simpledialog
 import tkinter as tk
 from PIL import Image, ImageTk
@@ -13,15 +12,19 @@ import atexit
 import difflib
 import itertools
 import zipfile, subprocess, tempfile
-import keyboard as kb
-import json, requests, time, os, threading, re, webbrowser, random, keyboard, psutil, \
-    locale, win32gui, win32process, win32con, ctypes, queue, mouse, sys, hashlib, winocr, asyncio, win32api, traceback
+import json, requests, time, os, threading, re, webbrowser, random, psutil, \
+    locale, ctypes, queue, sys, hashlib, asyncio
 
-# Input backends shared by every feature.
-import autoit
-import pyautogui
+if sys.platform == "linux":
+    from ports.linux.inputs import (keyboard, mouse, autoit, pyautogui, win32gui, win32process,
+                                    win32con, win32api, gw)
+    from ports.linux import ocr as winocr
+else:
+    import keyboard, mouse, autoit, pyautogui, win32gui, win32process, win32con, win32api, winocr
+    import pygetwindow as gw
+kb = keyboard
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.8-hotfix")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.9")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -35,7 +38,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.8-hotfix")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.9")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -172,6 +175,8 @@ def roblox_top_windows() -> list[dict]:
         cached = _WINDOW_SCAN_CACHE.get("windows")
         if cached is not None and now - float(_WINDOW_SCAN_CACHE.get("at") or 0.0) < _WINDOW_SCAN_TTL:
             return [dict(w) for w in cached]
+    if sys.platform == "linux":
+        return win32gui.game_windows()
     if os.name != "nt":
         return []
     out: list[dict] = []
@@ -280,15 +285,16 @@ class _GuiThreadInfo(ctypes.Structure):
     ]
 
 
-_get_gui_thread_info = ctypes.windll.user32.GetGUIThreadInfo
-_get_gui_thread_info.argtypes = (wintypes.DWORD, ctypes.POINTER(_GuiThreadInfo))
-_get_gui_thread_info.restype = wintypes.BOOL
-_get_keyboard_layout = ctypes.windll.user32.GetKeyboardLayout
-_get_keyboard_layout.argtypes = (wintypes.DWORD,)
-_get_keyboard_layout.restype = wintypes.HANDLE
-_get_keyboard_layout_list = ctypes.windll.user32.GetKeyboardLayoutList
-_get_keyboard_layout_list.argtypes = (ctypes.c_int, ctypes.POINTER(wintypes.HANDLE))
-_get_keyboard_layout_list.restype = ctypes.c_int
+if sys.platform == "win32":
+    _get_gui_thread_info = ctypes.windll.user32.GetGUIThreadInfo
+    _get_gui_thread_info.argtypes = (wintypes.DWORD, ctypes.POINTER(_GuiThreadInfo))
+    _get_gui_thread_info.restype = wintypes.BOOL
+    _get_keyboard_layout = ctypes.windll.user32.GetKeyboardLayout
+    _get_keyboard_layout.argtypes = (wintypes.DWORD,)
+    _get_keyboard_layout.restype = wintypes.HANDLE
+    _get_keyboard_layout_list = ctypes.windll.user32.GetKeyboardLayoutList
+    _get_keyboard_layout_list.argtypes = (ctypes.c_int, ctypes.POINTER(wintypes.HANDLE))
+    _get_keyboard_layout_list.restype = ctypes.c_int
 
 
 def _is_english_layout(layout) -> bool:
@@ -323,6 +329,8 @@ def _installed_keyboard_layouts():
 
 def switch_to_english_layout() -> dict:
     global _layout_retry
+    if sys.platform == "linux":
+        return keyboard.layout_status()
     result = {
         "ok": False,
         "already_english": False,
@@ -382,6 +390,8 @@ def ensure_english_layout_silent() -> bool:
 
 def send_game_text(text, *, paste=False):
     text = str(text)
+    if sys.platform == "linux":
+        return autoit.send(text, 1)
     active = get_active_keyboard_lcid()
     if paste or not text.isascii() or ((active & 0x03FF) and not _is_english_layout(active)):
         try:
@@ -1692,7 +1702,9 @@ class ActionScheduler:
                 if self._allowed_while_idle("biome"):
                     self._action_active.set()
                     return job
-            if getattr(self.owner, "_fishing_rejoin_requested", False) or getattr(self.owner, "_remote_rejoin_requested", False):
+            if (getattr(self.owner, "_fishing_rejoin_requested", False)
+                    or getattr(self.owner, "_remote_rejoin_requested", False)
+                    or getattr(self.owner, "_scheduled_rejoin_requested", False)):
                 return None
             fishing_mode = getattr(self.owner, "is_fishing_mode_enabled", None)
             if not (callable(fishing_mode) and fishing_mode()):

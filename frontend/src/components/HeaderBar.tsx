@@ -1,12 +1,15 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
+import { useConfig } from "../contexts/ConfigContext";
 import { searchSettings, type SettingsResult } from "../data/settingsSearch";
 import { COMMUNITY_URL } from "../data/projectLinks";
+import { isLinuxDesktop } from "../utils/desktop";
 import { useT } from "../i18n";
 
 interface HeaderBarProps {
     isRunning: boolean;
+    pending?: "start" | "stop" | null;
     onToggle: () => void;
     theme: string;
     onThemeChange: (theme: string) => void;
@@ -31,7 +34,7 @@ const themes = [
     { id: "lavender", label: "Lavender" },
 ];
 
-export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, adoThemeAvailable, onEventThemeChange }: HeaderBarProps) {
+export default function HeaderBar({ isRunning, pending, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, adoThemeAvailable, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
     const [themeOpen, setThemeOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -41,6 +44,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
     const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
     const themeList = [...themes, { id: "custom", label: "My Palette" }];
     const [isImporting, setIsImporting] = useState(false);
+    const { config, waitForSaves } = useConfig();
     const t = useT();
     const [searchQuery, setSearchQuery] = useState("");
     const searchResults = useMemo(() => searchSettings(searchQuery, t), [searchQuery, t]);
@@ -61,12 +65,13 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
     };
 
     const handleImportConfig = async () => {
-        if (isImporting) return;
+        if (isImporting || isRunning) return;
         setIsImporting(true);
         try {
-            if (!window.pywebview || !window.pywebview.api) return;
+            if (!window.pywebview || !window.pywebview.api || !await waitForSaves()) return;
             const result = await window.pywebview.api.import_config() as { success: boolean; error?: string };
             if (result && result.success) {
+                window.dispatchEvent(new Event("endsol:replace-profile"));
                 // Reloading the page can blank inline WebView windows.
                 if (typeof (window as any).onConfigUpdated === "function") {
                     (window as any).onConfigUpdated();
@@ -174,6 +179,8 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                 <button
                     className={`btn ${isRunning ? "btn-stop" : "btn-start"}`}
                     onClick={onToggle}
+                    disabled={pending === "stop"}
+                    title={isLinuxDesktop && !isRunning ? t("Live controls need X11 and one active game window.") : undefined}
                     tabIndex={-1}
                     onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -193,7 +200,7 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
 
                 <div className={`status-badge ${isRunning ? (offlinePaused ? "offline" : "running") : "idle"}`}>
                     <span className="status-dot" />
-                    {isRunning ? (offlinePaused ? "Offline" : "Running") : "Idle"}
+                    {t(pending === "start" ? "Starting…" : pending === "stop" ? "Stopping…" : isRunning ? (offlinePaused ? "Offline" : config?.fishing_on_spot === true ? "Fish in place" : "Running") : "Idle")}
                 </div>
 
                 <button
@@ -290,12 +297,12 @@ export default function HeaderBar({ isRunning, onToggle, theme, onThemeChange, i
                 <button
                     className="btn btn-import"
                     onClick={handleImportConfig}
-                    disabled={isImporting}
-                    title="Import a config.json file"
+                    disabled={isImporting || isRunning}
+                    title={t(isRunning ? "Stop the macro before importing settings." : "Import a config.json file")}
                     style={{
                         fontSize: "11px",
                         padding: "4px 8px",
-                        cursor: isImporting ? "wait" : "pointer",
+                        cursor: isImporting ? "wait" : isRunning ? "not-allowed" : "pointer",
                         whiteSpace: "nowrap",
                         flexShrink: 0
                     }}

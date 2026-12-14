@@ -2,13 +2,22 @@ from .field_input import select_field_text
 from .base_support import *
 from .defaults import DEFAULT_CONFIG
 from .diagnostics import redact_log
+from .rejoin_schedule import RejoinSchedule
 from .config import APPDATA_BASE
 from .merchant import merchant_point_configured
+from .book_catalog import fandom_wikitext, media_url_allowed, valid_aura_index, valid_biome_index
 from urllib.parse import quote
 from copy import deepcopy
 from queue import Full, Queue
 
 _BIOME_WEBHOOK_WORKER_LOCK = threading.Lock()
+
+_AURA_DETAIL_LOCK = threading.Lock()
+
+
+def _wiki_file_url(filename):
+    path = quote(str(filename).strip().replace(" ", "_"), safe="()!$&'*,;=:@-._~")
+    return "https://sol-rng.fandom.com/wiki/Special:FilePath/" + path
 
 # Wiki media that are videos or audio, never a still picture. ".mov" and
 # ".ogv" are included on purpose: Arachnophobia's opening is a .mov file and
@@ -18,9 +27,6 @@ AURA_VIDEO_EXT = (
     ".m4v", ".mkv", ".avi", ".flv", ".3gp",
 )
 
-# Tail sizes tried by is_in_game_now: a failing session can flood the log
-# with TLS/HTTP errors, pushing the last client-state line megabytes back.
-IN_GAME_READ_STEPS = (262144, 1048576, 4194304, 8388608)
 IN_GAME_STATE_RE = re.compile(rb'"state"\s*:\s*"([^"\\]*)')
 SERVER_ACCEPTED_RE = re.compile(
     rb"^([0-9T:.-]+Z),(?:[^,\r\n]*,){3}Info \[DFLog::NetworkClient\] Connection accepted(?:\s|$)",
@@ -42,6 +48,23 @@ MENU_AUTO_START_RE = re.compile(
     re.MULTILINE,
 )
 CLIENT_STATE_MAX_DELTA = 8 * 1024 * 1024
+
+
+def _client_session_events(data):
+    """Positions are byte offsets, including when a Player log contains non-ASCII text."""
+    events = []
+    for match in IN_GAME_STATE_RE.finditer(data):
+        state = match.group(1).strip().lower()
+        if state.startswith(b"equipped"):
+            events.append((match.start(), "in_game"))
+        elif state == b"in main menu":
+            events.append((match.start(), "menu"))
+    for marker in IN_GAME_DROP_MARKERS:
+        pos = data.rfind(marker)
+        if pos >= 0:
+            events.append((pos, "disconnect"))
+    return events
+
 
 class DetectionMixin:
     def load_logs(self):
@@ -173,73 +196,38 @@ class DetectionMixin:
                 if biome_cache_marker.read_text(encoding="utf-8").strip() != "2":
                     return {}
                 cached = json.loads(biome_cache_path.read_text(encoding="utf-8"))
-                if (isinstance(cached, dict)
-                        and len(cached) >= max(3, int(len(default_biome_data) * 0.6))
-                        and all(isinstance(v, dict) for v in cached.values())):
+                if valid_biome_index(cached, default_biome_data):
                     return cached
             except Exception:
                 pass
             return {}
 
         fandom_http_ok = False
-        fandom_error = None
-        fandom_wikitext = ""
         if auto_update:
             # Fandom first: its Biomes page is authoritative. The parser
             # accepts the common infobox/template form used by the wiki.
             data = {}
             try:
-                import re as _re
                 for fandom_url in fandom_urls:
-                    fandom_response = fandom_get(fandom_url, timeout=15)
+                    fandom_response = fandom_get(fandom_url, timeout=15, allow_redirects=False)
                     if fandom_response is None or not fandom_response.ok:
                         continue
                     fandom_http_ok = True
-                    raw_text = fandom_response.text or ""
-                    wikitext = raw_text
-                    try:
-                        raw = fandom_response.json()
-                        # MediaWiki query responses use either a list or a
-                        # keyed pages object, depending on formatversion.
-                        pages = raw.get("query", {}).get("pages", []) if isinstance(raw, dict) else []
-                        if isinstance(pages, dict):
-                            pages = list(pages.values())
-                        if pages and isinstance(pages[0], dict):
-                            revisions = pages[0].get("revisions", [])
-                            if isinstance(revisions, dict):
-                                revisions = list(revisions.values())
-                            slots = revisions[0].get("slots", {}) if revisions else {}
-                            main = slots.get("main", {}) if isinstance(slots, dict) else {}
-                            wikitext = (main.get("content", "") or main.get("*", "")) if isinstance(main, dict) else ""
-                        # Always retry the action=parse shape if the query
-                        # shape produced no text or left a JSON envelope.
-                        if not wikitext or not isinstance(wikitext, str) or wikitext.lstrip().startswith("{"):
-                            parsed = ((raw.get("parse") or {}).get("wikitext") or {}) if isinstance(raw, dict) else {}
-                            wikitext = parsed.get("*", "") if isinstance(parsed, dict) else ""
-                    except (ValueError, TypeError, AttributeError):
-                        # Keep a successful response available for the partial
-                        # name parser instead of discarding it.
-                        wikitext = raw_text
-                    if not isinstance(wikitext, str) or not wikitext.strip():
+                    wikitext = fandom_wikitext(fandom_response)
+                    if not wikitext.strip():
                         continue
-                    fandom_wikitext = wikitext
                     try:
                         data = self._parse_fandom_biomes_page(wikitext)
                     except Exception as parse_exc:
                         print(f"Fandom biome page parse failed: {parse_exc}")
                         data = {}
-                    # A valid parse must yield records with real values, not
-                    # just names.
-                    if data and len(data) >= max(3, int(len(default_biome_data) * 0.6)) and any(
-                        (rec.get("spawn_chance") or rec.get("color")) for rec in data.values()
-                    ):
+                    if valid_biome_index(data, default_biome_data):
                         self._fandom_biome_wikitext = wikitext
                         break
                     data = {}
             except Exception as e:
-                print(f"Fandom biome data fetch failed; trying compatibility feed: {e}")
-            # Compatibility feed is only used when Fandom is unavailable or
-            # its markup changes; it is not merged into the user's config.
+                data = {}
+                print(f"Fandom biome data fetch failed: {e}")
             if data:
                 metadata_source = "fandom"
                 self._biome_source_status = {"source": "fandom", "reachable": True, "error": None}
@@ -253,59 +241,16 @@ class DetectionMixin:
                 except Exception as exc:
                     print(f"Could not save Fandom biome cache: {exc}")
             else:
-                # A reachable Fandom response with an unparsable page is not
-                # source unavailability. Prefer the last verified Fandom cache.
-                if fandom_http_ok:
-                    # The Biomes page has changed from Biome templates to
-                    # heading/table prose. Recover the names from the live
-                    # response instead of declaring the cache invalid.
-                    # Gameplay values remain explicitly marked as fallback
-                    # until their individual article fields are parsed.
-                    source_text = fandom_wikitext or ""
-                    partial = {}
-                    for biome_name, defaults in default_biome_data.items():
-                        escaped = _re.escape(biome_name)
-                        heading = _re.search(r"(?im)^\s*(?:#{2,6}|={2,6})\s*(?:\*\*)?" + escaped + r"(?:\*\*)?\s*(?:#{2,6}|={2,6})?\s*$", source_text)
-                        name_seen = _re.search(r"(?i)(?<![A-Z])" + escaped.replace(r"\ ", r"[ _-]+") + r"(?![A-Z])", source_text)
-                        if heading or name_seen:
-                            partial[biome_name] = {**defaults, "_metadata_source": "fandom_partial", "_metadata_quality": "name_verified_only"}
-                    if len(partial) >= max(3, int(len(default_biome_data) * 0.6)):
-                        data = {**default_biome_data, **partial}
-                        metadata_source = "fandom_partial"
-                        self._biome_source_status = {"source": "fandom_partial", "reachable": True, "error": None, "record_count": len(data)}
-                    else:
-                        self._biome_source_status = {"source": "fandom_parser_error", "reachable": True, "error": "Fandom responded but no biome records could be parsed"}
-                        try:
-                            biome_cache_path.parent.mkdir(parents=True, exist_ok=True)
-                            cached = read_biome_cache()
-                            if cached:
-                                data = cached
-                                metadata_source = "fandom_cache"
-                        except Exception:
-                            fandom_error = "Fandom responded but no valid biome cache is installed"
-                # No non-Fandom feed: fall back to the last verified Fandom
-                # cache, then to the bundled Fandom snapshot.
-                if not data and not fandom_http_ok:
-                    try:
-                        cached = read_biome_cache()
-                        if cached:
-                            data = cached
-                            metadata_source = "fandom_cache"
-                            self._biome_source_status = {
-                                "source": "fandom_cache",
-                                "reachable": False,
-                                "error": "Fandom unavailable — using the last verified Fandom cache",
-                            }
-                    except Exception:
-                        pass
+                # A page with headings but no rates is not fresher than last night's complete copy.
+                data = read_biome_cache()
+                metadata_source = "fandom_cache" if data else "fandom_snapshot"
                 if not data:
                     data = default_biome_data
-                    metadata_source = "fandom_snapshot"
-                    self._biome_source_status = {
-                        "source": "fandom_snapshot",
-                        "reachable": False,
-                        "error": fandom_error or "Fandom unavailable — using the bundled Fandom snapshot",
-                    }
+                self._biome_source_status = {
+                    "source": metadata_source,
+                    "reachable": fandom_http_ok,
+                    "error": "Incomplete Fandom biome data" if fandom_http_ok else "Fandom unavailable",
+                }
             # Seasonal event flags are fixed locally; no remote kill-switch.
             events = {"april_fools": False}
         else:
@@ -772,7 +717,7 @@ class DetectionMixin:
             "(Note: This reconnect feature still on experimental phase, there's a chance it gonna be failed to reconnect back to your server!)"
         )
 
-    def start_detection(self):
+    def start_detection(self, *, expected_start=None):
         # While the offline watcher owns the session, Start (button or F1)
         # must not begin a second cycle: that used to kill the watcher and
         # leave the macro running blind against a dead line.
@@ -785,6 +730,10 @@ class DetectionMixin:
                 pass
             return False
         with getattr(self, "lock", threading.Lock()):
+            if expected_start is not None and getattr(self, "_panel_start_ticket", None) is not expected_start:
+                return False
+            if getattr(self, "_spot_fishing_active", False) or self.config.get("fishing_on_spot") is True:
+                return False
             if self.detection_running: return
             now = datetime.now()
             self.detection_running = True
@@ -803,6 +752,7 @@ class DetectionMixin:
             # see detection_running == False and exit instead of duplicating
             # this run's work (see the property in mixin_lifecycle).
             self._detection_gen = getattr(self, "_detection_gen", 0) + 1
+            generation = self._detection_gen
             # The old "skip the first detected aura" suppression is gone.
             # It assumed the first detection is the aura already worn, but with
             # nothing equipped it stayed armed and ATE the first REAL roll of
@@ -823,10 +773,21 @@ class DetectionMixin:
         # a disconnect line right after the client came back on its own is
         # the tail of the same event, not a new one
         self._disconnect_recovered_at = 0.0
+        self._scheduled_rejoin_requested = False
+        self._scheduled_rejoin_note = ""
+        self._scheduled_rejoin_retry_at = 0.0
+        self._scheduled_launch_guard = None
+        self._rejoin_schedule = RejoinSchedule()
+        self._rejoin_schedule.reset(self.config)
+        if not self.reconnecting_state:
+            self.timer_paused_by_disconnect = False
+            self.pause_reason = None
         self.has_sent_disconnected_message = False
         # client-state tracking for the menu/home detection in the disconnect loop
         self._client_state_scan = None
         self._client_state_cache = None
+        self._in_game_state_cache = None
+        self._latest_log_cache = None
         self._ingame_lost_since = 0.0
         self._last_in_game_probe = 0.0
         self._farm_client_seen_at = 0.0
@@ -853,6 +814,8 @@ class DetectionMixin:
         self.config["session_window_start"] = self.session_window_start.isoformat()
         self.config["macro_last_start"] = now.isoformat()
         self.save_config()
+        if not self.detection_running or generation != self._detection_gen:
+            return False
         self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
         # Never block the cycle start on Discord (see send_webhook_status_async).
         self.send_webhook_status_async("Macro started!", color=0x64ff5e)
@@ -888,6 +851,8 @@ class DetectionMixin:
         # re-detect auras/biomes that were rolled before it was running
         # (this is how a stale "Celestial" could be announced at startup).
         self._pending_biome_observation = None
+        self.last_aura_found = None
+        self._aura_session = object()
         try:
             _latest_log = self.get_latest_log_file()
             if _latest_log and os.path.exists(_latest_log):
@@ -928,11 +893,14 @@ class DetectionMixin:
         def _run_loop(thread_func, name):
             self._register_loop_thread()
             try:
-                thread_func()
+                if self.detection_running and generation == self._detection_gen:
+                    thread_func()
             finally:
                 self._unregister_loop_thread()
 
         for thread_func, name in threads:
+            if not self.detection_running or generation != self._detection_gen:
+                return False
             thread = threading.Thread(target=_run_loop, args=(thread_func, name), name=name, daemon=True)
             thread.start()
 
@@ -950,6 +918,8 @@ class DetectionMixin:
             except Exception:
                 pass
 
+        if not self.detection_running or generation != self._detection_gen:
+            return False
         # Fire one anti-AFK cycle immediately in background so users
         # do not need to wait the first 268s interval. In multi-instance mode
         # this is SKIPPED: the multi idle loop runs its own first cycle
@@ -976,6 +946,8 @@ class DetectionMixin:
             except Exception:
                 pass
 
+        if not self.detection_running or generation != self._detection_gen:
+            return False
         # Notify the panel about starts that do NOT go through the UI button
         # (auto-start after inactivity, remote bot, hotkey before the panel
         # mounted, ...). Without this the Start(F1)/Stop(F2) button state
@@ -990,6 +962,11 @@ class DetectionMixin:
 
     def stop_detection(self):
         with getattr(self, "lock", threading.Lock()):
+            self._panel_start_ticket = None
+            spot_stop = getattr(self, "_spot_fishing_stop", None)
+            if spot_stop is not None:
+                spot_stop.set()
+                return
             if not getattr(self, "detection_running", False): return
             self.detection_running = False
         self._mm_play_pending = False
@@ -1005,6 +982,8 @@ class DetectionMixin:
             self._join_pending = False
             self._fishing_rejoin_requested = False
             self._remote_rejoin_requested = False
+            self._scheduled_rejoin_requested = False
+            self._scheduled_launch_guard = None
             self._pending_fishing_failsafe_rejoin = False
             self._potion_return_to_station = False
             self._jake_return_to_station = False
@@ -1069,26 +1048,45 @@ class DetectionMixin:
         when the client (re)launches."""
         now = time.time()
         cached = getattr(self, "_latest_log_cache", None)
-        if isinstance(cached, tuple) and (now - float(cached[1])) < 2.0:
+        cfg = getattr(self, "config", {}) or {}
+        owner = (self._get_target_roblox_username(), bool(cfg.get("multiple_instances_enabled")),
+                 cfg.get("multi_instance_main_pid"))
+        if (isinstance(cached, tuple) and len(cached) == 3 and cached[2] == owner
+                and 0 <= now - float(cached[1]) < (2.0 if cached[0] else 0.75)
+                and not self._log_rejected_for(cached[0], owner[0])):
             return cached[0]
-        path = self._resolve_latest_log_file()
-        self._latest_log_cache = (path, now)
+        try:
+            path = self._resolve_latest_log_file()
+        except FileNotFoundError:
+            path = None
+        self._latest_log_cache = (path, now, owner)
         return path
+
+    def _log_rejected_for(self, path, target):
+        state = getattr(self, "_log_username_state_map", None)
+        return (isinstance(state, dict) and state.get(path) == "rejected"
+                and getattr(self, "_log_username_state_target", target) == target)
 
     def _resolve_latest_log_file(self):
         # Multi-instance mode: the detector MUST read the MAIN window's own
         # log. With several Roblox clients running, "newest mtime" can pick
         # a secondary instance's log and the whole detector would track the
         # wrong window. The main window's log is resolved by PID mapping in
-        # multi_instance; when it cannot be resolved we fall back to the
-        # legacy newest-mtime behavior.
+        # multi_instance. When the mapping is late, require a matching account.
+        target = self._get_target_roblox_username()
+        multiple_instances = bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False))
         try:
-            if bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False)):
+            if multiple_instances:
                 from . import multi_instance
                 main_log = multi_instance.get_main_log_path()
                 if main_log and os.path.exists(main_log):
-                    state_map = getattr(self, "_log_username_state_map", None) or {}
-                    if state_map.get(main_log) == "rejected":
+                    rejected = self._log_rejected_for(main_log, target)
+                    if not rejected and target:
+                        target_uid, name = multi_instance.get_configured_identity()
+                        uid, username = multi_instance._log_identity(main_log)
+                        rejected = multi_instance.identity_matches(
+                            uid, username, target_uid if name == target else "", target) is False
+                    if rejected:
                         warned = getattr(self, "_mi_rejected_log_warned", None)
                         if warned != main_log:
                             self._mi_rejected_log_warned = main_log
@@ -1096,6 +1094,7 @@ class DetectionMixin:
                                 "[Log Guard] The MAIN instance log was rejected (account mismatch) - "
                                 "detection would be blind. Check 'Main window PID' on the "
                                 "Multi-Instances page and the roblox_username setting.")
+                        return None
                     return main_log
         except Exception:
             pass
@@ -1117,8 +1116,6 @@ class DetectionMixin:
         # single client the newest log IS the current session even before the
         # username marker is written - falling back to an older matching log
         # made the detector read a dead session after a relaunch.
-        target = self._get_target_roblox_username()
-        multiple_instances = bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled", False))
         if target and multiple_instances:
             try:
                 from . import multi_instance
@@ -1128,21 +1125,17 @@ class DetectionMixin:
                     key=lambda f: os.path.getmtime(f),
                     reverse=True,
                 )[:6]
-                unknown = None
                 for f in candidates:
+                    if self._log_rejected_for(f, target):
+                        continue
                     uid, name = multi_instance._log_identity(f)
-                    match = multi_instance.identity_matches(uid, name, target_uid, target_name)
+                    match = multi_instance.identity_matches(uid, name, target_uid if target_name == target else "", target)
                     if match is True:
                         return f
-                    if match is None and unknown is None:
-                        # The client has not joined yet: no userid written.
-                        # An unmarked newest log is our account booting, while
-                        # a log of another account is not.
-                        unknown = f
-                if unknown is not None:
-                    return unknown
             except Exception:
                 pass
+        if multiple_instances or self._log_rejected_for(latest_file, target):
+            return None
         return latest_file
 
     def get_log_created_since(self, since_ts, target_username=None):
@@ -1150,40 +1143,44 @@ class DetectionMixin:
 
         Used after a relaunch: only a file born after the launch may prove
         that the NEW client reached the game. CrashHandler reports are never
-        considered. An unknown username is fine here - the marker is written
-        minutes into the session, and the newer file is still the only log
-        that belongs to the relaunched client.
+        considered. A lone new client can appear before its username marker;
+        an explicitly different account must never count as a successful join.
         """
         try:
             since = float(since_ts or 0.0)
+            target = str(target_username or self._get_target_roblox_username() or "").strip().lower()
+            multiple = bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled"))
+            previous = getattr(self, "_logs_before_dispatch", None)
             candidates = []
             for f in self._client_log_files():
+                if (previous and previous[0] == since and f in previous[1]) or self._log_rejected_for(f, target):
+                    continue
                 try:
                     ctime = os.path.getctime(f)
                 except OSError:
                     continue
-                if ctime + 10.0 < since:
+                if ctime + 1.0 < since:
                     continue
                 candidates.append((ctime, f))
             if not candidates:
                 return None
             candidates.sort(reverse=True)
-            target = str(target_username or self._get_target_roblox_username() or "").strip().lower()
-            if target:
-                try:
-                    from . import multi_instance
-                    target_uid, target_name = multi_instance.get_configured_identity()
-                    for _ctime, f in candidates:
-                        uid, name = multi_instance._log_identity(f)
-                        if multi_instance.identity_matches(uid, name, target_uid, target_name) is True:
-                            return f
-                    for _ctime, f in candidates:
-                        uid, name = multi_instance._log_identity(f)
-                        if multi_instance.identity_matches(uid, name, target_uid, target_name) is None:
-                            return f
-                except Exception:
-                    pass
-            return candidates[0][1]
+            from . import multi_instance
+            mapped = multi_instance.get_main_log_path() if multiple else None
+            if not target:
+                return next((f for _, f in candidates if not multiple or f == mapped), None)
+            target_uid, configured = multi_instance.get_configured_identity()
+            unmarked = []
+            for _, f in candidates:
+                if mapped and f != mapped:
+                    continue
+                uid, name = multi_instance._log_identity(f)
+                match = multi_instance.identity_matches(uid, name, target_uid if configured == target else "", target)
+                if match is True:
+                    return f
+                if match is None and (not multiple or f == mapped):
+                    unmarked.append(f)
+            return unmarked[0] if len(unmarked) == 1 else None
         except Exception:
             return None
 
@@ -1225,49 +1222,15 @@ class DetectionMixin:
             log_path = None
         cache = getattr(self, "_in_game_state_cache", None)
         if (not force and isinstance(cache, tuple) and cache[0] == log_path
-                and (now - float(cache[1])) < 1.0):
+                and 0 <= now - float(cache[1]) < 1.0):
             return bool(cache[2])
         state = False
         if log_path and os.path.exists(log_path):
             try:
-                size = os.path.getsize(log_path)
                 # A dead session's last state is also Equipped - only trust a
                 # log that is still being written.
                 fresh = (now - os.path.getmtime(log_path)) <= 600.0
-
-                def _read_tail(limit):
-                    with open(log_path, "rb") as f:
-                        if limit < size:
-                            f.seek(size - limit)
-                        return f.read()
-
-                # A dying session can write megabytes of TLS/HTTP errors after
-                # the last client-state line, so grow the window until it holds
-                # a state and remember the size that worked for this log.
-                window = IN_GAME_READ_STEPS[0]
-                cached = getattr(self, "_in_game_window_cache", None)
-                if isinstance(cached, tuple) and cached[0] == log_path:
-                    window = max(window, min(int(cached[1]), IN_GAME_READ_STEPS[-1]))
-                data = _read_tail(window)
-                for limit in IN_GAME_READ_STEPS:
-                    if limit <= window or window >= size:
-                        continue
-                    if b'"state"' in data:
-                        break
-                    window = limit
-                    data = _read_tail(limit)
-                try:
-                    self._in_game_window_cache = (log_path, window)
-                except Exception:
-                    pass
-
-                last_drop = max(data.rfind(marker) for marker in IN_GAME_DROP_MARKERS)
-                states = list(IN_GAME_STATE_RE.finditer(data))
-                if states:
-                    last_state = states[-1]
-                    state = (fresh
-                             and last_state.group(1).strip().lower().startswith(b"equipped")
-                             and last_state.start() > last_drop)
+                state = fresh and self._scan_client_session_state(log_path) == "in_game"
             except OSError:
                 state = False
         try:
@@ -1279,16 +1242,15 @@ class DetectionMixin:
     def client_session_state(self) -> str:
         """'in_game', 'menu' or 'unknown' for the newest client log.
 
-        Cheaper than is_in_game_now for the disconnect loop: the tail is read
-        once and afterwards only appended bytes, so a 35 MB session costs a
-        delta read per probe. 'in_game' requires the place's "Equipped" state;
+        Fishing and reconnect share one cursor, not two copies of a large
+        Player log. 'in_game' requires the place's "Equipped" state;
         'menu' means an explicit "In Main Menu" or a network drop after the
         last Equipped marker; 'unknown' means no evidence either way and the
         caller must NOT act (the client may not have logged its state yet).
         """
         now = time.time()
         cache = getattr(self, "_client_state_cache", None)
-        if isinstance(cache, tuple) and (now - float(cache[0])) < 1.0:
+        if isinstance(cache, tuple) and 0 <= now - float(cache[0]) < 1.0:
             return str(cache[1])
         state = self._scan_client_session_state()
         try:
@@ -1313,12 +1275,23 @@ class DetectionMixin:
             return False
 
     def _scan_client_session_state(self, log_path=None) -> str:
+        # A reconnect poll can land in the middle of a fishing check. Read and
+        # advance the byte offset together so an older poll can't roll it back.
+        lock = getattr(self, "_client_scan_lock", None)
+        if lock is None:
+            lock = self.__dict__.setdefault("_client_scan_lock", threading.RLock())
+        with lock:
+            return DetectionMixin._read_client_session_state(self, log_path)
+
+    def _read_client_session_state(self, log_path=None) -> str:
         try:
             log_path = log_path or self.get_latest_log_file()
             if not log_path or not os.path.exists(log_path):
                 self._client_state_scan = None
                 return "unknown"
-            size = os.path.getsize(log_path)
+            stat = os.stat(log_path)
+            size = stat.st_size
+            identity = (stat.st_dev, stat.st_ino)
         except Exception:
             return "unknown"
 
@@ -1326,6 +1299,8 @@ class DetectionMixin:
         reset = (
             not isinstance(scan, dict)
             or scan.get("path") != log_path
+            or scan.get("identity", identity) != identity
+            or (scan.get("size") == size and scan.get("modified") != stat.st_mtime_ns)
             or size < int(scan.get("offset", 0) or 0)
             or (size - int(scan.get("offset", 0) or 0)) > CLIENT_STATE_MAX_DELTA
         )
@@ -1336,6 +1311,7 @@ class DetectionMixin:
         else:
             start = int(scan.get("offset", 0) or 0)
 
+        scan.update(identity=identity, size=size, modified=stat.st_mtime_ns)
         if start >= size:
             return str(scan.get("state") or "unknown")
         try:
@@ -1343,14 +1319,14 @@ class DetectionMixin:
                 f.seek(start)
                 data = f.read()
         except OSError:
-            return str(scan.get("state") or "unknown")
+            return "unknown"
 
         cut = data.rfind(b"\n")
         if cut < 0:
             return str(scan.get("state") or "unknown")
         data = data[:cut + 1]
         scan["offset"] = start + len(data)
-        events = []
+        events = _client_session_events(data)
         if (getattr(self, "config", {}) or {}).get("detailed_logs"):
             accepted = SERVER_ACCEPTED_RE.search(data)
             if accepted and "server_accepted_at" not in scan:
@@ -1361,16 +1337,6 @@ class DetectionMixin:
                     ).timestamp()
                 except ValueError:
                     pass
-        for match in IN_GAME_STATE_RE.finditer(data):
-            state = match.group(1).strip().lower()
-            if state.startswith(b"equipped"):
-                events.append((match.start(), "in_game"))
-            elif state == b"in main menu":
-                events.append((match.start(), "menu"))
-        for marker in IN_GAME_DROP_MARKERS:
-            pos = data.rfind(marker)
-            if pos >= 0:
-                events.append((pos, "disconnect"))
         # This is the game's own countdown, not proof that the player is in-game.
         drop_pos = max((pos for pos, event in events if event == "disconnect"), default=-1)
         if drop_pos >= 0:
@@ -1638,11 +1604,10 @@ class DetectionMixin:
                 if not self._consume_log_username_validation(log_file_path):
                     return []
                 return []
-            setattr(self, pos_attr, pos + cut + 1)
-            lines = data[:cut + 1].decode("utf-8", errors="ignore").splitlines()
-
             if not self._consume_log_username_validation(log_file_path):
                 return []
+            setattr(self, pos_attr, pos + cut + 1)
+            lines = data[:cut + 1].decode("utf-8", errors="ignore").splitlines()
 
             if filter_chat:
                 def is_chat_log(line):
@@ -1693,13 +1658,27 @@ class DetectionMixin:
                 if not isinstance(src, dict):
                     continue
                 touched = False
+                # A previous index assigned some mutations to their base aura.
+                # A corrected title also needs its own art, sound and description.
+                previous = str(entry.get("_fandom_title") or "").replace("_", " ").casefold()
+                canonical = str(src.get("_fandom_title") or "").replace("_", " ").casefold()
+                if previous and canonical and previous != canonical:
+                    for field in ("description", "appearance", "ability", "lore", "image_urls",
+                                  "video_url", "video_file", "video_kind", "music_url", "music_file",
+                                  "image_collection_url", "image_ingame_url", "image_collection_file",
+                                  "image_ingame_file", "aftermath_videos", "cutscene_note", "name"):
+                        entry.pop(field, None)
+                    for field in ("rarity_name", "obtainment", "obtainment_type"):
+                        if src.get(field):
+                            entry[field] = src[field]
                 for field in ("video_url", "video_file", "video_kind",
                               "aftermath_videos",
                               "music_url", "music_file",
                               "cutscene_note", "description",
                               "appearance", "ability", "lore",
                               "image_collection_url", "image_ingame_url",
-                              "image_urls", "name", "rarity_name", "fandom_page", "obtainment_type"):
+                              "image_urls", "name", "rarity_name", "fandom_page", "obtainment_type",
+                              "exclusive_biomes", "rarity_is_potion", "quest_reward"):
                     val = src.get(field)
                     if val and not entry.get(field):
                         entry[field] = val
@@ -1717,7 +1696,7 @@ class DetectionMixin:
                     if not str(entry.get("obtainment") or "").strip() or \
                             str(entry.get("obtainment") or "").lower().startswith(
                                 ("exclusive to ", "native to ", "obtainment not verified")):
-                        entry["obtainment"] = description_obt[:3000]
+                        entry["obtainment"] = description_obt
                         touched = True
                 # biome-locked auras with no rolling chance (Tomorrow):
                 # the snapshot's per-article parse can classify them as
@@ -1771,26 +1750,16 @@ class DetectionMixin:
         if auto_update:
             try:
                 for fandom_url in fandom_urls:
-                    r = fandom_get(fandom_url, timeout=15)
+                    r = fandom_get(fandom_url, timeout=15, allow_redirects=False)
                     if r is None or not r.ok:
                         continue
                     fandom_http_ok = True
-                    wikitext = r.text or ""
-                    try:
-                        raw = r.json()
-                        pages = raw.get("query", {}).get("pages", []) if isinstance(raw, dict) else []
-                        if pages and isinstance(pages[0], dict):
-                            revisions = pages[0].get("revisions", [])
-                            slots = revisions[0].get("slots", {}) if revisions else {}
-                            main = slots.get("main", {}) if isinstance(slots, dict) else {}
-                            wikitext = main.get("content", "") if isinstance(main, dict) else ""
-                        if not wikitext or wikitext.startswith("{"):
-                            wikitext = r.json().get("parse", {}).get("wikitext", {}).get("*", "")
-                    except (ValueError, TypeError, AttributeError):
-                        pass
-                    if not wikitext:
+                    wikitext = fandom_wikitext(r)
+                    if not wikitext.strip():
                         continue
-                    data = self._parse_fandom_auras(wikitext)
+                    data = self._repair_known_aura_metadata(self._parse_fandom_auras(wikitext))
+                    if not valid_aura_index(data, snapshot):
+                        continue
                     # Cross-enrich aura biome links from the Biomes page so
                     # native/exclusive mapping is complete, not guessed.
                     try:
@@ -1798,21 +1767,16 @@ class DetectionMixin:
                         if not biome_wiki:
                             _rr = fandom_get(
                                 "https://sol-rng.fandom.com/api.php?action=parse&page=Biomes&prop=wikitext&format=json",
-                                timeout=10,
+                                timeout=10, allow_redirects=False,
                             )
                             if _rr is not None and _rr.ok:
-                                biome_wiki = _rr.text or ""
-                                try:
-                                    biome_wiki = _rr.json().get("parse", {}).get("wikitext", {}).get("*", "") or biome_wiki
-                                except (ValueError, AttributeError):
-                                    pass
+                                biome_wiki = fandom_wikitext(_rr)
                         if biome_wiki:
                             self._fandom_biome_wikitext = biome_wiki
                             self._enrich_auras_from_biomes(data, self._parse_fandom_biomes_page(biome_wiki))
                     except Exception as enrich_exc:
                         print(f"Aura/biome enrichment skipped: {enrich_exc}")
-                    if data and len(data) >= max(3, int(len(snapshot) * 0.6)):
-                        data = self._repair_known_aura_metadata(data)
+                    if valid_aura_index(data, snapshot):
                         data = self._merge_aura_media(data)
                         for key, entry in snapshot.items():
                             if key not in data and isinstance(entry, dict):
@@ -1838,25 +1802,25 @@ class DetectionMixin:
             try:
                 with open(cache_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    if isinstance(data, dict) and len(data) >= max(3, int(len(snapshot) * 0.6)):
+                    if valid_aura_index(data, snapshot):
                         data = self._repair_known_aura_metadata(data)
                         data = self._merge_aura_media(data)
                         self._aura_source_status = {"source": "fandom_cache", "reachable": fandom_http_ok, "error": "Fandom responded but its aura data could not be parsed" if fandom_http_ok else "Fandom unavailable"}
                         for item in data.values():
-                            if isinstance(item, dict): item.setdefault("_metadata_source", "fandom_cache")
+                            if isinstance(item, dict):
+                                item.setdefault("_metadata_source", "fandom_cache")
+                        for key, entry in snapshot.items():
+                            data.setdefault(key, entry)
                         return data
             except Exception:
                 pass
 
-        # Last resort: hardcoded minimal set
-        self._aura_source_status = {"source": "fandom_snapshot", "reachable": fandom_http_ok, "error": "Fandom responded but no valid aura records were parsed — using bundled Fandom snapshot" if fandom_http_ok else "Fandom unavailable — using bundled Fandom snapshot"}
-        data = self._get_default_auras_data()
-        for item in data.values():
-            if isinstance(item, dict): item.setdefault("_metadata_source", "fandom_snapshot")
-        # The bundled snapshot goes through the same repair pass as live and
-        # cached data (known parser artifacts are fixed everywhere).
-        data = self._repair_known_aura_metadata(data)
-        return data
+        self._aura_source_status = {
+            "source": "fandom_snapshot",
+            "reachable": fandom_http_ok,
+            "error": ("Incomplete Fandom aura data" if fandom_http_ok else "Fandom unavailable") if auto_update else None,
+        }
+        return snapshot
 
     def _background_wiki_refresh(self, delay: float = 2.5):
         """Refresh Fandom aura + biome data without blocking the window.
@@ -1880,9 +1844,7 @@ class DetectionMixin:
                     auras = self.load_auras_json()
                     if isinstance(auras, dict) and auras:
                         self.auras_data = auras
-                        for attr in ("_webhook_aura_map", "_auras_data_lower_map"):
-                            if hasattr(self, attr):
-                                delattr(self, attr)
+                        self._fandom_aura_detail_cache = {}
                         self.append_log(f"[Fandom] Auras refreshed in the background ({len(auras)} records).")
                 except Exception as exc:
                     self.error_logging(exc, "_background_wiki_refresh: auras")
@@ -2027,8 +1989,8 @@ class DetectionMixin:
             # the individual Fandom page is parsed.
             if "native_biome" not in item:
                 item["native_biome"] = ["None", 1]
-            if item.get("exclusive_biome") and item["exclusive_biome"][0] != "None":
-                item["_metadata_quality"] = "legacy_biome_unverified"
+                if item.get("exclusive_biome") and item["exclusive_biome"][0] != "None":
+                    item["_metadata_quality"] = "legacy_biome_unverified"
             native = item.get("native_biome")
             exclusive = item.get("exclusive_biome")
             if not item.get("obtainment"):
@@ -2120,11 +2082,13 @@ class DetectionMixin:
             v = re.sub(r"https?://\S+", "", v)
             v = re.sub(r"\[\[([^\]|]+)\|([^\]]+)\]\]", r"\2", v)
             v = re.sub(r"\[\[([^\]]+)\]\]", r"\1", v)
-            v = re.sub(r"\{\{Rarity\|([^{}|]+)\}\}", r"\1", v)
-            v = re.sub(r"\{\{Biome\|([^{}|]+)\}\}", r"\1", v)
-            v = re.sub(r"\{\{Aura\|([^{}|]+)\}\}", r"\1", v)
+            v = re.sub(r"\{\{(?:Rarity|Biome|Aura|Items?|Effect|NPC)\|([^{}]+)\}\}",
+                       lambda m: m[1].split("|")[-1], v, flags=re.I)
             v = re.sub(r"\{\{User\|([^{}|]+)(?:\|[^{}]*)?\}\}", r"\1", v)
-            v = re.sub(r"\{\{[^{}]*\}\}", " ", v)
+            for _ in range(6):
+                if "{{" not in v:
+                    break
+                v = re.sub(r"\{\{[^{}]*\}\}", " ", v)
             v = v.replace("'''", "").replace("''", "")
             return re.sub(r"\s+", " ", v).strip()
 
@@ -2303,12 +2267,12 @@ class DetectionMixin:
         profile = re.search(r"(?m)^=+\s*Profile\s*=+\s*\n(.*?)(?=\n=+\s*[^=\n]+\s*=+|\Z)", text, re.I | re.S)
         desc = clean(profile.group(1)) if profile else ""
         if desc:
-            info["description"] = desc[:12000]
+            info["description"] = desc
         # The wiki writes more than the Profile line for most auras: an
         # "Appearance" paragraph (how the aura looks in game) and sometimes an
         # "Ability: X" section. Both are real reference text and belong in
         # the book, so they are read into their own fields.
-        placeholder = {"tba", "tbd", "empty", "none", "???", "...", "-", "n/a"}
+        placeholder = {"tba", "tbd", "empty", "none", "???", "...", "-", "n/a", "[link here]", "someone add a desc"}
 
         def _usable(value):
             v = str(value or "").strip()
@@ -2317,41 +2281,38 @@ class DetectionMixin:
         appearance = re.search(
             r"(?m)^=+\s*Appearance\s*=+\s*\n(.*?)(?=\n=+\s*[^=\n]+\s*=+|\Z)", text, re.I | re.S)
         if appearance:
-            app_text = clean(appearance.group(1))
+            app_text = clean(re.split(r"\{\{\s*Notes?\s*\|", appearance.group(1), flags=re.I)[0])
             if _usable(app_text):
-                info["appearance"] = app_text[:12000]
+                info["appearance"] = app_text
 
         ability_parts = []
         for m in re.finditer(
                 r"(?m)^=+\s*(Abilit(?:y|ies)(?:\s*[:|][^=\n]*)?)\s*=+\s*\n(.*?)(?=\n=+\s*[^=\n]+\s*=+|\Z)",
                 text, re.I | re.S):
-            head = clean(m.group(1)).strip()
             body_raw = m.group(2)
-            # "Abilities" holds a <tabber>: one "|-| Label [X]=" block per
-            # ability, each with its own description.
-            entries = re.split(r"\|-+\|", body_raw)
-            found = False
-            for entry in entries:
-                if "=" not in entry:
-                    continue
-                label_raw, desc_raw = entry.split("=", 1)
-                label = clean(label_raw)
-                desc = clean(desc_raw)
-                if not _usable(desc):
-                    continue
-                ability_parts.append(f"{label} — {desc}" if label else desc)
-                found = True
-            if found:
-                continue
-            # Plain prose instead of a tabber: "Tree House has 5 abilities:
-            # Enchanted Shockwave, Nature's Guard, ...". The whole
-            # paragraph IS the ability text.
-            prose = clean(body_raw)
-            if _usable(prose):
-                prose = re.sub(r"^\s*\S.*?\bhas\s+\d+\s+abilit(?:y|ies)\s*:\s*", "", prose, flags=re.I)
-                ability_parts.append(prose)
+            # Old versions in a sibling tab can describe a completely different kit.
+            if re.search(r"\|-\|\s*Current\s*=", body_raw, re.I):
+                body_raw = re.split(r"\|-\|\s*(?:Previous|Old)\s*=", body_raw, flags=re.I)[0]
+                body_raw = re.sub(r"\|-\|\s*Current\s*=", "", body_raw, flags=re.I)
+            body_raw = re.sub(r"(?ms)^[ \t]*\{\|.*?^[ \t]*\|\}", "", body_raw)
+            body_raw = re.sub(r"\{\{#tag:\s*tabber\s*\|\s*","|-|", body_raw, flags=re.I)
+            body_raw = re.sub(r"\{\{!\}\}\s*-\s*\{\{!\}\}\s*", "|-|", body_raw)
+            for i, part in enumerate(re.split(r"\|-+\|", body_raw)):
+                # '=' in a span's style attribute is not a tab separator.
+                label = ""
+                if i:
+                    tab = re.match(r"\s*([^<=\n]{1,120})=\s*", part)
+                    if tab:
+                        label = clean(tab[1])
+                        part = part[tab.end():]
+                desc = clean(part).replace("}}", "").lstrip("* ").strip()
+                desc = re.sub(r"^[^.:]{1,90}\bhas\s+(?:\d+|one|two|three|four|five|six)\s+abilit(?:y|ies)\s*:\s*",
+                              "", desc, flags=re.I)
+                if _usable(desc):
+                    prefix = f"{label} — " if label and label.casefold() not in desc[:len(label)+12].casefold() else ""
+                    ability_parts.append(prefix + desc)
         if ability_parts:
-            info["ability"] = " | ".join(ability_parts)[:12000]
+            info["ability"] = "\n\n".join(ability_parts)
 
         # The {{Quote|1=...|2=Description}} template at the top of the article
         # is the wiki's own flavour text for the aura.
@@ -2366,7 +2327,7 @@ class DetectionMixin:
             q_raw = re.sub(r"^\s*1\s*=\s*", "", q_raw)
             q_text = clean(q_raw)
             if _usable(q_text):
-                info["lore"] = q_text[:12000]
+                info["lore"] = q_text
         # A challenge aura's Profile section IS the obtention (e.g. Tomorrow:
         # "It can only be obtained after rolling the 7 Radiant Moons inside
         # The Radiant Forest"). The auto-generated "Exclusive to X (N/A)"
@@ -2376,7 +2337,7 @@ class DetectionMixin:
                 ("1 in", "1/")) and not info.get("obtainment"):
             first_sent = re.split(r"(?<=[.!?])\s", desc, maxsplit=1)[0].strip()
             if first_sent and len(first_sent) >= 12:
-                info["obtainment"] = first_sent[:400]
+                info["obtainment"] = first_sent
                 info["obtainment_type"] = info.get("obtainment_type") or "exclusive"
 
         if potion_sources or fixed_chance or "crafted" in aura_note.lower():
@@ -2407,7 +2368,7 @@ class DetectionMixin:
             msg = f"{ntype} (since {date})" if date else ntype
             if reason:
                 msg += f" — {reason}"
-            info["obtainment"] = msg[:600]
+            info["obtainment"] = msg
             info["obtainment_type"] = info.get("obtainment_type") or "unobtainable"
         if not info.get("obtainment"):
             if exclusive and required_biome:
@@ -2420,9 +2381,9 @@ class DetectionMixin:
             elif global_r:
                 info["obtainment"] = f"1 in {global_r:,} (any biome, standard roll)."
             elif aura_note:
-                info["obtainment"] = aura_note[:400]
+                info["obtainment"] = aura_note
         if info.get("obtainment"):
-            info["obtainment"] = str(info["obtainment"])[:600]
+            info["obtainment"] = str(info["obtainment"])
 
         video_ext = (".mp4", ".webm", ".ogg", ".wav", ".mp3")
         gallery_files = [f.strip() for f in re.findall(r"\[\[File:([^|\]]+)", text)]
@@ -2460,7 +2421,7 @@ class DetectionMixin:
         # video_url stays unset and the verified snapshot
         # (auras_fandom.json) fills it in via _merge_aura_media.
         if video_file:
-            info["video_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + video_file.replace(" ", "_")
+            info["video_url"] = _wiki_file_url(video_file)
             info["video_file"] = video_file
             info["video_kind"] = "opening"
 
@@ -2476,7 +2437,7 @@ class DetectionMixin:
                 if name.casefold() in seen:
                     continue
                 seen.add(name.casefold())
-                clips.append({"url": "https://sol-rng.fandom.com/wiki/Special:FilePath/" + name.replace(" ", "_"), "file": name})
+                clips.append({"url": _wiki_file_url(name), "file": name})
             if clips:
                 info["aftermath_videos"] = clips
 
@@ -2487,12 +2448,12 @@ class DetectionMixin:
             audio = _m.group(1).strip()
             break
         if audio:
-            info["music_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + audio.replace(" ", "_")
+            info["music_url"] = _wiki_file_url(audio)
             info["music_file"] = audio
         else:
             for name in gallery_files:
                 if name.lower().endswith((".ogg", ".oga", ".mp3", ".wav")):
-                    info["music_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + name.replace(" ", "_")
+                    info["music_url"] = _wiki_file_url(name)
                     info["music_file"] = name
                     break
 
@@ -2502,7 +2463,7 @@ class DetectionMixin:
         if cs_sec:
             note = clean(cs_sec.group(1))
             if note and note.lower() != "none":
-                info["cutscene_note"] = note[:400]
+                info["cutscene_note"] = note
 
         # ── Images of the aura ─────────────────────────────────────────
         # The wiki stores the aura pictures in the infobox as a gallery:
@@ -2542,7 +2503,7 @@ class DetectionMixin:
                     caption = ""
                 else:
                     continue
-                if not name or name.lower().endswith(AURA_VIDEO_EXT):
+                if not re.fullmatch(r"[^\[\]{}<>|]+\.(?:gif|png|jpe?g|webp|bmp|avif)", name, re.I):
                     continue
                 # The wiki uses "Placeholder.png" for auras whose picture is
                 # not made yet — it must never become the preview.
@@ -2574,10 +2535,10 @@ class DetectionMixin:
             # A single unnamed file in image1 is the aura's own picture.
             in_game = infobox_entries[0][0]
         if collection:
-            info["image_collection_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + collection.replace(" ", "_")
+            info["image_collection_url"] = _wiki_file_url(collection)
             info["image_collection_file"] = collection
         if in_game:
-            info["image_ingame_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + in_game.replace(" ", "_")
+            info["image_ingame_url"] = _wiki_file_url(in_game)
             info["image_ingame_file"] = in_game
 
         urls = []
@@ -2591,8 +2552,8 @@ class DetectionMixin:
                 return
             seen_files.add(key)
             urls.append({
-                "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/" + file_name.replace(" ", "_"),
-                "caption": caption or "",
+                "url": _wiki_file_url(file_name),
+                "caption": clean(caption or ""),
             })
 
         # Order matters: the collection icon is the aura's face, the in-game
@@ -2604,6 +2565,8 @@ class DetectionMixin:
         for name, caption in gallery_entries:
             _add(name, caption)
         for u in re.findall(r"https?://static\.wikia\.nocookie\.net/[^\s\)\]\|]+", text):
+            if not media_url_allowed(u):
+                continue
             # Raw video URLs belong to the player, not the image gallery.
             if re.search(r"\.(?:mp4|webm|ogg|mov|ogv)(?:\?|$)", u, re.I):
                 if not info.get("video_url") and cs_sec is None:
@@ -2612,163 +2575,88 @@ class DetectionMixin:
             if u not in [i["url"] for i in urls]:
                 urls.append({"url": u, "caption": ""})
         if urls:
-            info["image_urls"] = urls[:8]
+            info["image_urls"] = urls
         info["fandom_page"] = "https://sol-rng.fandom.com/wiki/" + str(aura_name or "").replace("_", " ").replace(" ", "_")
         info["_metadata_source"] = "fandom_article"
         info["_metadata_quality"] = "verified_article_fields"
         return info
 
     def load_fandom_aura_detail(self, aura_name):
-        from urllib.parse import quote
         name = str(aura_name or "").strip()
-        if not name: return {}
-        spaced = name.replace("_", " ")
-        page_names = [spaced]
-        if "_" in name:
-            parts = name.split("_")
-            page_names.append(" : ".join([parts[0], " ".join(parts[1:])]))
-        # Known title overrides discovered by the media audit (e.g. the aura
-        # "Breakthrough" lives on "Breakthrough (Aura)") — stored in
-        # auras_fandom.json as `_fandom_title`.
-        try:
-            override = ""
-            src = getattr(self, "auras_data", None)
-            if not isinstance(src, dict) or not src:
-                try:
-                    src = self._get_default_auras_data()
-                except Exception:
-                    src = {}
-            entry = (src or {}).get(name) or (src or {}).get(spaced) or (src or {}).get(name.replace(" ", "_")) or {}
-            override = str(entry.get("_fandom_title") or "").strip()
-            if override and override not in page_names:
-                page_names.insert(0, override)
-        except Exception:
-            pass
-        detail_cache = getattr(self, "_fandom_aura_detail_cache", None)
-        if not isinstance(detail_cache, dict):
-            detail_cache = {}
-        cached = detail_cache.get(name)
-        if isinstance(cached, dict) and cached and not cached.get("error"):
-            return cached
-        # The bundled snapshot already carries the full wiki text and the
-        # media of every aura, so the entry can be shown RIGHT AWAY. The
-        # live page is still fetched afterwards in the background to keep
-        # the numbers fresh — without making the user wait for Fandom on
-        # every click.
-        snapshot_entry = {}
-        try:
-            src = getattr(self, "auras_data", None)
-            if not isinstance(src, dict) or not src:
-                src = self._get_default_auras_data()
-            snapshot_entry = {}
-            for key in (name, spaced, name.replace(" ", "_"), name.replace("_", " ")):
-                if not key:
-                    continue
-                found = (src or {}).get(key)
-                if isinstance(found, dict) and found:
-                    snapshot_entry = found
-                    break
-        except Exception:
-            snapshot_entry = {}
-        if isinstance(snapshot_entry, dict) and (
-                snapshot_entry.get("description")
-                or snapshot_entry.get("image_collection_url")
-                or snapshot_entry.get("image_ingame_url")
-                or snapshot_entry.get("appearance")):
-            result = dict(snapshot_entry)
-            result.setdefault("name", name)
-            result["_metadata_source"] = result.get("_metadata_source") or "fandom_snapshot"
-            self._schedule_aura_detail_refresh(name, page_names)
-            return result
-        last_error = "Fandom aura page unavailable"
-        for page_name in dict.fromkeys(page_names):
-            # redirects=1: several auras are plain redirects ("Defined" ->
-            # "Undefined : Defined", "Kromat1k" -> "Chromatic : Kromat1k");
-            # without it the API returns the one-line redirect stub and the
-            # aura has no picture, no profile and no abilities.
-            url = ("https://sol-rng.fandom.com/api.php?action=parse&page=" + quote(page_name)
-                   + "&prop=wikitext&format=json&redirects=1")
-            try:
-                response = fandom_get(url, timeout=20)
-                if response is None or not response.ok:
-                    continue
-                raw = response.json()
-                wikitext = (((raw.get("parse") or {}).get("wikitext") or {}).get("*") if isinstance(raw, dict) else "")
-                data = self._parse_fandom_aura_page(wikitext, name)
-                try:
-                    # Point the wiki link at the page that was ACTUALLY used
-                    # (title overrides like "Breakthrough (Aura)").
-                    data["fandom_page"] = "https://sol-rng.fandom.com/wiki/" + page_name.replace(" ", "_")
-                except Exception:
-                    pass
-                if (data.get("rarity") is not None or data.get("is_exclusive")
-                        or data.get("native_rarity") is not None
-                        or data.get("rarity_name")
-                        or data.get("image_collection_url")
-                        or data.get("image_ingame_url")
-                        or data.get("aftermath_videos")
-                        or data.get("description")):
-                    detail_cache[name] = data
-                    self._fandom_aura_detail_cache = detail_cache
-                    return data
-                last_error = "Fandom aura page has no parseable Information table"
-            except Exception:
-                last_error = "Fandom aura page could not be parsed"
-        return {"error": last_error}
+        if not name or len(name) > 256:
+            return {}
+        live = getattr(self, "auras_data", None)
+        catalog = live if isinstance(live, dict) and live else self._get_default_auras_data()
+        key = next((k for k in (name, name.replace(" ", "_"), name.replace("_", " "))
+                    if k in catalog), None)
+        if key is None:
+            return {"error": "Aura not found in the index"}
+        cached = getattr(self, "_fandom_aura_detail_cache", {}).get(key)
+        if cached and not cached.get("error"):
+            return dict(cached)
+        entry = dict(catalog[key])
+        entry.setdefault("name", key)
+        if (getattr(self, "config", None) or {}).get("auto_update_biome_aura_data", True):
+            titles = [entry.get("_fandom_title"), key.replace("_", " ")]
+            if "_" in key:
+                left, right = key.split("_", 1)
+                titles.append(left + " : " + right.replace("_", " "))
+            self._schedule_aura_detail_refresh(key, [x for x in titles if x])
+        return entry
 
     def _schedule_aura_detail_refresh(self, aura_name, page_names):
-        """Refresh one aura's live page in the background.
+        # The snapshot is already on screen. Don't queue a request for every
+        # row someone scrolls through on the way to the one they want.
+        with _AURA_DETAIL_LOCK:
+            pending = self.__dict__.setdefault("_aura_refresh_pending", set())
+            if aura_name in pending or len(pending) >= 2:
+                return
+            pending.add(aura_name)
 
-        The book shows the bundled snapshot immediately; this keeps the
-        cache up to date so the NEXT visit of that entry already carries
-        the fresh wiki numbers.
-        """
-        import threading
-        key = f"_aura_refresh_thread_{aura_name}"
-        thread = getattr(self, key, None)
-        if thread is not None and getattr(thread, "is_alive", lambda: False)():
-            return
-        def _run():
+        def refresh():
             try:
-                self._fetch_fandom_aura_detail(aura_name, list(page_names), refresh_only=True)
-            except Exception:
-                pass
-        t = threading.Thread(target=_run, daemon=True, name=f"aura-refresh-{aura_name}")
+                self._fetch_fandom_aura_detail(aura_name, page_names)
+            finally:
+                with _AURA_DETAIL_LOCK:
+                    pending.discard(aura_name)
         try:
-            setattr(self, key, t)
-            t.start()
-        except Exception:
-            pass
+            threading.Thread(target=refresh, daemon=True, name="book-aura").start()
+        except RuntimeError:
+            with _AURA_DETAIL_LOCK:
+                pending.discard(aura_name)
 
     def _fetch_fandom_aura_detail(self, name, page_names, refresh_only=False):
-        """Fetch one aura article and cache it. Returns the parsed data."""
-        detail_cache = getattr(self, "_fandom_aura_detail_cache", None)
-        if not isinstance(detail_cache, dict):
-            detail_cache = {}
         for page_name in dict.fromkeys(page_names):
-            url = ("https://sol-rng.fandom.com/api.php?action=parse&page=" + quote(page_name)
+            if not isinstance(page_name, str) or not page_name or len(page_name) > 256:
+                continue
+            url = ("https://sol-rng.fandom.com/api.php?action=parse&page=" + quote(page_name, safe="")
                    + "&prop=wikitext&format=json&redirects=1")
             try:
-                response = fandom_get(url, timeout=20)
+                response = fandom_get(url, timeout=15, allow_redirects=False)
                 if response is None or not response.ok:
                     continue
-                raw = response.json()
-                wikitext = (((raw.get("parse") or {}).get("wikitext") or {}).get("*") if isinstance(raw, dict) else "")
-                data = self._parse_fandom_aura_page(wikitext, name)
-                try:
-                    data["fandom_page"] = "https://sol-rng.fandom.com/wiki/" + page_name.replace(" ", "_")
-                except Exception:
-                    pass
-                if (data.get("rarity") is not None or data.get("is_exclusive")
-                        or data.get("native_rarity") is not None
-                        or data.get("rarity_name")
-                        or data.get("image_collection_url")
-                        or data.get("image_ingame_url")
-                        or data.get("aftermath_videos")
-                        or data.get("description")):
-                    detail_cache[name] = data
-                    self._fandom_aura_detail_cache = detail_cache
-                    return data
+                text = fandom_wikitext(response)
+                if not re.search(r"\{\{\s*Aura[ _]Infobox\b", text, re.I):
+                    continue
+                parsed = self._parse_fandom_aura_page(text, name)
+                if not any(parsed.get(k) for k in (
+                        "rarity", "native_rarity", "rarity_name", "image_collection_url",
+                        "image_ingame_url", "aftermath_videos", "description")):
+                    continue
+                catalog = getattr(self, "auras_data", None) or self._get_default_auras_data()
+                entry = dict(catalog.get(name) or {})
+                for field, value in parsed.items():
+                    if value is None or value in ("", [], ["None", 1]):
+                        continue
+                    if field in {"obtainment_type", "obtainment"} and (entry.get("limited")
+                            or entry.get("obtainment_type") in {
+                                "quest", "effect", "unobtainable", "limited", "potion", "craftable"}):
+                        continue
+                    entry[field] = value
+                entry["fandom_page"] = "https://sol-rng.fandom.com/wiki/" + quote(page_name.replace(" ", "_"), safe=":")
+                with _AURA_DETAIL_LOCK:
+                    self.__dict__.setdefault("_fandom_aura_detail_cache", {})[name] = entry
+                return entry
             except Exception:
                 continue
         return {}
@@ -2788,7 +2676,7 @@ class DetectionMixin:
         src = getattr(self, "biome_data", None)
         if not isinstance(src, dict) or not src:
             try:
-                src = self.load_biome_data() or {}
+                src = self.load_biome_data(allow_network=False) or {}
             except Exception:
                 src = {}
         entry = dict((src or {}).get(name) or {})
@@ -2797,9 +2685,11 @@ class DetectionMixin:
             cache = {}
         if name in cache:
             return cache[name]
+        if not (getattr(self, "config", None) or {}).get("auto_update_biome_data", True):
+            return entry
         text = self._get_fandom_biomes_wikitext()
         if not text:
-            return {"error": "Fandom Biomes page unavailable"}
+            return entry or {"error": "Fandom Biomes page unavailable"}
 
         heads = [(key, heading.start(), heading.end()) for heading, key, _ in self._biome_page_headings(text)]
         idx = next((i for i, (key, _, _) in enumerate(heads) if key == name), None)
@@ -2845,7 +2735,7 @@ class DetectionMixin:
             human = re.sub(r"[_\-]+", " ", human)
             human = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", human).strip()
             gallery.append({
-                "url": self._FANDOM_WIKI_URL + "Special:FilePath/" + base.replace(" ", "_"),
+                "url": _wiki_file_url(base),
                 "file": base,
                 "caption": (caption or "").strip() or (human[:80] if human else base),
             })
@@ -2865,7 +2755,7 @@ class DetectionMixin:
                     cap = seg
                     break
             if self._biome_video_ok(base, cap, name):
-                entry["video_url"] = self._FANDOM_WIKI_URL + "Special:FilePath/" + base.replace(" ", "_")
+                entry["video_url"] = _wiki_file_url(base)
                 entry["video_file"] = base
                 entry["video_kind"] = "cutscene"
                 if cap and not entry.get("cutscene_note"):
@@ -2876,7 +2766,7 @@ class DetectionMixin:
             m_audio = re.search(r"\[\[File:([^\]\]]+\.(?:ogg|oga|mp3|wav))", body, re.I)
             if m_audio:
                 audio = m_audio.group(1).split("|")[0].strip()
-                entry["music_url"] = self._FANDOM_WIKI_URL + "Special:FilePath/" + audio.replace(" ", "_")
+                entry["music_url"] = _wiki_file_url(audio)
                 entry["music_file"] = audio
         if not concert and not entry.get("music_url"):
             # Event biomes (Pumpkin Moon, Graveyard, …) embed no audio in
@@ -2886,7 +2776,7 @@ class DetectionMixin:
             if track:
                 entry.update({k: v for k, v in track.items() if v})
 
-        entry["gallery"] = gallery[:8]
+        entry["gallery"] = gallery
         entry["_metadata_source"] = "fandom_article"
         if not entry.get("fandom_page"):
             entry["fandom_page"] = self._FANDOM_WIKI_URL + "Biomes"
@@ -2896,19 +2786,17 @@ class DetectionMixin:
 
     def _get_fandom_biomes_wikitext(self):
         """Raw wikitext of the Biomes page, fetched once per session."""
-        text = getattr(self, "_fandom_biomes_wikitext_cache", "")
+        text = getattr(self, "_fandom_biome_wikitext", "") or getattr(self, "_fandom_biomes_wikitext_cache", "")
         if text:
             return text
         try:
             response = fandom_get(
                 "https://sol-rng.fandom.com/api.php?action=parse&page=Biomes&prop=wikitext&format=json",
-                timeout=30,
+                timeout=15, allow_redirects=False,
             )
             if response is None or not response.ok:
                 return ""
-            raw = response.json()
-            text = (((raw.get("parse") or {}).get("wikitext") or {}).get("*")
-                    if isinstance(raw, dict) else "") or ""
+            text = fandom_wikitext(response)
             if text:
                 self._fandom_biomes_wikitext_cache = text
             return text
@@ -2923,13 +2811,11 @@ class DetectionMixin:
         try:
             response = fandom_get(
                 "https://sol-rng.fandom.com/api.php?action=parse&page=Sound%20Tracks&prop=wikitext&format=json",
-                timeout=30,
+                timeout=15, allow_redirects=False,
             )
             if response is None or not response.ok:
                 return ""
-            raw = response.json()
-            text = (((raw.get("parse") or {}).get("wikitext") or {}).get("*")
-                    if isinstance(raw, dict) else "") or ""
+            text = fandom_wikitext(response)
             if text:
                 self._fandom_sound_tracks_cache = text
             return text
@@ -2963,7 +2849,7 @@ class DetectionMixin:
             if m_title:
                 title = re.sub(r"\s+", " ", m_title.group(1)).strip()
             return {
-                "music_url": self._FANDOM_WIKI_URL + "Special:FilePath/" + audio.replace(" ", "_"),
+                "music_url": _wiki_file_url(audio),
                 "music_file": audio,
                 "music_name": title,
             }
@@ -3052,7 +2938,7 @@ class DetectionMixin:
         v = re.sub(r"<[^>]+>", "", v)
         v = re.sub(r"https?://\S+", "", v)
         v = re.sub(r"\[\[([^\]|]*\|)?([^\]]+)\]\]", r"\2", v)
-        v = re.sub(r"\{\{[^|{}]+\|([^{}]+)\}\}", r"\1", v)
+        v = re.sub(r"\{\{[^|{}]+\|([^{}]+)\}\}", lambda m: m[1].split("|")[-1], v)
         v = re.sub(r"\{\{Biome\|([^{}|]+)\}\}", r"\1", v)
         v = re.sub(r"\{\{Aura\|([^{}|]+)\}\}", r"\1", v)
         v = re.sub(r"\{\{Items\|([^{}|]+)\}\}", r"\1", v)
@@ -3116,7 +3002,7 @@ class DetectionMixin:
                     break
             if picked:
                 entry["image_file"] = picked
-                entry["thumbnail_url"] = self._FANDOM_WIKI_URL + "Special:FilePath/" + picked.replace(" ", "_")
+                entry["thumbnail_url"] = _wiki_file_url(picked)
 
             def mechanics_sentence():
                 idx = -1
@@ -3178,7 +3064,7 @@ class DetectionMixin:
             if not entry["spawn_chance"] and not concert:
                 mech = mechanics_sentence()
                 if mech:
-                    entry["spawn_chance"] = mech[:260]
+                    entry["spawn_chance"] = mech
 
             def trim_duration(t):
                 for cut_kw in (" and is summoned", " and is", " and can", " and will", " which is", ", the ", ", then "):
@@ -3214,7 +3100,7 @@ class DetectionMixin:
             for _song in re.findall(r"\[\[File:([^\]|]+\.(?:ogg|oga|mp3|wav))", body, re.I):
                 _song = _song.strip()
                 entry["music_file"] = _song
-                entry["music_url"] = self._FANDOM_WIKI_URL + "Special:FilePath/" + _song.replace(" ", "_")
+                entry["music_url"] = _wiki_file_url(_song)
                 break
 
             # Prose = every paragraph of the section, in order. The aura
@@ -3285,7 +3171,7 @@ class DetectionMixin:
             entry["description"] = prose
             if entry["description"]:
                 first = re.split(r"(?<=[.!?])\s", entry["description"])[0]
-                entry["how_to_get"] = first[:220]
+                entry["how_to_get"] = first
 
             in_limited = False
             for line in body.splitlines():
@@ -3306,7 +3192,7 @@ class DetectionMixin:
                     nums = re.findall(r"1 in ([\d,]+)", line, re.I)
                 exclusive_only = bool(re.search(r"cannot be (?:rolled|obtained) through", line, re.I)) \
                     or bool(re.search(r"with no \[BREAKTHROUGH\]", line, re.I))
-                limited_now = in_limited or bool(re.search(r"(?i)only obtainable during", body[line.find(aura): line.find(aura) + 600]))
+                limited_now = in_limited or bool(re.search(r"only obtainable during", line, re.I))
                 native_r = parse_number(nums[0]) if nums else None
                 breakthrough_r = parse_number(nums[1]) if (len(nums) > 1 and not exclusive_only) else None
                 if native_r is None:
@@ -3358,7 +3244,7 @@ class DetectionMixin:
                             break
                     if picked:
                         results[name]["image_file"] = picked
-                        results[name]["thumbnail_url"] = self._FANDOM_WIKI_URL + "Special:FilePath/" + picked.replace(" ", "_")
+                        results[name]["thumbnail_url"] = _wiki_file_url(picked)
                         break
         # Time sections are kept for wiki parsing only.
         if "TIME" in results:
@@ -3604,6 +3490,9 @@ class DetectionMixin:
             # (e.g. Tomorrow obtained after collecting 7 Radiant Moons). They
             # still need to be added to the catalogue with rarity_name from
             # the wiki section header.
+            role = re.fullmatch(r"\[([^][\n]+?)\s+Exclusive\]", chance, re.I)
+            if role:
+                unobtainable = True
             if rarity is None and not (craftable or limited or unobtainable or dev_exclusive or removed or unreleased):
                 if sec_cls not in ("Challenged", "Challenged+"):
                     continue
@@ -3684,8 +3573,11 @@ class DetectionMixin:
             # "Astrald Luck!"). They stay threshold-gated rolls, but the
             # obtainment text must carry the real condition instead of the
             # generic "Any biome (standard roll)".
+            if role and not dev_exclusive:
+                obtainment = f"{role.group(1).strip()} exclusive."
+                forced_type = "unobtainable"
             if not obtainment:
-                effect_m = re.search(r'\(\s*From\s+"([^"]+)"\s*\)', raw_chance)
+                effect_m = re.search(r'\bFrom\s+"([^"]+)"', raw_chance, re.I)
                 if effect_m:
                     obtainment = f"Only rolls while the {clean(effect_m.group(1))} effect is active"
                     forced_type = "standard"
@@ -3720,7 +3612,7 @@ class DetectionMixin:
                     desc_raw = desc_m.group(0).strip()
                     desc_clean = re.sub(r"\s+", " ", clean(desc_raw)).strip(" .,:;-")
                     if desc_clean and len(desc_clean) >= 6:
-                        obtainment = desc_clean[:400]
+                        obtainment = desc_clean
             if not obtainment:
                 if unobtainable:
                     obtainment = "Unobtainable (dev/tester only)"
@@ -3827,7 +3719,9 @@ class DetectionMixin:
             if ("event" in low_head and sec_cls is None) and "limited" not in flags:
                 flags.append("limited")
                 entry["limited"] = True
-            if ("dev exclusive" in low_head or "unobtainable" in low_head):
+            if role and not dev_exclusive:
+                entry["rarity_name"] = "Unobtainable"
+            elif "dev exclusive" in low_head or "unobtainable" in low_head:
                 for flag in ("dev_exclusive", "unobtainable"):
                     if flag not in flags:
                         flags.append(flag)
@@ -3836,8 +3730,8 @@ class DetectionMixin:
             if locked_only and biome and entry["exclusive_biome"][0] == "None":
                 entry["exclusive_biome"] = [biome, 1]
             box_image = clean(fields.get("image", ""))
-            if box_image:
-                entry["image_collection_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + box_image.replace(" ", "_")
+            if re.search(r"\.(?:gif|png|jpe?g|webp|avif|bmp)$", box_image, re.I) and not re.search(r"placeholder", box_image, re.I):
+                entry["image_collection_url"] = "https://sol-rng.fandom.com/wiki/Special:FilePath/" + quote(box_image.replace(" ", "_"), safe="()!$&'*,;=:@-._~")
             results[key] = entry
         return results
 
@@ -3870,187 +3764,57 @@ class DetectionMixin:
 
     def check_aura_in_logs(self, log_file_path):
         try:
-            if self.reconnecting_state: return
-            # The full rescan (every 60 s) picks the last "Equipped" aura from
-            # the log. On the loading screen or the menu that is the aura of
-            # the previous session, so a macro started outside the game used
-            # to announce it as a fresh roll.
-            if not self._game_ready_for_actions(): return
+            if not log_file_path or self.reconnecting_state or not self._game_ready_for_actions():
+                return
+            from .aura_alerts import equipped_aura, listed, rarity_number, roll_rarity
+            from .aura_lookup import aura_row, aura_snapshot, lookup_aura_key, pretty_aura_name
 
-            if not hasattr(self, 'last_aura_found'):
-                self.last_aura_found = None
-                
-            if not hasattr(self, 'auras_data') or not self.auras_data:
-                self.auras_data = self.load_auras_json()
-                if hasattr(self, '_auras_data_lower_map'):
-                    delattr(self, '_auras_data_lower_map')
+            # Start sets the cursor to EOF. A full rescan here would report last session's roll.
+            lines = self.read_log_file_for_detector(log_file_path, pos_attr="last_position_aura", filter_chat=True)
+            aura = next((name for line in reversed(lines) if (name := equipped_aura(line))), None)
+            if not aura:
+                return
+            data, indices = aura_snapshot(self)
+            key = lookup_aura_key(aura, *indices)
+            if (key or aura) == getattr(self, "last_aura_found", None):
+                return
+            self.last_aura_found = key or aura
+            try:
+                self._daily_bump("auras")
+            except Exception:
+                pass
 
-            # Self-heal (v1.0.6 behavior, throttled to once per 60s): a full
-            # reverse scan of the log guarantees that no equip line can be
-            # permanently missed. Announcing is idempotent - it only fires
-            # when the latest equipped aura differs from last_aura_found -
-            # so the rescan cannot double-announce what the incremental
-            # read already saw.
-            log_lines = None
-            now_ts = time.time()
-            if now_ts - float(getattr(self, "_aura_last_full_rescan_ts", 0.0) or 0.0) >= 60.0:
-                self._aura_last_full_rescan_ts = now_ts
+            info = aura_row(key, data, indices[1])
+            biome = getattr(self, "current_biome", None)
+            rarity = roll_rarity(info, biome)
+            if self.enable_aura_record_var.get():
+                minimum = rarity_number(self.aura_record_minimum_var.get(), 200000)
+                if (rarity is not None and rarity >= minimum) or listed(
+                    self.config.get("force_record_auras"), aura, key, info.get("name"), info.get("_fandom_title")
+                ):
+                    self.trigger_aura_record()
+
+            if not self.config.get("enable_aura_detection") or not self.get_webhook_list():
+                return
+            name = pretty_aura_name(aura, key)
+            if self.aura_skipped_by_user_filter(name, rarity):
+                return
+
+            screenshot = None
+            if self.config.get("aura_detection_screenshot"):
                 try:
-                    log_lines = self.read_full_log_file(log_file_path)
-                except Exception:
-                    log_lines = None
-            if log_lines is None:
-                log_lines = self.read_log_file_for_detector(log_file_path, pos_attr='last_position_aura', filter_chat=True)
+                    if not self.is_fishing_mode_enabled() and self.is_roblox_focused():
+                        import io
+                        image = self._capture_game_for_notification()
+                        if image is not None:
+                            with io.BytesIO() as data:
+                                image.save(data, format="PNG")
+                                screenshot = data.getvalue()
+                except Exception as error:
+                    self.error_logging(error, "Error taking aura screenshot")
 
-            for line in reversed(log_lines):
-                try:
-                    match = re.search(r'"state":"Equipped \\"(.*?)\\"', line)
-                    if match:
-                        aura = match.group(1)
-                        if not hasattr(self, "_auras_data_lower_map"):
-                            from .aura_lookup import build_aura_lookup
-                            (self._auras_data_lower_map,
-                             self._auras_data_norm_map,
-                             self._auras_data_words_map) = build_aura_lookup(self.auras_data)
-
-                        from .aura_lookup import lookup_aura_key, normalize_aura_name, pretty_aura_name
-                        real_aura_key = lookup_aura_key(
-                            aura,
-                            self._auras_data_lower_map,
-                            self._auras_data_norm_map,
-                            self._auras_data_words_map,
-                        )
-                        # no separators, used by the force record filter
-                        aura_norm = normalize_aura_name(aura)
-
-                        if real_aura_key:
-                            aura_info = self.auras_data[real_aura_key]
-                            parsed_aura_name = real_aura_key
-                            # the game logs the internal id, the wiki uses the
-                            # page title - show it the way the game writes it
-                            display_aura_name = pretty_aura_name(aura, real_aura_key)
-                            
-                            rarity = aura_info.get("rarity", 1)
-                            # Some Fandom records carry rarity: null — int(None)
-                            # crashed check_aura_in_logs (TypeError in the logs).
-                            # Craftable and special auras have no numeric rarity:
-                            # use 1 for the multiplier math, but pass None to the
-                            # webhook so it falls back to its own lookup instead
-                            # of showing a bogus "1 in 1".
-                            rarity_is_unknown = rarity is None or not isinstance(rarity, (int, float))
-                            if rarity_is_unknown:
-                                rarity = 1
-                            exclusive_biome_list = aura_info.get("exclusive_biome", ["None", 1])
-                            exclusive_biome = exclusive_biome_list[0] if len(exclusive_biome_list) > 0 else "None"
-                            multiplier = exclusive_biome_list[1] if len(exclusive_biome_list) > 1 else 1
-
-                            # Check if the current biome is GLITCHED
-                            if self.current_biome == "GLITCHED":
-                                rarity /= multiplier
-                                biome_message = "[From GLITCHED!]"
-
-                            # Check if the current biome is the aura's exclusive biome
-                            elif self.current_biome == exclusive_biome:
-                                rarity /= multiplier
-                                biome_message = f"[From {exclusive_biome}!]"
-
-                            else:
-                                biome_message = ""
-
-                            # Format rarity
-                            formatted_rarity = None if rarity_is_unknown else f"{int(rarity):,}"
-
-                            if parsed_aura_name != self.last_aura_found:
-                                screenshot_path = None
-                                try:
-                                    if getattr(self, "aura_screenshot_var", None) and self.aura_screenshot_var.get():
-                                        # Focus + screenshot ONLY for auras that
-                                        # will actually be announced: a filtered
-                                        # (below-minimum) aura must never steal
-                                        # focus from the user.
-                                        if self.aura_skipped_by_user_filter(parsed_aura_name, formatted_rarity):
-                                            self.append_log(f"[Aura Screenshot] Skipped: {parsed_aura_name} is filtered out by the webhook rarity settings.")
-                                        else:
-                                            if not self.is_fishing_mode_enabled():
-                                                for _ in range(2):
-                                                    self.activate_roblox_window()
-                                                    time.sleep(0.75)
-
-                                            screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
-                                            os.makedirs(screenshot_dir, exist_ok=True)
-                                            filename = os.path.join(screenshot_dir, f"aura_{int(time.time())}.png")
-                                            if not self.is_roblox_focused():
-                                                self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
-                                            else:
-                                                img = self._capture_game_for_notification()
-                                                img.save(filename)
-                                                screenshot_path = filename
-                                                self.append_log(f"[Aura Screenshot] Saved to: {screenshot_path}, exists: {os.path.exists(screenshot_path)}")
-                                except Exception as e:
-                                    self.error_logging(e, "Error taking aura screenshot")
-
-                                self.send_aura_webhook(display_aura_name, formatted_rarity, biome_message, screenshot_path=screenshot_path)
-                                self.last_aura_found = parsed_aura_name
-                                try:
-                                    self._daily_bump("auras")
-                                except Exception:
-                                    pass
-
-                                force_record_auras = str(self.config.get("force_record_auras", "") or "").lower()
-                                force_record_list = [x.strip() for x in force_record_auras.split(",") if x.strip()]
-                                is_force_record = bool(force_record_list) and any(aura_norm.startswith(x.replace("_", "").replace(" ", "")) or x.replace("_", "").replace(" ", "") in aura_norm for x in force_record_list)
-
-                                if self.enable_aura_record_var.get():
-                                    if rarity >= int(self.aura_record_minimum_var.get()) or is_force_record:
-                                        self.trigger_aura_record()
-                        else:
-                            # Aura not found in auras_data (biomes_data.json)
-                            if aura != self.last_aura_found:
-                                screenshot_path = None
-                                try:
-                                    if getattr(self, "aura_screenshot_var", None) and self.aura_screenshot_var.get():
-                                        # Unknown aura names are always announced
-                                        # by the webhook, but keep the same
-                                        # guarded flow for consistency.
-                                        if self.aura_skipped_by_user_filter(aura, None):
-                                            self.append_log(f"[Aura Screenshot] Skipped: {aura} is filtered out by the webhook rarity settings.")
-                                        else:
-                                            if not self.is_fishing_mode_enabled():
-                                                for _ in range(5):
-                                                    self.activate_roblox_window()
-                                                    time.sleep(0.75)
-
-                                            screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
-                                            os.makedirs(screenshot_dir, exist_ok=True)
-                                            filename = os.path.join(screenshot_dir, f"aura_{int(time.time())}.png")
-                                            if not self.is_roblox_focused():
-                                                self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
-                                            else:
-                                                img = self._capture_game_for_notification()
-                                                img.save(filename)
-                                                screenshot_path = filename
-                                                self.append_log(f"[Aura Screenshot] Saved to: {screenshot_path}, exists: {os.path.exists(screenshot_path)}")
-                                except Exception as e:
-                                    self.error_logging(e, "Error taking aura screenshot")
-
-                                biome_message = f"[From {self.current_biome}!]" if getattr(self, "current_biome", None) and getattr(self, "current_biome") != "NORMAL" else ""
-                                self.send_aura_webhook(aura, None, biome_message, screenshot_path=screenshot_path)
-                                self.last_aura_found = aura
-                                try:
-                                    self._daily_bump("auras")
-                                except Exception:
-                                    pass
-
-                                force_record_auras = str(self.config.get("force_record_auras", "") or "").lower()
-                                force_record_list = [x.strip() for x in force_record_auras.split(",") if x.strip()]
-                                is_force_record = bool(force_record_list) and any(aura_norm.startswith(x.replace("_", "").replace(" ", "")) or x.replace("_", "").replace(" ", "") in aura_norm for x in force_record_list)
-
-                                if self.enable_aura_record_var.get() and is_force_record:
-                                    self.trigger_aura_record()
-                        return
-
-                except Exception as e:
-                    self.error_logging(e, "Error processing specific aura in check_aura_in_logs.")
+            origin = f"[From {biome}!]" if biome and biome != "NORMAL" else ""
+            self.send_aura_webhook(name, rarity, origin, screenshot_path=screenshot)
 
         except Exception as e:
             self.error_logging(e, "Error in main check_aura_in_logs function")
@@ -4391,7 +4155,7 @@ class DetectionMixin:
 
             if biome != "NORMAL":
                 try:
-                    self._daily_bump("biomes")
+                    self._daily_bump("biomes", name=biome, at=now)
                 except Exception:
                     pass
 
@@ -4418,18 +4182,25 @@ class DetectionMixin:
                 self.error_logging(e, "Error in biome_loop_check function.")
 
     def aura_loop_check(self):
-        last_log_file = None
-        while self.detection_running:
+        session = getattr(self, "_aura_session", None)
+        paused = False
+        while self.detection_running and session is getattr(self, "_aura_session", None):
             try:
-                current_log_file = self.get_latest_log_file()
-                if current_log_file != last_log_file:
-                    last_log_file = current_log_file
-
-                if self.enable_aura_detection_var.get(): self.check_aura_in_logs(current_log_file)
-                time.sleep(0.6)
-
+                if self.enable_aura_detection_var.get() or self.enable_aura_record_var.get():
+                    path = self.get_latest_log_file()
+                    if paused and path:
+                        # Rolls made while both switches were off aren't new alerts.
+                        self.last_position_aura = os.path.getsize(path)
+                        self._last_read_log_file_last_position_aura = path
+                        self.last_aura_found = None
+                        paused = False
+                    elif not paused:
+                        self.check_aura_in_logs(path)
+                else:
+                    paused = True
             except Exception as e:
                 self.error_logging(e, "Error in aura_loop_check function.")
+            time.sleep(0.6)
 
     def biome_itemchange_loop(self):
         while self.detection_running:
@@ -4459,15 +4230,22 @@ class DetectionMixin:
             if getattr(self, "timer_paused_by_disconnect", False):
                 self.start_time = datetime.now()
                 self.timer_paused_by_disconnect = False
-                try:
-                    delattr = False
-                except Exception:
-                    pass
                 self.pause_reason = None
             else:
                 if not self.start_time:
                     self.start_time = datetime.now()
             self._mark_station_return_needed()
+            schedule = getattr(self, "_rejoin_schedule", None)
+            if schedule is not None:
+                # A normal reconnect that crossed the deadline counts too.
+                schedule.reset(self.config)
+            self._scheduled_rejoin_requested = False
+            self._scheduled_rejoin_note = ""
+            self._scheduled_rejoin_retry_at = 0.0
+            self._scheduled_launch_guard = None
+            self._latest_log_cache = None
+            self._in_game_state_cache = None
+            self._client_state_cache = None
             self._reconnect_launcher_started_at = None
             self._reconnect_launcher_baseline = None
             self._reconnect_launcher_retry_sent = False
@@ -4838,16 +4616,24 @@ class DetectionMixin:
             self._cancel_next_actions_until = datetime.min
 
     def trigger_aura_record(self):
+        session = getattr(self, "_aura_session", None)
+
+        def enabled():
+            return (self.detection_running and session is getattr(self, "_aura_session", None)
+                    and self.enable_aura_record_var.get())
+
         def aura_record():
+            if not enabled():
+                return
             try:
-                keybind = self.aura_record_keybind_var.get()
-                keys = [key.strip() for key in keybind.split('+')]
-                pyautogui.hotkey(*keys)
+                keys = [key.strip() for key in self.aura_record_keybind_var.get().split("+") if key.strip()]
+                if keys:
+                    pyautogui.hotkey(*keys)
             except Exception as e:
                 self.error_logging(e, "Error in trigger_aura_record")
 
         def queue_record():
-            if self.detection_running:
+            if enabled():
                 self._action_scheduler.enqueue_action(aura_record, name="aura_record", priority=5, coalesce=True)
 
         timer = threading.Timer(30, queue_record)

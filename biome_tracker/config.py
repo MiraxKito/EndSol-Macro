@@ -411,7 +411,8 @@ def _restore_config(path: Path) -> dict:
             _safe_backup(path, ".broken_preserved")
             _write_config(path, backup, keep_last_good=False)
             return backup
-    portable = _try_read_json_lenient(EXE_CONFIG) if not path.exists() and EXE_CONFIG != path else None
+    portable = (_try_read_json_lenient(EXE_CONFIG)
+                if sys.platform != "linux" and not path.exists() and EXE_CONFIG != path else None)
     data = portable or get_default_config()
     if not portable:
         data["_calibration_source"] = "preset"
@@ -425,7 +426,7 @@ def ensure_workspace_files() -> None:
     APPDATA_BASE.mkdir(parents=True, exist_ok=True)
     for folder in ("resources", "paths", "logs", "images"):
         (APPDATA_BASE / folder).mkdir(exist_ok=True)
-    if not getattr(sys, 'frozen', False):
+    if sys.platform != 'linux' and not getattr(sys, 'frozen', False):
         DEV_CONFIG_DIR.mkdir(exist_ok=True)
 
     with _config_lock:
@@ -454,6 +455,16 @@ def normalize_webhook_join_restrictions(value) -> list[str]:
     if not isinstance(value, list):
         return []
     return list(dict.fromkeys(url.strip() for url in value if isinstance(url, str) and url.strip()))
+
+
+def is_discord_webhook_url(value) -> bool:
+    """Check a Discord destination before sending anything. Keep stored URLs intact."""
+    import re
+    return isinstance(value, str) and bool(re.fullmatch(
+        r"https://(?:discordapp\.com|(?:canary\.|ptb\.)?discord\.com)"
+        r"/api/(?:v[0-9]+/)?webhooks/[0-9]+/(?!\.{1,2}(?:/|\?|$))[a-zA-Z0-9_.-]+/?(?:\?[^\s#\\]*)?",
+        value.strip(), re.IGNORECASE | re.ASCII,
+    ))
 
 
 def parse_webhook_urls(value) -> list[str]:
@@ -730,6 +741,23 @@ def _merge_new_biome_notifier_entries(data: dict, *, persist: bool = False) -> N
             _write_config(get_config_file(), data)
         except Exception:
             pass
+
+def replace_config(settings: dict[str, Any], *, backup=False) -> str:
+    """Switch profiles without inheriting keys from the previous one."""
+    with _config_lock:
+        path = get_config_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        backup_name = ""
+        if backup and path.exists():
+            previous = _try_read_json_lenient(path)
+            if not previous:
+                raise ValueError("The current settings could not be backed up.")
+            copy = path.with_name("config.backup-latest.json")
+            _write_config(copy, previous, keep_last_good=False)
+            backup_name = str(copy)
+        _write_config(path, settings)
+        return backup_name
+
 
 def save_config(config_data: dict[str, Any]) -> bool:
     with _config_lock:

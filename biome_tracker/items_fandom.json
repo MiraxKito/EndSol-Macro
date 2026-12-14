@@ -8,7 +8,8 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Biome Randomizer": {
     "name": "Biome Randomizer",
@@ -32,7 +33,8 @@
       "1x Stormal",
       "1x Divinus: Guardian",
       "4x Strange Controller"
-    ]
+    ],
+    "availability": "available"
   },
   "Biome Selector": {
     "name": "Biome Selector",
@@ -49,7 +51,8 @@
     "recipe_lines": [
       "1x Biome Randomizer",
       "1x Cyber Technology"
-    ]
+    ],
+    "availability": "available"
   },
   "Coin": {
     "name": "Coin",
@@ -61,7 +64,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "+$50"
+    "effects": "+$50",
+    "availability": "unavailable"
   },
   "Curruptaine": {
     "name": "Curruptaine",
@@ -72,7 +76,8 @@
     "description": "A very deeply Contaminated mineral. It is Unknown how it is made.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Diver Potion": {
     "name": "Diver Potion",
@@ -90,18 +95,20 @@
       "20x Speed Potion",
       "1x Nautilus"
     ],
-    "effects": "Dived"
+    "effects": "Dived",
+    "availability": "available"
   },
   "Empty Bottle": {
     "name": "Empty Bottle",
     "category": "Materials",
     "thumbnail_url": "",
-    "how_to_get": "",
+    "how_to_get": "The Empty Bottle is an item obtained from an achievement known as “The Sommelier”.",
     "usage": "",
     "description": "Just an empty bottle...",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Eternal Flame": {
     "name": "Eternal Flame",
@@ -112,7 +119,8 @@
     "description": "Endless Burning Energy deep in Hell.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Feather Vial": {
     "name": "Feather Vial",
@@ -123,7 +131,8 @@
     "description": "A feather left behind by an angel, you can feel a holy presence.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Forbidden Potion I": {
     "name": "Forbidden Potion I",
@@ -142,7 +151,8 @@
       "1x Speed Potion",
       "1x Darklight Shard"
     ],
-    "effects": "Forbidden I"
+    "effects": "Forbidden I",
+    "availability": "available"
   },
   "Forbidden Potion II": {
     "name": "Forbidden Potion II",
@@ -161,7 +171,8 @@
       "10x Speed Potion",
       "1x Darklight Orb"
     ],
-    "effects": "Forbidden II"
+    "effects": "Forbidden II",
+    "availability": "available"
   },
   "Forbidden Potion III": {
     "name": "Forbidden Potion III",
@@ -180,7 +191,8 @@
       "65x Speed Potion",
       "1x Darklight Core"
     ],
-    "effects": "Forbidden III"
+    "effects": "Forbidden III",
+    "availability": "available"
   },
   "Fortune Potion I": {
     "name": "Fortune Potion I",
@@ -197,7 +209,8 @@
     "recipe_lines": [
       "10x Lucky Potion"
     ],
-    "effects": "Fortune I"
+    "effects": "Fortune I",
+    "availability": "available"
   },
   "Fortune Potion II": {
     "name": "Fortune Potion II",
@@ -214,7 +227,8 @@
     "recipe_lines": [
       "25x Lucky Potion"
     ],
-    "effects": "Fortune II"
+    "effects": "Fortune II",
+    "availability": "available"
   },
   "Fortune Potion III": {
     "name": "Fortune Potion III",
@@ -231,43 +245,47 @@
     "recipe_lines": [
       "50x Lucky Potion"
     ],
-    "effects": "Fortune III"
+    "effects": "Fortune III",
+    "availability": "available"
   },
   "Fortune Spoid I": {
     "name": "Fortune Spoid I",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/0/0c/FortuneSpoid1.png/revision/latest?cb=20240701024617",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Mari.",
     "usage": "+50% Luck — lasts 60 Seconds",
     "description": "Gives you 1 minute of [Fortune I]: +50% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
     "flags": [
       "fandom"
     ],
-    "effects": "Fortune I"
+    "effects": "Fortune I",
+    "availability": "available"
   },
   "Fortune Spoid II": {
     "name": "Fortune Spoid II",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/77/FortuneSpoid2.png/revision/latest?cb=20240701025107",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Mari.",
     "usage": "+75% Luck — lasts 60 Seconds",
     "description": "Gives you 1 minute of [Fortune II]: +75% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
     "flags": [
       "fandom"
     ],
-    "effects": "Fortune II"
+    "effects": "Fortune II",
+    "availability": "available"
   },
   "Fortune Spoid III": {
     "name": "Fortune Spoid III",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a5/Fortune_spoid_III.GIF/revision/latest?cb=20240808105902",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Mari.",
     "usage": "+100% Luck — lasts 60 Seconds",
     "description": "Gives you 1 minute of [Fortune III]: +100% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
     "flags": [
       "fandom"
     ],
-    "effects": "Fortune III"
+    "effects": "Fortune III",
+    "availability": "available"
   },
   "Gear Basing": {
     "name": "Gear Basing",
@@ -286,7 +304,8 @@
       "1x Uncommon",
       "1x Good",
       "1x Rare"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Gilded Coin": {
     "name": "Gilded Coin",
@@ -298,19 +317,21 @@
     "flags": [
       "fandom"
     ],
-    "effects": "+$100"
+    "effects": "+$100",
+    "availability": "unavailable"
   },
   "Gladiator Potion": {
     "name": "Gladiator Potion",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/fa/GladiatorPotion.png/revision/latest?cb=20250517064936",
-    "how_to_get": "",
+    "how_to_get": "Quest Board; Obtained from Fishing Shop.",
     "usage": "+100% Luck — lasts 15 Minutes",
     "description": "Gladiator Potion is a Potion that can be obtained by a quest from the Quest Board where you need to kill a certain number of players to get a certain amount. It gives you the [Warrior] effect that gives 100% Luck for 15 minutes.",
     "flags": [
       "fandom"
     ],
-    "effects": "Warrior"
+    "effects": "Warrior",
+    "availability": "available"
   },
   "Godlike Potion": {
     "name": "Godlike Potion",
@@ -330,7 +351,8 @@
       "1x Godly Potion (Poseidon)",
       "600x Lucky Potion"
     ],
-    "effects": "Deification"
+    "effects": "Deification",
+    "availability": "available"
   },
   "Godly Potion (Hades)": {
     "name": "Godly Potion (Hades)",
@@ -350,7 +372,8 @@
       "6x Diaboli",
       "6x Bleeding"
     ],
-    "effects": "Lord of the Hell"
+    "effects": "Lord of the Hell",
+    "availability": "available"
   },
   "Godly Potion (Poseidon)": {
     "name": "Godly Potion (Poseidon)",
@@ -370,7 +393,8 @@
       "1x Nautilus",
       "1x Aquatic"
     ],
-    "effects": "Lord of the Sea"
+    "effects": "Lord of the Sea",
+    "availability": "available"
   },
   "Godly Potion (Zeus)": {
     "name": "Godly Potion (Zeus)",
@@ -391,7 +415,8 @@
       "1x Stormal",
       "15x Wind"
     ],
-    "effects": "Lord of the Sky"
+    "effects": "Lord of the Sky",
+    "availability": "available"
   },
   "Haste Potion I": {
     "name": "Haste Potion I",
@@ -408,7 +433,8 @@
     "recipe_lines": [
       "10x Speed Potion"
     ],
-    "effects": "Haste I"
+    "effects": "Haste I",
+    "availability": "available"
   },
   "Haste Potion II": {
     "name": "Haste Potion II",
@@ -425,7 +451,8 @@
     "recipe_lines": [
       "25x Speed Potion"
     ],
-    "effects": "Haste II"
+    "effects": "Haste II",
+    "availability": "available"
   },
   "Haste Potion III": {
     "name": "Haste Potion III",
@@ -442,7 +469,8 @@
     "recipe_lines": [
       "50x Speed Potion"
     ],
-    "effects": "Haste III"
+    "effects": "Haste III",
+    "availability": "available"
   },
   "Heavenly Potion": {
     "name": "Heavenly Potion",
@@ -463,7 +491,8 @@
       "2x Powered",
       "5x Quartz"
     ],
-    "effects": "Heavenly"
+    "effects": "Heavenly",
+    "availability": "available"
   },
   "Heavenly Potion I": {
     "name": "Heavenly Potion I",
@@ -475,7 +504,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Heavenly I"
+    "effects": "Heavenly I",
+    "availability": "unavailable"
   },
   "Hollow Purple": {
     "name": "Hollow Purple",
@@ -483,10 +513,11 @@
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/1/13/Hollow_Purple_Ingame.gif/revision/latest?cb=20240420123207",
     "how_to_get": "",
     "usage": "Instantly kills any player who touches hollow purple when item is activated.",
-    "description": "Did you disagree with me? Taste this Hollow Purple! Reference to [https://jujutsu-kaisen.fandom.com/wiki/Hollow_Technique:_Purple Jujutsu Kaisen]",
+    "description": "Did you disagree with me? Taste this Hollow Purple! Reference to Jujutsu Kaisen",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Hour Glass": {
     "name": "Hour Glass",
@@ -497,19 +528,21 @@
     "description": "The Hour Glass is a biome-exclusive item introduced in the Eon 1 update. It spawns at any available item spawn point at the start of the Sandstorm, with a maximum of 5 spawning per instance.; Sacrificing one Hour Glass at the Grail of Resonance grants or enhances the Resonance of Elements effect, increasing Luck by 3% and Roll Speed by 1.5%. Alternatively, it can be traded to the Jester for 7P each.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Huge Fortune Potion I": {
     "name": "Huge Fortune Potion I",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/22/Fortune1Potion.png/revision/latest?cb=20261119031302",
-    "how_to_get": "",
+    "how_to_get": "Unobtainable; Obtained from Daily Quests.",
     "usage": "+50% Luck — lasts 1 hour",
     "description": "Gives you 1 hour of [Fortune I]: +50% Luck ((1 + Basic Buff) x Bonus Roll + Special Buff) x VIP",
     "flags": [
       "fandom"
     ],
-    "effects": "Fortune I"
+    "effects": "Fortune I",
+    "availability": "unavailable"
   },
   "Hwachae": {
     "name": "Hwachae",
@@ -520,7 +553,9 @@
     "description": "[Summer 2024] [Summer 2026] Cool and delicious watermelon dish to eat in Summer Gives you 1 hour of [Rainbow Ice]: +100% Luck ! +25% Roll Speed",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable",
+    "effects": "Rainbow Ice (Effect)(+100% Luck and +25% Roll Speed for 1 Hour)"
   },
   "Icicle": {
     "name": "Icicle",
@@ -531,7 +566,8 @@
     "description": "Icicles that appear in very cold places.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Jewelry Potion": {
     "name": "Jewelry Potion",
@@ -554,18 +590,21 @@
       "1x Ruby",
       "1x Topaz"
     ],
-    "effects": "Brilliant"
+    "effects": "Brilliant",
+    "availability": "available"
   },
   "Lucky Penny": {
     "name": "Lucky Penny",
     "category": "Materials",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/e/ed/Lucky-Penny-INV.jpeg/revision/latest?cb=20240630202544",
-    "how_to_get": "",
+    "how_to_get": "Purchasable from Mari.; Every 10 minutes, the penny has a 5% chance to disappear from the user's inventory.",
     "usage": "",
     "description": "+77% Luck Lucky Penny is removed every 10 minutes with a 5% chance.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available",
+    "effects": "+77% Luck (5% chance of losing the effect every 10 minutes)"
   },
   "Lucky Potion": {
     "name": "Lucky Potion",
@@ -577,7 +616,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Lucky"
+    "effects": "Lucky",
+    "availability": "available"
   },
   "Lucky Potion L": {
     "name": "Lucky Potion L",
@@ -589,7 +629,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Lucky"
+    "effects": "Lucky",
+    "availability": "available"
   },
   "Lucky Potion XL": {
     "name": "Lucky Potion XL",
@@ -601,7 +642,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Lucky"
+    "effects": "Lucky",
+    "availability": "available"
   },
   "Mandoo Mon Doll": {
     "name": "Mandoo Mon Doll",
@@ -612,31 +654,34 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Merchant Teleporter": {
     "name": "Merchant Teleporter",
     "category": "Tools",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/c/cd/MerchantTeleporter.png/revision/latest?cb=20240802190817",
-    "how_to_get": "",
+    "how_to_get": "Bought for 40 in the Gamepass Store.",
     "usage": "",
     "description": "A Mysterious mechanical device that Teleports you to the location of a Suspicious Merchant wandering the world.",
     "flags": [
       "fandom"
     ],
-    "effects": "Teleports you to a Merchant once used, if one has already spawned."
+    "effects": "Teleports you to a Merchant once used, if one has already spawned.",
+    "availability": "available"
   },
   "Merchant Tracker": {
     "name": "Merchant Tracker",
     "category": "Tools",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/6/6e/Merchant_tracker.png/revision/latest?cb=20240804093601",
-    "how_to_get": "",
+    "how_to_get": "Bought for 1000P from the Jester.",
     "usage": "",
     "description": "A Mysterious mechanical device that points to the location of Suspicious Merchants wandering the world.",
     "flags": [
       "fandom"
     ],
-    "effects": "Points to the location of a Merchant"
+    "effects": "Points to the location of a Merchant",
+    "availability": "available"
   },
   "Mind Control Minion": {
     "name": "Mind Control Minion",
@@ -647,7 +692,8 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Mixed Potion": {
     "name": "Mixed Potion",
@@ -659,7 +705,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Lucky & Quick Roll"
+    "effects": "Lucky & Quick Roll",
+    "availability": "available"
   },
   "NULL?": {
     "name": "NULL?",
@@ -670,7 +717,8 @@
     "description": "NULL? is an item added in the Era 7 Update, and can be found spawning at any of the regular item spawning points whenever the Null biome begins. It can be used to craft the Strange Controller. The item can be spawned two times.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Oblivion Potion": {
     "name": "Oblivion Potion",
@@ -682,7 +730,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Oblivion"
+    "effects": "Oblivion",
+    "availability": "available"
   },
   "Piece of Star": {
     "name": "Piece of Star",
@@ -693,7 +742,8 @@
     "description": "A rare Shooting Star that came down to Earth.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Potion of Bound": {
     "name": "Potion of Bound",
@@ -713,7 +763,8 @@
       "1 in 9,200x Lost Soul",
       "Foundx Lucky Potion"
     ],
-    "effects": "Binding"
+    "effects": "Binding",
+    "availability": "available"
   },
   "Potion of the Dune": {
     "name": "Potion of the Dune",
@@ -725,19 +776,21 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Burrower's Gift"
+    "effects": "Burrower's Gift",
+    "availability": "available"
   },
   "Pump King's Blood": {
     "name": "Pump King's Blood",
     "category": "Special / Misc",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/fa/Pump_King%27s_Blood.png/revision/latest?cb=20241130222947",
-    "how_to_get": "",
+    "how_to_get": "Bought from Jack the Pumpkin for 800x Pump tokens (Halloween 2024) or 2,000 Bounty Medals from Jack The Pumpkin (Halloween 2025).",
     "usage": "70,000,000% (+700,000 Luck) - Makes all other buffs disabled — lasts Next 1 Roll",
     "description": "Gives you [BLOOD DREAM]: +700,000 Luck for the Next 1 Roll",
     "flags": [
       "fandom"
     ],
-    "effects": "BLOOD DREAM"
+    "effects": "BLOOD DREAM",
+    "availability": "unavailable"
   },
   "Pump King's Head": {
     "name": "Pump King's Head",
@@ -748,7 +801,8 @@
     "description": "Too heavy just for a Pumpkin. But I can't bear to see the contents.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Pumpkin": {
     "name": "Pumpkin",
@@ -760,7 +814,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Trick or Treat"
+    "effects": "Trick or Treat",
+    "availability": "unavailable"
   },
   "Rage Potion": {
     "name": "Rage Potion",
@@ -779,19 +834,21 @@
       "1 in 1004x Diaboli",
       "1 in 128x Rage"
     ],
-    "effects": "Raged"
+    "effects": "Raged",
+    "availability": "available"
   },
   "Raid Potion": {
     "name": "Raid Potion",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/f/f9/RaidPotion.png/revision/latest?cb=20261119033730",
-    "how_to_get": "",
+    "how_to_get": "Boss Raids, Season Pass",
     "usage": "+100% Luck — lasts 15 Minutes",
     "description": "Gives you 15 minutes of [RaidPotionBuff]: +100% Luck",
     "flags": [
       "fandom"
     ],
-    "effects": "Raid Potion Buff"
+    "effects": "Raid Potion Buff",
+    "availability": "available"
   },
   "Rainbow Syrup": {
     "name": "Rainbow Syrup",
@@ -802,7 +859,8 @@
     "description": "It literally tastes like a Rainbow!",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Rainy Bottle": {
     "name": "Rainy Bottle",
@@ -813,20 +871,22 @@
     "description": "A Mysterious bottle filled with Rain.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Random Potion Sack": {
     "name": "Random Potion Sack",
     "category": "Chests",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/5f/RandomPotionSack.png/revision/latest?cb=20261119035619",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Jester.",
     "usage": "",
     "description": "Random Potion Sack is an item that can be bought from the Jester for ten Dark Points, and it has a max stock of ten. When used, it gives a random potion to the player. It could also be bought from Jack The Pumpkin during the Halloween Event for 10 Pump Tokens, with a max stock of 1000, It could also be bought from Lime's Easter Shop during the Easter 2026 event for 100 easter coins, and it could be bought from the Summer 2026 event in Lime's shop for 100 Summer Points.",
     "flags": [
       "fandom"
     ],
     "effects": "Gives you a random potion upon usage.",
-    "drops": "Lucky Potion — 50%; Speed Potion — 50%; Haste Potion I — 20%; Fortune Potion I — 20%; Haste Potion II — 10%; Fortune Potion II — 10%; Haste Potion III — 6.67%; Fortune Potion III — 6.67%; Strange Potion I — 10%; Strange Potion II — 3.33%; Potion of Bound — 0.5%; Heavenly Potion — 0.1%; Warp Potion — 0.02%; Oblivion Potion — 0.001%"
+    "drops": "Lucky Potion — 50%; Speed Potion — 50%; Haste Potion I — 20%; Fortune Potion I — 20%; Haste Potion II — 10%; Fortune Potion II — 10%; Haste Potion III — 6.67%; Fortune Potion III — 6.67%; Strange Potion I — 10%; Strange Potion II — 3.33%; Potion of Bound — 0.5%; Heavenly Potion — 0.1%; Warp Potion — 0.02%; Oblivion Potion — 0.001%",
+    "availability": "available"
   },
   "Red Moon Potion I": {
     "name": "Red Moon Potion I",
@@ -838,7 +898,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Fragmented Moonlight"
+    "effects": "Fragmented Moonlight",
+    "availability": "available"
   },
   "Red Moon Potion II": {
     "name": "Red Moon Potion II",
@@ -850,7 +911,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "絶滅"
+    "effects": "絶滅",
+    "availability": "available"
   },
   "Rune of Corruption": {
     "name": "Rune of Corruption",
@@ -861,7 +923,8 @@
     "description": "Gives you 10 minutes of [Rune of Corruption]: Allows you to roll Corruption Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Dust": {
     "name": "Rune of Dust",
@@ -872,7 +935,8 @@
     "description": "Gives you 10 minutes of [Rune of Dust]: Allows you to roll Sandstorm Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Eclipse": {
     "name": "Rune of Eclipse",
@@ -883,7 +947,8 @@
     "description": "Gives you 10 minutes of [Rune of Eclipse]: Allows you to roll Day/Night Auras with Native Rarity Regardless of Current Time",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Everything": {
     "name": "Rune of Everything",
@@ -894,7 +959,8 @@
     "description": "A powerful stone containing the magic of all the runes put together. Gives you 5 minutes of [Rune of Everything]: Allows you to roll Every Biome Amplified Auras at Native Rarity. Does Not include Rare Biome(Glitched, Dreamspace, Cyberspace, Singularity) Auras.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Frost": {
     "name": "Rune of Frost",
@@ -905,7 +971,8 @@
     "description": "Gives you 10 minutes of [Rune of Frost]: Allows you to roll Snowy Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Galaxy": {
     "name": "Rune of Galaxy",
@@ -916,7 +983,8 @@
     "description": "Gives you 10 minutes of [Rune of Galaxy] [Rune of Galaxy ]: Allows you to roll Starfall Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Heaven": {
     "name": "Rune of Heaven",
@@ -927,7 +995,8 @@
     "description": "Gives you 10 minutes of [Rune of Heaven]: Allows you to roll Heaven Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Hell": {
     "name": "Rune of Hell",
@@ -938,7 +1007,8 @@
     "description": "Gives you 10 minutes of [Rune of Hell]: Allows you to roll Hell Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Nothing": {
     "name": "Rune of Nothing",
@@ -949,7 +1019,8 @@
     "description": "Gives you 10 minutes of [Rune of Nothing]: Allows you to roll Null Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Rainstorm": {
     "name": "Rune of Rainstorm",
@@ -960,7 +1031,8 @@
     "description": "Gives you 10 minutes of [Rune of Rainstorm]: Allows you to roll Rainy Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Rune of Wind": {
     "name": "Rune of Wind",
@@ -971,7 +1043,8 @@
     "description": "Gives you 10 minutes of [Rune of Wind]: Allows you to roll Windy Auras with Native Rarity Regardless of Current Biome",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Santa Claus Potion": {
     "name": "Santa Claus Potion",
@@ -983,7 +1056,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Santa's Blessing"
+    "effects": "Santa's Blessing",
+    "availability": "unavailable"
   },
   "Shoney pillow": {
     "name": "Shoney pillow",
@@ -994,31 +1068,34 @@
     "description": "The end of a Samsung engineer, This might give you some luck...",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Sizemax Potion": {
     "name": "Sizemax Potion",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/2/2d/Sizemax_In_Inventory.png/revision/latest?cb=20250405124012",
-    "how_to_get": "",
+    "how_to_get": "Obtained from buying them in the gamepass store during April Fools 2025 event.",
     "usage": "\"Inflates your body like a balloon.\" — lasts 10 Minutes",
     "description": "Inflates your body like a balloon.",
     "flags": [
       "fandom"
     ],
-    "effects": "Sizemax"
+    "effects": "Sizemax",
+    "availability": "unavailable"
   },
   "Sizemin Potion": {
     "name": "Sizemin Potion",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4e/SizeminPotionImage.png/revision/latest?cb=20250404072056",
-    "how_to_get": "",
+    "how_to_get": "Obtained from buying them in the gamepass store during April Fools 2025 event.",
     "usage": "\"Shrinks your body to the size of a tiny fairy.\" — lasts 10 Minutes",
     "description": "The Sizemin Potion is a potion that could have been bought in packs of 5 for 80 Robux. They temporarily decrease the size of players and auras for 10 minutes.",
     "flags": [
       "fandom"
     ],
-    "effects": "Sizemin"
+    "effects": "Sizemin",
+    "availability": "unavailable"
   },
   "Speed Potion": {
     "name": "Speed Potion",
@@ -1030,54 +1107,59 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Quick Roll"
+    "effects": "Quick Roll",
+    "availability": "available"
   },
   "Speed Potion L": {
     "name": "Speed Potion L",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/d/d3/Speedpotion-L.jpeg/revision/latest?cb=20240630102657",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Mari.; Find these around the water.",
     "usage": "+10% Roll Speed — lasts 5 Minutes",
     "description": "Gives you 5 minutes of [Quick Roll]: +10% Roll Speed",
     "flags": [
       "fandom"
     ],
-    "effects": "Quick Roll"
+    "effects": "Quick Roll",
+    "availability": "available"
   },
   "Speed Potion XL": {
     "name": "Speed Potion XL",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/4/4a/Speedpotion-XL.jpeg/revision/latest?cb=20240630102614",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Mari.; Find these around the water.",
     "usage": "+10% Roll Speed — lasts 10 Minutes",
     "description": "Gives you 10 minutes of [Quick Roll]: +10% Roll Speed",
     "flags": [
       "fandom"
     ],
-    "effects": "Quick Roll"
+    "effects": "Quick Roll",
+    "availability": "available"
   },
   "Stella's Candle": {
     "name": "Stella's Candle",
     "category": "Tools",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a7/Stella%27sCandle.png/revision/latest?cb=20261119035422",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Jester, or from Fischl's shop.",
     "usage": "+20% Luck — lasts 20 Minutes",
     "description": "Using this item will install [Stella's Candle] at your current location. Up to Five [Stella's Candle]s can be installed on one server. Standing close to [Stella's Candle] grants you [Warmth?]: +20% Luck",
     "flags": [
       "fandom"
     ],
-    "effects": "Warmth?"
+    "effects": "Warmth?",
+    "availability": "available"
   },
   "Stella's Star": {
     "name": "Stella's Star",
     "category": "Materials",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/58/Stella%27s_Star.gif/revision/latest?cb=20240321083011",
-    "how_to_get": "",
+    "how_to_get": "During Starfall biome, the item has a chance of spawning at a random location.; Can also be purchased from Jester and various event merchants.",
     "usage": "",
     "description": "The star Stella lost.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Strange Controller": {
     "name": "Strange Controller",
@@ -1100,30 +1182,33 @@
       "1x Icicle",
       "1x Wind Essence",
       "1x Feather Vial"
-    ]
+    ],
+    "availability": "available"
   },
   "Strange Potion I": {
     "name": "Strange Potion I",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/31/StrangePotion1.png/revision/latest?cb=20261119034256",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Jester.",
     "usage": "Variable — lasts 10 Minutes",
     "description": "Gives you 10 minutes of [???]: Gives you a RANDOM BLESSING/CURSE from {The List} [The Chosen]: +150% Luck ! +30% Roll Speed [The Power I]: +150% Luck [The Knowledge I]: +30% Roll Speed [The Wrath I]: -50% Luck [The Sloth I]: -15% Roll Speed",
     "flags": [
       "fandom"
     ],
-    "effects": "???"
+    "effects": "???",
+    "availability": "available"
   },
   "Strange Potion II": {
     "name": "Strange Potion II",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b6/StrangePotion2.png/revision/latest?cb=20261119034319",
-    "how_to_get": "",
+    "how_to_get": "Obtained from traveling merchant, Jester.",
     "usage": "Variable — lasts 10 Minutes",
     "description": "Gives you 10 minutes of [!!!]: Gives you a RANDOM BLESSING/CURSE from {The List II} [GODLIKE]: +250% Luck ! +40% Roll Speed [The Power II]: +250% Luck [The Knowledge II]: +40% Roll Speed [The Wrath II]: -100% Luck [The Sloth II]: -25% Roll Speed",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Subspace Tripmine": {
     "name": "Subspace Tripmine",
@@ -1134,7 +1219,8 @@
     "description": "Powerful.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Transcendent Potion": {
     "name": "Transcendent Potion",
@@ -1146,31 +1232,34 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Skip+"
+    "effects": "Skip+",
+    "availability": "available"
   },
   "Universe Potion I": {
     "name": "Universe Potion I",
     "category": "Potions",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/7e/Universe1Potion.png/revision/latest?cb=20240323005010",
-    "how_to_get": "",
+    "how_to_get": "Unobtainable; Former recipe:; 10x Lucky Potion; 15x Rare; 2x Comet",
     "usage": "Make every Starfall auras can be rolled at their native rarity — lasts 10 Minutes (600 Seconds)",
     "description": "It contains the mystery of the universe.",
     "flags": [
       "fandom"
     ],
-    "effects": "Universe I"
+    "effects": "Universe I",
+    "availability": "unavailable"
   },
   "Void Coin": {
     "name": "Void Coin",
     "category": "Materials",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/3/3b/Void_Coin_Inv.gif/revision/latest?cb=20240630093932",
-    "how_to_get": "",
+    "how_to_get": "The Void Coin can be obtained through the I give my life... and [10,000,000] Achievements, bought from Mari for $500,000 or be collected with a 0.02% per hour at night. It can be used to buy the Oblivion Potion for 5 Void Coins.",
     "usage": "",
     "description": "Magical Currency used to trade Cursed and Dangerous Goods.",
     "flags": [
       "fandom"
     ],
-    "effects": "Used for purchasing items."
+    "effects": "Used for purchasing items.",
+    "availability": "available"
   },
   "Warp Potion": {
     "name": "Warp Potion",
@@ -1182,7 +1271,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Skip"
+    "effects": "Skip",
+    "availability": "available"
   },
   "Wind Essence": {
     "name": "Wind Essence",
@@ -1193,7 +1283,8 @@
     "description": "Energy contained in the Wind.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Word's hat": {
     "name": "Word's hat",
@@ -1204,7 +1295,8 @@
     "description": "...; Crafted at Jake's Workshop.; 5x Gear Basing",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "XC' Signature": {
     "name": "XC' Signature",
@@ -1215,7 +1307,8 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Zombie Potion": {
     "name": "Zombie Potion",
@@ -1234,7 +1327,8 @@
       "1 in 12,000x Undead",
       "1 in 4,444x Bleeding"
     ],
-    "effects": "Undying"
+    "effects": "Undying",
+    "availability": "available"
   },
   "dwjk pillow": {
     "name": "dwjk pillow",
@@ -1245,7 +1339,8 @@
     "description": "A body pillow of dwjk fanart.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "admin"
   },
   "Potion Chest": {
     "name": "Potion Chest",
@@ -1257,7 +1352,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Speed Potion — 20.00% x50; Lucky Potion — 20.00% x50; Fortune Potion I — 10.00% x10; Haste Potion I — 10.00% x10; Fortune Potion II — 7.00% x4; Haste Potion II — 7.00% x4; Fortune Potion III — 5.00% x2; Haste Potion III — 5.00% x2; Rage Potion — 3.00%; Diver Potion — 3.00%; Zombie Potion — 3.00%; Jewelry Potion — 3.00%; Potion of Bound — 2.00%; Heavenly Potion — 1.00%; Warp Potion — 0.50%; Godly Potion (Zeus) — 0.10%; Godly Potion (Hades) — 0.10%; Godly Potion (Poseidon) — 0.10%; Oblivion Potion — 0.08%; Godlike Potion — 0.08%; Transcendent Potion — 0.05%"
+    "drops": "Speed Potion — 20.00% x50; Lucky Potion — 20.00% x50; Fortune Potion I — 10.00% x10; Haste Potion I — 10.00% x10; Fortune Potion II — 7.00% x4; Haste Potion II — 7.00% x4; Fortune Potion III — 5.00% x2; Haste Potion III — 5.00% x2; Rage Potion — 3.00%; Diver Potion — 3.00%; Zombie Potion — 3.00%; Jewelry Potion — 3.00%; Potion of Bound — 2.00%; Heavenly Potion — 1.00%; Warp Potion — 0.50%; Godly Potion (Zeus) — 0.10%; Godly Potion (Hades) — 0.10%; Godly Potion (Poseidon) — 0.10%; Oblivion Potion — 0.08%; Godlike Potion — 0.08%; Transcendent Potion — 0.05%",
+    "availability": "available"
   },
   "Rare Potion Chest": {
     "name": "Rare Potion Chest",
@@ -1269,7 +1365,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Speed Potion — 10.00% x50; Lucky Potion — 10.00% x50; Fortune Potion I — 10.00% x10; Haste Potion I — 10.00% x10; Fortune Potion II — 9.00% x4; Haste Potion II — 9.00% x4; Fortune Potion III — 7.00% x2; Haste Potion III — 7.00% x2; Rage Potion — 5.00%; Diver Potion — 5.00%; Zombie Potion — 5.00%; Jewelry Potion — 5.00%; Potion of Bound — 3.50%; Heavenly Potion — 2.00%; Warp Potion — 1.00%; Godly Potion (Zeus) — 0.30%; Godly Potion (Hades) — 0.30%; Godly Potion (Poseidon) — 0.30%; Oblivion Potion — 0.25%; Godlike Potion — 0.25%; Transcendent Potion — 0.10%"
+    "drops": "Speed Potion — 10.00% x50; Lucky Potion — 10.00% x50; Fortune Potion I — 10.00% x10; Haste Potion I — 10.00% x10; Fortune Potion II — 9.00% x4; Haste Potion II — 9.00% x4; Fortune Potion III — 7.00% x2; Haste Potion III — 7.00% x2; Rage Potion — 5.00%; Diver Potion — 5.00%; Zombie Potion — 5.00%; Jewelry Potion — 5.00%; Potion of Bound — 3.50%; Heavenly Potion — 2.00%; Warp Potion — 1.00%; Godly Potion (Zeus) — 0.30%; Godly Potion (Hades) — 0.30%; Godly Potion (Poseidon) — 0.30%; Oblivion Potion — 0.25%; Godlike Potion — 0.25%; Transcendent Potion — 0.10%",
+    "availability": "available"
   },
   "Mega Potion Chest": {
     "name": "Mega Potion Chest",
@@ -1281,19 +1378,21 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Fortune Potion II — 10.00% x4; Haste Potion II — 10.00% x4; Fortune Potion III — 9.00% x2; Haste Potion III — 9.00% x2; Rage Potion — 7.00%; Diver Potion — 7.00%; Zombie Potion — 7.00%; Jewelry Potion — 7.00%; Fortune Potion I — 7.00% x10; Haste Potion I — 7.00% x10; Speed Potion — 5.00% x50; Lucky Potion — 5.00% x50; Potion of Bound — 3.50%; Heavenly Potion — 2.50%; Warp Potion — 1.50%; Godly Potion (Zeus) — 0.50%; Godly Potion (Hades) — 0.50%; Godly Potion (Poseidon) — 0.50%; Transcendent Potion — 0.35%; Oblivion Potion — 0.33%; Godlike Potion — 0.33%"
+    "drops": "Fortune Potion II — 10.00% x4; Haste Potion II — 10.00% x4; Fortune Potion III — 9.00% x2; Haste Potion III — 9.00% x2; Rage Potion — 7.00%; Diver Potion — 7.00%; Zombie Potion — 7.00%; Jewelry Potion — 7.00%; Fortune Potion I — 7.00% x10; Haste Potion I — 7.00% x10; Speed Potion — 5.00% x50; Lucky Potion — 5.00% x50; Potion of Bound — 3.50%; Heavenly Potion — 2.50%; Warp Potion — 1.50%; Godly Potion (Zeus) — 0.50%; Godly Potion (Hades) — 0.50%; Godly Potion (Poseidon) — 0.50%; Transcendent Potion — 0.35%; Oblivion Potion — 0.33%; Godlike Potion — 0.33%",
+    "availability": "available"
   },
   "Video Event Potion Chest": {
     "name": "Video Event Potion Chest",
     "category": "Chests",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/5/58/Potion_Chest_%28Video_Event%29.gif/revision/latest?cb=20260201135650",
-    "how_to_get": "Winning a video event hosted by the [https://www.youtube.com/channel/UCTXMmzSFsv_oAwETkNuvwTQ official Sol's Rng youtube channel]",
+    "how_to_get": "Winning a video event hosted by the official Sol's Rng youtube channel",
     "usage": "",
-    "description": "The Video Event Potion Chest is a Developer item that can only be obtained by winning a video event hosted by the [https://www.youtube.com/channel/UCTXMmzSFsv_oAwETkNuvwTQ official Sol's Rng youtube channel]. The Developers decide how many Video Event Potion Chests the winners will receive.",
+    "description": "The Video Event Potion Chest is a Developer item that can only be obtained by winning a video event hosted by the official Sol's Rng youtube channel. The Developers decide how many Video Event Potion Chests the winners will receive.",
     "flags": [
       "fandom"
     ],
-    "drops": "Heavenly Potion — 64.94%; Warp Potion — 25.98%; Oblivion Potion — 6.48%; Transcendent Potion — 2.60%"
+    "drops": "Heavenly Potion — 64.94%; Warp Potion — 25.98%; Oblivion Potion — 6.48%; Transcendent Potion — 2.60%",
+    "availability": "unavailable"
   },
   "Fisherman Chest I": {
     "name": "Fisherman Chest I",
@@ -1305,7 +1404,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Potion of Bound — 40.50% x8; Heavenly Potion — 40.00% x3; Warp Potion — 10.00% x3; Diver Potion — 2.00% x6; Zombie Potion — 2.00% x6; Rage Potion — 2.00% x6; Jewelry Potion — 2.00% x6; Oblivion Potion — 0.50%; Godlike Potion — 0.50%; Transcendent Potion — 0.50%"
+    "drops": "Potion of Bound — 40.50% x8; Heavenly Potion — 40.00% x3; Warp Potion — 10.00% x3; Diver Potion — 2.00% x6; Zombie Potion — 2.00% x6; Rage Potion — 2.00% x6; Jewelry Potion — 2.00% x6; Oblivion Potion — 0.50%; Godlike Potion — 0.50%; Transcendent Potion — 0.50%",
+    "availability": "unavailable"
   },
   "Fisherman Chest II": {
     "name": "Fisherman Chest II",
@@ -1317,7 +1417,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Potion of Bound — 40.50% x20; Heavenly Potion — 40.00% x8; Warp Potion — 10.00% x7; Diver Potion — 2.00% x12; Zombie Potion — 2.00% x12; Rage Potion — 2.00% x12; Jewelry Potion — 2.00% x12; Oblivion Potion — 0.50%; Godlike Potion — 0.50%; Transcendent Potion — 0.50%"
+    "drops": "Potion of Bound — 40.50% x20; Heavenly Potion — 40.00% x8; Warp Potion — 10.00% x7; Diver Potion — 2.00% x12; Zombie Potion — 2.00% x12; Rage Potion — 2.00% x12; Jewelry Potion — 2.00% x12; Oblivion Potion — 0.50%; Godlike Potion — 0.50%; Transcendent Potion — 0.50%",
+    "availability": "unavailable"
   },
   "Fisherman Chest III": {
     "name": "Fisherman Chest III",
@@ -1329,7 +1430,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Potion of Bound — 40.50% x40; Heavenly Potion — 40.00% x15; Warp Potion — 12.00% x15; Oblivion Potion — 1.00%; Godlike Potion — 1.00%; Transcendent Potion — 1.00%"
+    "drops": "Potion of Bound — 40.50% x40; Heavenly Potion — 40.00% x15; Warp Potion — 12.00% x15; Oblivion Potion — 1.00%; Godlike Potion — 1.00%; Transcendent Potion — 1.00%",
+    "availability": "unavailable"
   },
   "Potion Gift Box": {
     "name": "Potion Gift Box",
@@ -1342,7 +1444,8 @@
       "fandom"
     ],
     "effects": "Gives a random potion according to a list of chances.",
-    "drops": "Lucky Potion — 26.97%; Speed Potion — 26.97%; Haste Potion I — 13.49%; Fortune Potion I — 13.49%; Haste Potion II — 5.39%; Fortune Potion II — 5.39%; Haste Potion III — 2.70%; Fortune Potion III — 2.70%; Rudolph Potion — 0.7%; Elf Potion — 0.7%; Potion of Bound — 0.54%; Santa Claus Potion — 0.4%; Heavenly Potion — 0.27%; Warp Potion — 0.18%; Oblivion Potion — 0.09%; Transcendent Potion — 0.02%"
+    "drops": "Lucky Potion — 26.97%; Speed Potion — 26.97%; Haste Potion I — 13.49%; Fortune Potion I — 13.49%; Haste Potion II — 5.39%; Fortune Potion II — 5.39%; Haste Potion III — 2.70%; Fortune Potion III — 2.70%; Rudolph Potion — 0.7%; Elf Potion — 0.7%; Potion of Bound — 0.54%; Santa Claus Potion — 0.4%; Heavenly Potion — 0.27%; Warp Potion — 0.18%; Oblivion Potion — 0.09%; Transcendent Potion — 0.02%",
+    "availability": "unavailable"
   },
   "Rare Potion Gift Box": {
     "name": "Rare Potion Gift Box",
@@ -1355,7 +1458,8 @@
       "fandom"
     ],
     "effects": "Gives a random potion according to a list of chances.",
-    "drops": "Rudolph Potion — 30%; Elf Potion — 30%; Santa Claus Potion — 24.96%; Potion of Bound — 8.50%; Heavenly Potion — 4.25%; Warp Potion — 1.70%; Oblivion Potion — 0.42%; Transcendent Potion — 0.17%"
+    "drops": "Rudolph Potion — 30%; Elf Potion — 30%; Santa Claus Potion — 24.96%; Potion of Bound — 8.50%; Heavenly Potion — 4.25%; Warp Potion — 1.70%; Oblivion Potion — 0.42%; Transcendent Potion — 0.17%",
+    "availability": "unavailable"
   },
   "Mega Potion Gift Box": {
     "name": "Mega Potion Gift Box",
@@ -1368,7 +1472,8 @@
       "fandom"
     ],
     "effects": "Gives a random potion according to a list of chances.",
-    "drops": "Potion of Bound — 56.5%; Heavenly Potion — 28.25%; Warp Potion — 11.30%; Oblivion Potion — 2.82%; Transcendent Potion — 1.13%"
+    "drops": "Potion of Bound — 56.5%; Heavenly Potion — 28.25%; Warp Potion — 11.30%; Oblivion Potion — 2.82%; Transcendent Potion — 1.13%",
+    "availability": "unavailable"
   },
   "Cat Potion Gift Box": {
     "name": "Cat Potion Gift Box",
@@ -1380,7 +1485,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Gives a random potion."
+    "effects": "Gives a random potion.",
+    "availability": "unavailable"
   },
   "Potion Ice Box": {
     "name": "Potion Ice Box",
@@ -1392,7 +1498,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Speed Potion — 26.67% x50; Lucky Potion — 26.67% x50; Fortune Potion I — 13.3% x10; Haste Potion I — 13.3% x10; Fortune Potion II — 6.67% x4; Haste Potion II — 6.67% x4; Fortune Potion III — 3.33% x2; Haste Potion III — 3.33% x2"
+    "drops": "Speed Potion — 26.67% x50; Lucky Potion — 26.67% x50; Fortune Potion I — 13.3% x10; Haste Potion I — 13.3% x10; Fortune Potion II — 6.67% x4; Haste Potion II — 6.67% x4; Fortune Potion III — 3.33% x2; Haste Potion III — 3.33% x2",
+    "availability": "unavailable"
   },
   "Uncommon Potion Ice Box": {
     "name": "Uncommon Potion Ice Box",
@@ -1404,7 +1511,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Lucky Potion — 26% x50; Speed Potion — 26% x50; Fortune Potion I — 13% x10; Haste Potion I — 13% x10; Fortune Potion II — 6.5% x4; Haste Potion II — 6.5% x4; Fortune Potion III — 3.2% x2; Haste Potion III — 3.2% x2; Potion of Bound — 2%; Heavenly Potion — 1%; Warp Potion — 0.5%; Transcendent Potion — 0.05%; Godlike Potion — 0.05%"
+    "drops": "Lucky Potion — 26% x50; Speed Potion — 26% x50; Fortune Potion I — 13% x10; Haste Potion I — 13% x10; Fortune Potion II — 6.5% x4; Haste Potion II — 6.5% x4; Fortune Potion III — 3.2% x2; Haste Potion III — 3.2% x2; Potion of Bound — 2%; Heavenly Potion — 1%; Warp Potion — 0.5%; Transcendent Potion — 0.05%; Godlike Potion — 0.05%",
+    "availability": "unavailable"
   },
   "Rare Potion Ice Box": {
     "name": "Rare Potion Ice Box",
@@ -1416,7 +1524,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Fortune Potion I — 22% x10; Haste Potion I — 22% x10; Fortune Potion II — 14% x4; Haste Potion II — 14% x4; Fortune Potion III — 10.32% x2; Haste Potion III — 10.32% x2; Potion of Bound — 2.5%; Heavenly Potion — 2%; Warp Potion — 1%; Transcendent Potion — 0.25%; Godlike Potion — 0.1%"
+    "drops": "Fortune Potion I — 22% x10; Haste Potion I — 22% x10; Fortune Potion II — 14% x4; Haste Potion II — 14% x4; Fortune Potion III — 10.32% x2; Haste Potion III — 10.32% x2; Potion of Bound — 2.5%; Heavenly Potion — 2%; Warp Potion — 1%; Transcendent Potion — 0.25%; Godlike Potion — 0.1%",
+    "availability": "unavailable"
   },
   "Legendary Potion Ice Box": {
     "name": "Legendary Potion Ice Box",
@@ -1428,7 +1537,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Lucky Potion — 44.5% x200; Speed Potion — 44.5% x200; Potion of Bound — 5%; Heavenly Potion — 3%; Warp Potion — 1.5%; Transcendent Potion — 1%; Oblivion Potion — 0.5%"
+    "drops": "Lucky Potion — 44.5% x200; Speed Potion — 44.5% x200; Potion of Bound — 5%; Heavenly Potion — 3%; Warp Potion — 1.5%; Transcendent Potion — 1%; Oblivion Potion — 0.5%",
+    "availability": "unavailable"
   },
   "Normal Summer Random Box": {
     "name": "Normal Summer Random Box",
@@ -1440,7 +1550,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Speed Potion — 18% x50; Lucky Potion — 18% x50; Mixed Potion — 15.5% x50; Hwachae — 9% x10; Haste Potion I — 6.5% x10; Strange Potion I — 6% x10; Haste Potion II — 5.5% x10; Strange Potion II — 5% x10; Haste Potion III — 5% x10; Fortune Potion I — 4% x4; Fortune Potion II — 2.5% x4; Fortune Potion III — 2.5% x4; Godly Potion (Hades) — 0.43%; Godly Potion (Zeus) — 0.43%; Godly Potion (Poseidon) — 0.43%; Heavenly Potion — 0.41%; Tear of the Goddess — 0.39%; Tidal Shifter Potion — 0.28%; Oblivion Potion — 0.13%"
+    "drops": "Speed Potion — 18% x50; Lucky Potion — 18% x50; Mixed Potion — 15.5% x50; Hwachae — 9% x10; Haste Potion I — 6.5% x10; Strange Potion I — 6% x10; Haste Potion II — 5.5% x10; Strange Potion II — 5% x10; Haste Potion III — 5% x10; Fortune Potion I — 4% x4; Fortune Potion II — 2.5% x4; Fortune Potion III — 2.5% x4; Godly Potion (Hades) — 0.43%; Godly Potion (Zeus) — 0.43%; Godly Potion (Poseidon) — 0.43%; Heavenly Potion — 0.41%; Tear of the Goddess — 0.39%; Tidal Shifter Potion — 0.28%; Oblivion Potion — 0.13%",
+    "availability": "unavailable"
   },
   "Rare Summer Random Box": {
     "name": "Rare Summer Random Box",
@@ -1452,7 +1563,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Hwachae — 11.5% x10; Speed Potion — 9.5% x50; Lucky Potion — 9.5% x50; Haste Potion I — 9.5% x10; Haste Potion II — 8.5% x10; Mixed Potion — 8.5% x50; Strange Potion I — 8.5% x10; Strange Potion II — 8% x10; Haste Potion III — 8% x10; Fortune Potion I — 5% x4; Fortune Potion II — 4% x4; Fortune Potion III — 3.5% x4; Godly Potion (Hades) — 1.13%; Godly Potion (Zeus) — 1.13%; Godly Potion (Poseidon) — 1.13%; Tear of the Goddess — 1%; Heavenly Potion — 0.73%; Tidal Shifter Potion — 0.5%; Oblivion Potion — 0.38%"
+    "drops": "Hwachae — 11.5% x10; Speed Potion — 9.5% x50; Lucky Potion — 9.5% x50; Haste Potion I — 9.5% x10; Haste Potion II — 8.5% x10; Mixed Potion — 8.5% x50; Strange Potion I — 8.5% x10; Strange Potion II — 8% x10; Haste Potion III — 8% x10; Fortune Potion I — 5% x4; Fortune Potion II — 4% x4; Fortune Potion III — 3.5% x4; Godly Potion (Hades) — 1.13%; Godly Potion (Zeus) — 1.13%; Godly Potion (Poseidon) — 1.13%; Tear of the Goddess — 1%; Heavenly Potion — 0.73%; Tidal Shifter Potion — 0.5%; Oblivion Potion — 0.38%",
+    "availability": "unavailable"
   },
   "Mega Summer Random Box": {
     "name": "Mega Summer Random Box",
@@ -1464,7 +1576,8 @@
     "flags": [
       "fandom"
     ],
-    "drops": "Hwachae — 12% x10; Haste Potion I — 10.5% x10; Haste Potion II — 10.5% x10; Haste Potion III — 10% x10; Strange Potion II — 10% x10; Strange Potion I — 9.5% x10; Fortune Potion I — 5% x4; Fortune Potion II — 4.5% x4; Fortune Potion III — 4.5% x4; Speed Potion — 4.5% x50; Lucky Potion — 4.5% x50; Mixed Potion — 4% x50; Tear of the Goddess — 1.91%; Godly Potion (Hades) — 1.78%; Godly Potion (Zeus) — 1.78%; Godly Potion (Poseidon) — 1.78%; Heavenly Potion — 1.39%; Tidal Shifter Potion — 1.15%; Oblivion Potion — 0.71%"
+    "drops": "Hwachae — 12% x10; Haste Potion I — 10.5% x10; Haste Potion II — 10.5% x10; Haste Potion III — 10% x10; Strange Potion II — 10% x10; Strange Potion I — 9.5% x10; Fortune Potion I — 5% x4; Fortune Potion II — 4.5% x4; Fortune Potion III — 4.5% x4; Speed Potion — 4.5% x50; Lucky Potion — 4.5% x50; Mixed Potion — 4% x50; Tear of the Goddess — 1.91%; Godly Potion (Hades) — 1.78%; Godly Potion (Zeus) — 1.78%; Godly Potion (Poseidon) — 1.78%; Heavenly Potion — 1.39%; Tidal Shifter Potion — 1.15%; Oblivion Potion — 0.71%",
+    "availability": "unavailable"
   },
   "Berry Candy": {
     "name": "Berry Candy",
@@ -1476,7 +1589,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Changes your aura color to pink"
+    "effects": "Changes your aura color to pink",
+    "availability": "unavailable"
   },
   "Mint Candy": {
     "name": "Mint Candy",
@@ -1488,7 +1602,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Changes your aura color to sky blue"
+    "effects": "Changes your aura color to sky blue",
+    "availability": "unavailable"
   },
   "Peppermint Candy": {
     "name": "Peppermint Candy",
@@ -1500,7 +1615,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Changes your aura color to red"
+    "effects": "Changes your aura color to red",
+    "availability": "unavailable"
   },
   "Herb Candy": {
     "name": "Herb Candy",
@@ -1512,7 +1628,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Changes your aura color to green"
+    "effects": "Changes your aura color to green",
+    "availability": "unavailable"
   },
   "Rainbow Candy": {
     "name": "Rainbow Candy",
@@ -1524,7 +1641,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Changes your aura color to rainbow"
+    "effects": "Changes your aura color to rainbow",
+    "availability": "unavailable"
   },
   "Minigame Ticket": {
     "name": "Minigame Ticket",
@@ -1535,7 +1653,8 @@
     "description": "With this, you can play Suikawari minigame once. Try talking to Lime",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Normal Item Ticket": {
     "name": "Normal Item Ticket",
@@ -1546,7 +1665,8 @@
     "description": "Used for Normal Roulette",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Rare Item Ticket": {
     "name": "Rare Item Ticket",
@@ -1557,7 +1677,8 @@
     "description": "Used for Rare Roulette",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Mega Item Ticket": {
     "name": "Mega Item Ticket",
@@ -1568,7 +1689,8 @@
     "description": "Used for Mega Roulette",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Lucky Ticket": {
     "name": "Lucky Ticket",
@@ -1579,7 +1701,8 @@
     "description": "The Lucky Ticket is an item added in the Christmas 2025 Event. It is used to spin the Christmas Roulette.; The Lucky Ticket appears to be a bright yellow colored ticket with razor sharp edges and golden linings.; The Lucky Ticket can be obtained by:; Buying Ticket Package I, II and III; Redeeming certain Codes",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Astrald’s Flask": {
     "name": "Astrald’s Flask",
@@ -1591,7 +1714,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Astrald's Flask"
+    "effects": "Astrald's Flask",
+    "availability": "unavailable"
   },
   "Axis Potion?": {
     "name": "Axis Potion?",
@@ -1603,7 +1727,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Axis Blessing???"
+    "effects": "Axis Blessing???",
+    "availability": "unavailable"
   },
   "Bounty Medal": {
     "name": "Bounty Medal",
@@ -1615,7 +1740,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Currency used in Jack The Pumpkin's shop"
+    "effects": "Currency used in Jack The Pumpkin's shop",
+    "availability": "unavailable"
   },
   "Combinator": {
     "name": "Combinator",
@@ -1639,7 +1765,8 @@
       "1x Hazard: Rays",
       "1x Gilded",
       "1x Arcane"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Cursed Crystal": {
     "name": "Cursed Crystal",
@@ -1673,7 +1800,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Summons the Blood Rain biome."
+    "effects": "Summons the Blood Rain biome.",
+    "availability": "unavailable"
   },
   "Cyber Technology": {
     "name": "Cyber Technology",
@@ -1695,7 +1823,8 @@
     "description": "A Corroded residue of somethings.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Darklight Orb": {
     "name": "Darklight Orb",
@@ -1706,7 +1835,8 @@
     "description": "Temporary Description",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Darklight Shard": {
     "name": "Darklight Shard",
@@ -1717,7 +1847,8 @@
     "description": "A Corroded residue of somethings.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Easter Eggs": {
     "name": "Easter Eggs",
@@ -1728,7 +1859,8 @@
     "description": "An egg containing the power of a Biome.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Eggstractor": {
     "name": "Eggstractor",
@@ -1739,7 +1871,8 @@
     "description": "An eggstraordinary device, capable of eggstracting powerful eggs!",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Elf Potion": {
     "name": "Elf Potion",
@@ -1751,7 +1884,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Elf's Blessing"
+    "effects": "Elf's Blessing",
+    "availability": "unavailable"
   },
   "Glass Candle": {
     "name": "Glass Candle",
@@ -1769,30 +1903,33 @@
       "1x Stella's Candle",
       "1x NULL?"
     ],
-    "effects": "Allows you to see the [ Hidden Things ]."
+    "effects": "Allows you to see the [ Hidden Things ].",
+    "availability": "available"
   },
   "Glowing Snow Globe": {
     "name": "Glowing Snow Globe",
     "category": "Materials",
     "thumbnail_url": "https://static.wikia.nocookie.net/sol-rng/images/7/7d/SnowglobeInGame.gif/revision/latest?cb=20251229153756",
-    "how_to_get": "The Glowing Snow Globe can be obtained through two ways; The [https://sol-rng.fandom.com/wiki/Roulette#Christmas_2025 Christmas Roulette], with a 0.2% chance of getting it every spin, and also through [https://sol-rng.fandom.com/wiki/Memory_Match Memory Match], where it has a low chance of spawning.",
+    "how_to_get": "The Glowing Snow Globe can be obtained through two ways; The Christmas Roulette, with a 0.2% chance of getting it every spin, and also through Memory Match, where it has a low chance of spawning.",
     "usage": "",
     "description": "[Christmas 2025] When used in a Snowy biome, it triggers a special effect that transforms the biome into the Aurora biome.",
     "flags": [
       "fandom"
     ],
-    "effects": "Summons the Aurora biome."
+    "effects": "Summons the Aurora biome.",
+    "availability": "unavailable"
   },
   "Incense Burner": {
     "name": "Incense Burner",
     "category": "Tools",
     "thumbnail_url": "",
-    "how_to_get": "",
+    "how_to_get": "Obtained from the Quest Board",
     "usage": "",
     "description": "Using this item will install [Incense Burner] at your current location. Up to Five [Incense Burner]s can be installed on one server. Standing close to [Incense Burner] grants you [Incense]: +20% Luck",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Item Collector": {
     "name": "Item Collector",
@@ -1812,7 +1949,8 @@
       "2x Nautilus",
       "50x Magnetic",
       "100x Precious"
-    ]
+    ],
+    "availability": "available"
   },
   "Lucky Clover": {
     "name": "Lucky Clover",
@@ -1840,7 +1978,8 @@
     "recipe": "1x Aquamarine",
     "recipe_lines": [
       "1x Aquamarine"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Natita's Flask": {
     "name": "Natita's Flask",
@@ -1852,7 +1991,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Natita's Flask"
+    "effects": "Natita's Flask",
+    "availability": "unavailable"
   },
   "NPC Potion": {
     "name": "NPC Potion",
@@ -1864,7 +2004,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Transform"
+    "effects": "Transform",
+    "availability": "unavailable"
   },
   "One-time Biome Randomizer": {
     "name": "One-time Biome Randomizer",
@@ -1875,7 +2016,8 @@
     "description": "Biome Randomizer, but only server cooldown is affected and will disappear once used.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Popping Potion": {
     "name": "Popping Potion",
@@ -1893,23 +2035,25 @@
     "name": "Portable Crack",
     "category": "Tools",
     "thumbnail_url": "",
-    "how_to_get": "",
+    "how_to_get": "Obtained by claiming the \"The Limbo\" achievement reward.",
     "usage": "",
     "description": "Not to be confused with , an item with a similar name.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Portable Device": {
     "name": "Portable Device",
     "category": "Tools",
     "thumbnail_url": "",
-    "how_to_get": "",
+    "how_to_get": "Obtained from the Quest Board or from Fischl's shop.",
     "usage": "",
     "description": "Using this item will install [Portable Device] at your current location. Up to Five [Portable Device]s can be installed on one server. Standing close to [Portable Device] grants you [Tracking the location...]: +50% Luck",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Power Battery": {
     "name": "Power Battery",
@@ -1920,7 +2064,8 @@
     "description": "[Summer 2026]+ 500 Weapon Power This item can be used in Wepon Control Panel.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Pump King's Soul": {
     "name": "Pump King's Soul",
@@ -1931,7 +2076,8 @@
     "description": "\"Just having it gives me the Creeps.'",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Pump Token": {
     "name": "Pump Token",
@@ -1942,7 +2088,8 @@
     "description": "\"A horrible chill goes down your spine...\"",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Random Candy Giver": {
     "name": "Random Candy Giver",
@@ -1954,7 +2101,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Gives a random Candy"
+    "effects": "Gives a random Candy",
+    "availability": "unavailable"
   },
   "Random Egg": {
     "name": "Random Egg",
@@ -1967,7 +2115,8 @@
       "fandom"
     ],
     "effects": "Gives the player a random Egg upon usage.",
-    "drops": "Point Egg I — 15.00% Total; (All Unknown); Point Egg II — 15.00% Total; (All Unknown); Point Egg III — 15.00% Total; (All Unknown); Point Egg IV — 15.00% Total; (All Unknown); Point Egg V — 10.00%; Point Egg VI — 5.00%; ? Potion Egg — 3.00%; ??? Potion Egg — 2.00%; Hatch Egg — 34.81%; Royal Egg — 17.41%; Andromeda Egg — 4.53%; Angelic Egg — 2.16%; Blooming Egg — 1.98%; Forest Egg — 1.39%; The Egg of the Sky — 1.22%; Egg V2.0 — 0.80%; Dreamer Egg — 0.70%"
+    "drops": "Point Egg I — 15.00% Total; (All Unknown); Point Egg II — 15.00% Total; (All Unknown); Point Egg III — 15.00% Total; (All Unknown); Point Egg IV — 15.00% Total; (All Unknown); Point Egg V — 10.00%; Point Egg VI — 5.00%; ? Potion Egg — 3.00%; ??? Potion Egg — 2.00%; Hatch Egg — 34.81%; Royal Egg — 17.41%; Andromeda Egg — 4.53%; Angelic Egg — 2.16%; Blooming Egg — 1.98%; Forest Egg — 1.39%; The Egg of the Sky — 1.22%; Egg V2.0 — 0.80%; Dreamer Egg — 0.70%",
+    "availability": "unavailable"
   },
   "Random Rune Chest": {
     "name": "Random Rune Chest",
@@ -1980,7 +2129,8 @@
       "fandom"
     ],
     "effects": "Gives the player a random Rune upon usage.",
-    "drops": "Rune of Wind — 10%; Rune of Frost — 10%; Rune of Rainstorm — 10%; Rune of Corruption — 10%; Rune of Hell — 10%; Rune of Galaxy — 10%; Rune of Dust — 10%; Rune of Heaven — 10%; Rune of Nothing — 10%; Rune of Everything — 10%"
+    "drops": "Rune of Wind — 10%; Rune of Frost — 10%; Rune of Rainstorm — 10%; Rune of Corruption — 10%; Rune of Hell — 10%; Rune of Galaxy — 10%; Rune of Dust — 10%; Rune of Heaven — 10%; Rune of Nothing — 10%; Rune of Everything — 10%",
+    "availability": "available"
   },
   "Rudolph Potion": {
     "name": "Rudolph Potion",
@@ -1992,7 +2142,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Rudolph`s Blessing"
+    "effects": "Rudolph`s Blessing",
+    "availability": "unavailable"
   },
   "Shovel": {
     "name": "Shovel",
@@ -2004,7 +2155,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Used to dig sand tiles in the summer Sandbox."
+    "effects": "Used to dig sand tiles in the summer Sandbox.",
+    "availability": "unavailable"
   },
   "Singularity Catalyst": {
     "name": "Singularity Catalyst",
@@ -2024,7 +2176,8 @@
       "5x Orion",
       "5x Galaxy",
       "30x Comet"
-    ]
+    ],
+    "availability": "available"
   },
   "Snowflake": {
     "name": "Snowflake",
@@ -2036,7 +2189,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Snowflake"
+    "effects": "Snowflake",
+    "availability": "unavailable"
   },
   "Summer Medal 2025": {
     "name": "Summer Medal 2025",
@@ -2047,7 +2201,8 @@
     "description": "A certificate awarded to those who have reached level 100 in the Summer Season Pass of 2025.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Tear of the Goddess": {
     "name": "Tear of the Goddess",
@@ -2059,7 +2214,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Tear of the Goddess"
+    "effects": "Tear of the Goddess",
+    "availability": "unavailable"
   },
   "Tidal Shifter Potion": {
     "name": "Tidal Shifter Potion",
@@ -2071,7 +2227,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Tidal Shift"
+    "effects": "Tidal Shift",
+    "availability": "unavailable"
   },
   "Tutorial Potion": {
     "name": "Tutorial Potion",
@@ -2104,7 +2261,8 @@
       "10x Undefined",
       "10x Nihility"
     ],
-    "effects": "Shattered Heart"
+    "effects": "Shattered Heart",
+    "availability": "available"
   },
   "Winter Medal 2025": {
     "name": "Winter Medal 2025",
@@ -2115,7 +2273,8 @@
     "description": "The Winter Medal 2025 is an item added during the Winter Event. Upon completing Lime's fourth Christmas Quest, players will be awarded the Winter Medal 2025 which can then be subsequently exchanged for the Blossom: Frozen And Frigid aura.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Wish Stars": {
     "name": "Wish Stars",
@@ -2127,7 +2286,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Wishing Star"
+    "effects": "Wishing Star",
+    "availability": "unavailable"
   },
   "Wish Stocking": {
     "name": "Wish Stocking",
@@ -2139,7 +2299,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Summons Santa"
+    "effects": "Summons Santa",
+    "availability": "unavailable"
   },
   "Condensed Memory": {
     "name": "Condensed Memory",
@@ -2162,7 +2323,8 @@
       "70x Kyawthuite",
       "70x Twilight",
       "150x Jade"
-    ]
+    ],
+    "availability": "available"
   },
   "Conductor Pumpkin": {
     "name": "Conductor Pumpkin",
@@ -2174,7 +2336,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Allows you to spawn Sinister P. during Pumpkin Moon biome."
+    "effects": "Allows you to spawn Sinister P. during Pumpkin Moon biome.",
+    "availability": "unavailable"
   },
   "Gravekeeper Pumpkin": {
     "name": "Gravekeeper Pumpkin",
@@ -2186,7 +2349,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Allows you to spawn Sinister S. during Graveyard biome."
+    "effects": "Allows you to spawn Sinister S. during Graveyard biome.",
+    "availability": "unavailable"
   },
   "Hallow Point": {
     "name": "Hallow Point",
@@ -2198,7 +2362,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Currency used in Jack The Pumpkin's shop or to buy Halloween Packages."
+    "effects": "Currency used in Jack The Pumpkin's shop or to buy Halloween Packages.",
+    "availability": "unavailable"
   },
   "Scattered Condensed Memory": {
     "name": "Scattered Condensed Memory",
@@ -2209,7 +2374,8 @@
     "description": "It is as empty as the hearts that left you... ※Used for creating special summoning items... You can only have one at time.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Concert Ticket (Ado)": {
     "name": "Concert Ticket (Ado)",
@@ -2220,7 +2386,8 @@
     "description": "[Ado Concert] Presents you with a magnificent performance.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "VIP Concert Ticket (Ado)": {
     "name": "VIP Concert Ticket (Ado)",
@@ -2231,7 +2398,8 @@
     "description": "[Ado Concert] Presents you with a magnificent performance. \"Only for you.\"",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Heavenly Potion II": {
     "name": "Heavenly Potion II",
@@ -2242,7 +2410,8 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Fish?": {
     "name": "Fish?",
@@ -2253,7 +2422,8 @@
     "description": "Fish? is a miscellaneous yet important item that is obtained during Dave’s second quest; more specifically, it’s obtained by talking to Lime after asking her about the “Man in the Diver Helmet”, to which she gives the player the Fish? after a series of dialogue.; The Fish? item simply appears to be a grayscale fish with a fairly spiky back part, and most notably a giant head with the default Roblox smile. Said fish is sealed inside of a damp glass jar with a brown lid.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "available"
   },
   "Pumpkin Potion Chest": {
     "name": "Pumpkin Potion Chest",
@@ -2264,7 +2434,8 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Rare Pumpkin Potion Chest": {
     "name": "Rare Pumpkin Potion Chest",
@@ -2275,7 +2446,8 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Mega Pumpkin Potion Chest": {
     "name": "Mega Pumpkin Potion Chest",
@@ -2286,7 +2458,8 @@
     "description": "",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Blood Pack": {
     "name": "Blood Pack",
@@ -2298,7 +2471,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Blood Drain +"
+    "effects": "Blood Drain +",
+    "availability": "unavailable"
   },
   "Thunder Cookie": {
     "name": "Thunder Cookie",
@@ -2309,7 +2483,8 @@
     "description": "The Thunder Cookie is an item that was added in the Halloween 2025 Part Two Update. It is used for Lime's first Halloween 2025 Quest where Lime gets Jake into eating the cookie and gets electrocuted.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Bubble Ball": {
     "name": "Bubble Ball",
@@ -2320,7 +2495,8 @@
     "description": "The Bubble Ball is an item that was added on the Halloween 2025 Part Two Update. It is used for Lime's second Halloween 2025 Quest where it is thrown on Fischl, trapping her inside it for a bit of time.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Constellation Hologram": {
     "name": "Constellation Hologram",
@@ -2331,7 +2507,8 @@
     "description": "The Constellation Hologram is an item that was added on the Halloween 2025 Part Two Update. It is used for Lime's third Halloween 2025 Quest where it is gifted to Stella. After gifting it to Stella, the player can receive the Candy Corn effect, which gives +75,000 luck for one roll.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Boost Module V1": {
     "name": "Boost Module V1",
@@ -2343,7 +2520,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Increases the weapon's power by 20%."
+    "effects": "Increases the weapon's power by 20%.",
+    "availability": "unavailable"
   },
   "Boost Module V2": {
     "name": "Boost Module V2",
@@ -2355,7 +2533,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Increases the weapon's power by 40%."
+    "effects": "Increases the weapon's power by 40%.",
+    "availability": "unavailable"
   },
   "Boost Module V3": {
     "name": "Boost Module V3",
@@ -2367,7 +2546,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Increases the weapon's power by 60%."
+    "effects": "Increases the weapon's power by 60%.",
+    "availability": "unavailable"
   },
   "Boost Module V4": {
     "name": "Boost Module V4",
@@ -2379,7 +2559,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Increases the weapon's power by 80%."
+    "effects": "Increases the weapon's power by 80%.",
+    "availability": "unavailable"
   },
   "Soul-Scooping Shovel": {
     "name": "Soul-Scooping Shovel",
@@ -2390,7 +2571,8 @@
     "description": "Rest this shovel on your shoulder and swing it at grave robbers, just like Sinister S. does. (Consume this item to obtain an Aura. This feature will be enabled in the Part 2 update.)",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Baton of Ruin": {
     "name": "Baton of Ruin",
@@ -2401,7 +2583,8 @@
     "description": "TBA",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Miracle Rose": {
     "name": "Miracle Rose",
@@ -2413,7 +2596,8 @@
     "flags": [
       "fandom"
     ],
-    "effects": "Miracle Rose"
+    "effects": "Miracle Rose",
+    "availability": "available"
   },
   "Sea Pearl": {
     "name": "Sea Pearl",
@@ -2446,7 +2630,8 @@
     "description": "The Snowman is an item that was added on the Christmas 2025 update. It is received after completing Lime's second quest, along with 750 Snowflakes. After obtaining it, the player can use it once every 2 hours for 250 Snowflakes.; The Snowman is a white snowman with twigs for arms, black buttons, and with melted snow on the ground with a twig. He has a smile on his face.; After obtaining the Snowman, the player must wait 2 hours to use it for 250 Snowflakes.",
     "flags": [
       "fandom"
-    ]
+    ],
+    "availability": "unavailable"
   },
   "Raging Gale Drive": {
     "name": "Raging Gale Drive",

@@ -2482,14 +2482,27 @@
     "category": "concert",
     "spawn_chance": "",
     "duration": "",
-    "how_to_get": "",
-    "description": "",
+    "how_to_get": "うっせぇわ is a collaboration biome from the Ado's Takeover event.",
+    "description": "うっせぇわ is a collaboration biome from the Ado's Takeover event. It can be summoned with a Concert Ticket (Ado), VIP Concert Ticket (Ado) or during one of the global concert events. A cutscene is played upon the biome spawning with the title of the song being displayed on the middle of the screen. During the biome, the stage screens will play the respective music video which can be found [ here]. The colors of the map change to a Starfall-like appearance with the rocks being colored red while a visualizer surrounds the entire island and multiple light beams coming from the ground appear. Blue and red lines cover the map with the effects following the flow of the song while a giant sawblade-like object appearing behind the stage that changes colors between red and blue according to the song. うっせぇわ has 1 exclusive aura",
     "breakthrough_multiplier": null,
-    "native_auras": [],
+    "native_auras": [
+      {
+        "name": "Usseewa",
+        "native_rarity": 43000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      }
+    ],
     "image_file": "Usseewa.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Biomes#Event_Biomes",
     "display_name": "Usseewa",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Usseewa.gif"
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Usseewa.gif",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E3%81%86%E3%81%A3%E3%81%9B%E3%81%87%E3%82%8F.mp3",
+    "music_file": "Ado - うっせぇわ.mp3",
+    "exclusive_auras": [
+      "Usseewa"
+    ]
   },
   "唱": {
     "name": "唱",
@@ -2498,14 +2511,27 @@
     "category": "concert",
     "spawn_chance": "",
     "duration": "",
-    "how_to_get": "",
-    "description": "",
+    "how_to_get": "唱 is a collaboration biome from the Ado's Takeover event.",
+    "description": "唱 is a collaboration biome from the Ado's Takeover event. It can be summoned with a Concert Ticket (Ado), VIP Concert Ticket (Ado) or during one of the global concert events. A cutscene is played upon the biome spawning with the title of the song being displayed on the middle of the screen. During the biome, the stage screens will play the respective music video which can be found [ here]. The map changes to have a golden fog with the ground and trees being colored black while the leaves glow a golden yellow color. Behind the stage appears three circles that pulsate to the beat of the music with extra effects appearing as the song progresses. 唱 has 1 exclusive aura",
     "breakthrough_multiplier": null,
-    "native_auras": [],
+    "native_auras": [
+      {
+        "name": "Show",
+        "native_rarity": 28000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      }
+    ],
     "image_file": "Show.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Biomes#Event_Biomes",
     "display_name": "Show",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Show.gif"
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Show.gif",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E5%94%B1.mp3",
+    "music_file": "Ado - 唱.mp3",
+    "exclusive_auras": [
+      "Show"
+    ]
   },
   "ビバリウム": {
     "name": "ビバリウム",
@@ -2514,14 +2540,27 @@
     "category": "concert",
     "spawn_chance": "",
     "duration": "",
-    "how_to_get": "",
-    "description": "",
+    "how_to_get": "ビバリウム is a collaboration biome from the Ado's Takeover event.",
+    "description": "ビバリウム is a collaboration biome from the Ado's Takeover event. It can be summoned with a Concert Ticket (Ado), VIP Concert Ticket (Ado) or during one of the global concert events. A cutscene is played upon the biome spawning with the title of the song being displayed on the middle of the screen. During the biome, the stage screens will play the respective music video which can be found [ here]. The map changes to a Starfall-like theme with blue fog with objects floating high in the sky and patches of blue flowers can be seen scattered around the island. A giant wire holding clothes that covers half the island can be seen with many effects following the song and words appear on every player's screen at one part of the song. ビバリウム has 1 exclusive aura",
     "breakthrough_multiplier": null,
-    "native_auras": [],
+    "native_auras": [
+      {
+        "name": "Vivarium",
+        "native_rarity": 20500,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      }
+    ],
     "image_file": "Vivarium.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Biomes#Event_Biomes",
     "display_name": "Vivarium",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Vivarium.gif"
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Vivarium.gif",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E3%83%93%E3%83%90%E3%83%AA%E3%82%A6%E3%83%A0.mp3",
+    "music_file": "Ado - ビバリウム.mp3",
+    "exclusive_auras": [
+      "Vivarium"
+    ]
   },
   "踊": {
     "name": "踊",
@@ -2530,14 +2569,27 @@
     "category": "concert",
     "spawn_chance": "",
     "duration": "",
-    "how_to_get": "",
-    "description": "",
+    "how_to_get": "踊 is a collaboration biome from the Ado's Takeover event.",
+    "description": "踊 is a collaboration biome from the Ado's Takeover event. It can be summoned with a Concert Ticket (Ado), VIP Concert Ticket (Ado) or during one of the global concert events. A cutscene is played upon the biome spawning with the title of the song being displayed on the middle of the screen. During the biome, the stage screens will play the respective music video which can be found [ here]. The map changes to where the leaves are colored a yellowish-brown and ground colored black as six TV screens appear behind the stage along with four cameras being held up by a pair of propellers each and a music visualizer surrounding the entire island. During the later parts of the song, broken TVs appear high in the sky as the four cameras become damaged. 踊 has 1 exclusive aura",
     "breakthrough_multiplier": null,
-    "native_auras": [],
+    "native_auras": [
+      {
+        "name": "Odo",
+        "native_rarity": 24000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      }
+    ],
     "image_file": "Odo.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Biomes#Event_Biomes",
     "display_name": "Odo",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Odo.gif"
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Odo.gif",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E8%B8%8A.mp3",
+    "music_file": "Ado - 踊.mp3",
+    "exclusive_auras": [
+      "Odo"
+    ]
   },
   "MONSTRUO": {
     "name": "MONSTRUO",
@@ -2546,13 +2598,26 @@
     "category": "concert",
     "spawn_chance": "",
     "duration": "",
-    "how_to_get": "",
-    "description": "",
+    "how_to_get": "モンストロ is a collaboration biome from the Ado's Takeover event.",
+    "description": "モンストロ is a collaboration biome from the Ado's Takeover event. It can be summoned with a Concert Ticket (Ado), VIP Concert Ticket (Ado) or during one of the global concert events. A cutscene is played upon the biome spawning with the title of the song being displayed on the middle of the screen. During the biome, the stage screens will play the respective music video which can be found [ here]. The map changes in theme with the leaves of the trees having a spiky effect that pulses to the beat of the song and the colors following the flow of the song. Multiple TV screens can also be seen around the island's ground and on both sides of the island along with a car on the right side of the stage. The music's lyrics appear on both the TV screens, sometimes the player's screen, and high above at the back of the stage. Two lines of the words \"WAKE UP MONSTRUO\" with a checkerboard pattern spin around the entire island. モンストロ has 1 exclusive aura",
     "breakthrough_multiplier": null,
-    "native_auras": [],
+    "native_auras": [
+      {
+        "name": "Monstruo",
+        "native_rarity": 19000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": false
+      }
+    ],
     "image_file": "Monstruo.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Biomes#Event_Biomes",
     "display_name": "Monstruo",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Monstruo.gif"
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Monstruo.gif",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E3%83%A2%E3%83%B3%E3%82%B9%E3%83%88%E3%83%AD.mp3",
+    "music_file": "Ado - モンストロ.mp3",
+    "exclusive_auras": [
+      "Monstruo"
+    ]
   }
 }

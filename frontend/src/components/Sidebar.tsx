@@ -9,6 +9,7 @@ interface SidebarProps {
 import { useGlitchText } from "../hooks/useGlitchText";
 import { useEffect, useRef } from "react";
 import { useT } from "../i18n";
+import { isLinuxDesktop } from "../utils/desktop";
 import endsolIcon from "../assets/endsol-macro.svg";
 
 const SidebarItem = ({
@@ -51,36 +52,7 @@ const SidebarItem = ({
   );
 };
 
-const navItems = [
-  { section: "General" },
-  { id: "notice", label: "Notice", icon: "📋" },
-  { id: "webhook", label: "Webhook", icon: "🔗" },
-  { id: "stats", label: "Stats", icon: "📊" },
-  { id: "status", label: "Status", icon: "⚙️" },
-  { section: "Macro Settings" },
-  { id: "misc", label: "Automated Actions", icon: "🤖" },
-  { id: "calibrations", label: "Macro Calibrations", icon: "🎯" },
-  { id: "remoteaccess", label: "Remote Control", icon: "🔑" },
-  { section: "Main Features" },
-  { id: "fishing", label: "Fishing", icon: "🎣" },
-  { id: "merchant", label: "Merchant", icon: "🎭" },
-  { id: "autopopbuff", label: "Auto Pop Buff", icon: "🧪" },
-  { id: "auras", label: "Auras", icon: "✨" },
-  { id: "movements", label: "Movements", icon: "🗺️" },
-  { id: "custompaths", label: "Custom Functions", icon: "🛤️" },
-  { id: "potioncraft", label: "Potion Crafting", icon: "🧪" },
-  { id: "jakecraft", label: "Auto Jake Craft", icon: "⚒️" },
-  { id: "otherfeatures", label: "Other Features", icon: "🔧" },
-  { id: "multiinstances", label: "Multiple-Instances", icon: "🖥️", disabled: false },
-  { id: "customization", label: "Discord Webhook Customization", icon: "🔧" },
-  { id: "panelcustomization", label: "Panel Customization", icon: "🎨" },
-  { section: "Others" },
-  { id: "solbook", label: "Sol’s Book", icon: "📚" },
-  { id: "solsim", label: "Sol’s Sim", icon: "🎲" },
-  { id: "instructions", label: "Instructions", icon: "📖" },
-  { id: "credits", label: "Credits", icon: "💜" },
-  { id: "donations", label: "Donations <3", icon: "💎" },
-];
+import { navItems } from "../data/navigation";
 
 export default function Sidebar({
   activeTab,
@@ -153,6 +125,7 @@ export default function Sidebar({
 
       <div className="sidebar-nav" ref={navRef}>
         {navItems.map((item, i) => {
+          if (isLinuxDesktop && item.id === "multiinstances") return null;
           if ("section" in item && item.section) {
             return (
               <div key={`s-${i}`} className="sidebar-section-label">

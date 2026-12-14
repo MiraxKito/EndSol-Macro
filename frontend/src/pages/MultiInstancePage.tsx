@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import { useT } from "../i18n";
 import ToggleSwitch from "../components/ToggleSwitch";
-import { moveWebhookJoinRestriction, updateWebhookJoinRestriction } from "../utils/webhookGuard";
+import { isDiscordWebhookUrl, moveWebhookJoinRestriction, updateWebhookJoinRestriction } from "../utils/webhookGuard";
 import AccountActivity from "./AccountActivity";
 import "./MultiInstancePage.css";
 
@@ -48,8 +48,8 @@ type LauncherState = {
 
 const initial: MultiState = { enabled: false, provider: "EndSol built-in", windows: [], window_count: 0, statistics_enabled: true, capabilities: {} };
 
-export default function MultiInstancePage() {
-  const { config, saveConfig } = useConfig();
+export default function MultiInstancePage({ active = true }: { active?: boolean } = {}) {
+  const { config, saveConfig, refreshConfig } = useConfig();
   const t = useT();
   const [state, setState] = useState<MultiState>(initial);
   const [launcher, setLauncher] = useState<LauncherState>({});
@@ -64,20 +64,45 @@ export default function MultiInstancePage() {
   // reporting the PID (or for at most 20 s if the close was refused).
   const [closingAt, setClosingAt] = useState<Record<number, number>>({});
   const api = window.pywebview?.api;
+  const request = useRef(0);
   const refresh = useCallback(async () => {
-    try { if (api?.get_multi_instance_state) setState(await api.get_multi_instance_state() as MultiState); }
-    catch (error) { setMessage(String(error)); }
-    try { if (api?.launcher_get_state) setLauncher(await api.launcher_get_state() as LauncherState); }
-    catch { /* launcher state is best-effort */ }
+    const id = ++request.current;
+    try {
+      const current = await api?.get_multi_instance_state?.();
+      if (id !== request.current) return;
+      if (current) setState(current as MultiState);
+    } catch (error) {
+      if (id === request.current) setMessage(String(error));
+    }
+    try {
+      const current = await api?.launcher_get_state?.();
+      if (id === request.current && current) setLauncher(current as LauncherState);
+    } catch { /* Launcher state is optional. */ }
   }, [api]);
-  useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 2000); return () => window.clearInterval(timer); }, [refresh]);
+  useEffect(() => {
+    if (!active) return;
+    let pending = false;
+    const poll = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try { await refresh(); } finally { pending = false; }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 2000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      request.current++;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [active, refresh]);
   const toggle = async (enabled: boolean) => {
     try {
       if (!api?.set_multi_instance_enabled) { setMessage(t("API bridge is not ready yet — wait a second and try again.")); return; }
       const result = await api.set_multi_instance_enabled(enabled);
       if (!result?.success) { setMessage(result?.error || t("Failed to toggle mode.")); return; }
       setState((prev) => ({ ...prev, enabled }));
-      if (config) await saveConfig({ ...config, multiple_instances_enabled: enabled });
+      await refreshConfig();
       setMessage(enabled ? t("Mode enabled. The full detector runs on the main window; secondary windows get Anti-AFK and alerts while the macro is active.") : t("Mode disabled. Normal single-window macro is available again."));
       await refresh();
     } catch (error) {
@@ -89,7 +114,7 @@ export default function MultiInstancePage() {
       if (!api?.set_multi_instance_main) { setMessage(t("API bridge is not ready yet — wait a second and try again.")); return; }
       const result = await api.set_multi_instance_main(pid);
       if (!result?.success) { setMessage(result?.error || t("Failed to set the main window.")); return; }
-      if (config) await saveConfig({ ...config, multi_instance_main_pid: pid });
+      await refreshConfig();
       setMessage(pid ? t("Main window set to PID") + " " + pid + "." : t("Main window set to automatic."));
       await refresh();
     } catch (error) {
@@ -156,13 +181,19 @@ export default function MultiInstancePage() {
     } catch (error) { setMessage(String(error)); }
   };
   const time = state.last_action?.at ? new Date(state.last_action.at * 1000).toLocaleTimeString() : "—";
-  // Re-render every second while a launch is pending so the 60 s timeout
-  // re-enables the button on time.
   useEffect(() => {
-    if (Object.keys(launchingAt).length === 0 && Object.keys(closingAt).length === 0) return;
-    const timer = window.setInterval(() => { setLaunchingAt((prev) => ({ ...prev })); setClosingAt((prev) => ({ ...prev })); }, 1000);
+    if (!active) return;
+    const prune = <T extends Record<string, number>>(pending: T, ms: number) => {
+      const live = Object.entries(pending).filter(([,at]) => Date.now() - at < ms);
+      return live.length === Object.keys(pending).length ? pending : Object.fromEntries(live) as T;
+    };
+    if (!Object.keys(launchingAt).length && !Object.keys(closingAt).length) return;
+    const timer = window.setInterval(() => {
+      setLaunchingAt(prev => prune(prev, 60000));
+      setClosingAt(prev => prune(prev, 20000));
+    }, 1000);
     return () => window.clearInterval(timer);
-  }, [launchingAt, closingAt]);
+  }, [active, launchingAt, closingAt]);
   const updateConfig = (key: string, value: unknown) => {
     if (config) void saveConfig({ ...config, [key]: value });
   };
@@ -221,17 +252,17 @@ export default function MultiInstancePage() {
             <p>{t("Close all Roblox Player instances, press Add account, then join a game from the browser already signed into that account.")}</p>
           </div>
         </div>
-        {accounts.length ? <div className="window-list">{accounts.map((acc) => { const isRunning = runningAccounts.has(acc.username); const launchTs = launchingAt[acc.username]; const isLaunching = !!launchTs && Date.now() - launchTs < 60000 && !isRunning; const busy = isRunning || isLaunching || accountSetupActive; return <div className="window-row" key={acc.username}><span className="window-order">@</span><div><b>{acc.username}</b><small>{acc.added_at ? t("Added") + " " + acc.added_at : ""}{isRunning ? " · " + t("running") : ""}</small></div><div className="account-actions"><label className="own-server-toggle" title={t("Launch this account into its own private server instead of the Webhook link")}><input type="checkbox" checked={!!acc.own_server} onChange={(e) => void setOwnServer(acc.username, e.target.checked)} />{t("Own Server")}</label><button className={"btn" + (isRunning ? " btn-accent" : "")} disabled={busy} title={isRunning ? t("This account already has a running client") : undefined} onClick={() => void launchAccount(acc.username)}>{isRunning ? t("Running") : t("Launch")}</button><button className="account-remove" aria-label={t("Remove the stored session") + " @" + acc.username} onClick={() => void removeAccount(acc.username)} title={t("Remove the stored session")}>✕</button></div></div>; })}</div> : <div className="empty-state">{t("No accounts stored yet — add one below.")}</div>}
+        {accounts.length ? <div className="window-list">{accounts.map((acc) => { const isRunning = runningAccounts.has(acc.username); const launchTs = launchingAt[acc.username]; const isLaunching = !!launchTs && Date.now() - launchTs < 60000 && !isRunning; const busy = isRunning || isLaunching || accountSetupActive; return <div className="window-row" key={acc.username}><span className="window-order">@</span><div><b>{acc.username}</b><small>{acc.added_at ? t("Added") + " " + acc.added_at : ""}{isRunning ? " · " + t("running") : ""}</small></div><div className="account-actions">{state.enabled && <><label className="own-server-toggle" title={t("Launch this account into its own private server instead of the Webhook link")}><input type="checkbox" checked={!!acc.own_server} onChange={(e) => void setOwnServer(acc.username, e.target.checked)} />{t("Own Server")}</label><button className={"btn" + (isRunning ? " btn-accent" : "")} disabled={busy} title={isRunning ? t("This account already has a running client") : undefined} onClick={() => void launchAccount(acc.username)}>{isRunning ? t("Running") : t("Launch")}</button></>}<button className="account-remove" aria-label={t("Remove the stored session") + " @" + acc.username} onClick={() => void removeAccount(acc.username)} title={t("Remove the stored session")}>✕</button></div></div>; })}</div> : <div className="empty-state">{t("No accounts stored yet — add one below.")}</div>}
         <div className="alert-config-row" style={{ alignItems: "center" }}>
           {launcher.login_active
             ? <><span className="form-hint" style={{ margin: 0 }}>{t(launcher.login_status || "Waiting for Roblox Player. Launch from your signed-in browser and join a game.")}</span><button className="btn btn-secondary" onClick={() => void cancelLogin()}>{t("Cancel")}</button></>
-            : <button className="btn" disabled={startingLogin} onClick={() => void startLogin()}>{t("Add account")}</button>}
+            : state.enabled && <button className="btn" disabled={startingLogin} onClick={() => void startLogin()}>{t("Add account")}</button>}
         </div>
         {launcher.login_status && !launcher.login_active && <p className="form-hint">{t(launcher.login_status)}{launcher.login_username ? ` @${launcher.login_username}` : ""}</p>}
-        <p className="muted">{t("Launches join the private server link from the Webhook page. Without it the client opens at the home screen.")}</p>
+        {state.enabled && <p className="muted">{t("Launches join the private server link from the Webhook page. Without it the client opens at the home screen.")}</p>}
         {launcher.last_launched && <p className="form-hint">{t("Last launch")}: {launcher.last_launched}</p>}
       </div>
-      <div className="card">
+      {state.enabled && <div className="card">
         <div className="card-header">
           <div className="card-icon">🔍</div>
           <div>
@@ -269,10 +300,10 @@ export default function MultiInstancePage() {
             </div>
           </div>;
         })}</div> : <div className="empty-state">{t("No Roblox windows detected. Launch an instance above or start Roblox manually.")}</div>}
-      </div>
+      </div>}
     </div>
-    <AccountActivity accounts={accounts} />
-    <details className="card multi-advanced">
+    {active && <AccountActivity accounts={accounts} />}
+    {state.enabled && <details className="card multi-advanced">
       <summary>{t("Advanced settings")}</summary>
       <p className="muted">{t("Locks")}: {launcher.mutex_held ? "✓ " + t("Roblox singleton lock active") : (launcher.mutex_note || "—")} · {launcher.cookie_lock_held ? "✓ " + t("cookie file locked") : (launcher.cookie_lock_note || "—")}</p>
       <div className="card">
@@ -283,13 +314,17 @@ export default function MultiInstancePage() {
             <p>{t("A separate webhook for multi-instance status: when the mode is running and how many windows it tracks (start, windows opened/closed, stop). Leave empty to reuse your main webhook list.")}</p>
           </div>
         </div>
-        <div className="alert-config-row"><label><span>{t("Webhook URL")}</span><input type="text" placeholder="https://discord.com/api/webhooks/..." value={dedicatedWebhook} onChange={(e) => updateDedicatedWebhook(e.target.value)} /></label></div>
-        <ToggleSwitch label={t("Join Server only for rare biomes")} disabled={!dedicatedWebhook.trim()}
-          checked={joinRestrictions.includes(dedicatedWebhook.trim())}
-          onChange={(value) => updateConfig("webhook_rare_join_only_urls", updateWebhookJoinRestriction(joinRestrictions, dedicatedWebhook, value))} />
-        <ToggleSwitch label={t("Enabled")} disabled={!dedicatedWebhook.trim()}
-          checked={!!dedicatedWebhook.trim() && !disabledUrls.includes(dedicatedWebhook.trim())}
-          onChange={(value) => updateConfig("webhook_disabled_urls", updateWebhookJoinRestriction(disabledUrls, dedicatedWebhook, !value))} />
+        <div className="alert-config-row"><label><span>{t("Webhook URL")}</span><input type="password" autoComplete="off" placeholder="https://discord.com/api/webhooks/..." value={dedicatedWebhook} onChange={(e) => updateDedicatedWebhook(e.target.value)} /></label></div>
+        {dedicatedWebhook.trim() && !isDiscordWebhookUrl(dedicatedWebhook) && <p role="alert" style={{ color: "var(--warning)" }}>
+          {t("Not a Discord webhook URL. EndSol skips this address.")}
+        </p>}
+        {dedicatedWebhook.trim() && <>
+          <ToggleSwitch label={t("Enabled")} checked={!disabledUrls.includes(dedicatedWebhook.trim())}
+            onChange={(value) => updateConfig("webhook_disabled_urls", updateWebhookJoinRestriction(disabledUrls, dedicatedWebhook, !value))} />
+          {!disabledUrls.includes(dedicatedWebhook.trim()) && <ToggleSwitch label={t("Join Server only for rare biomes")}
+            checked={joinRestrictions.includes(dedicatedWebhook.trim())}
+            onChange={(value) => updateConfig("webhook_rare_join_only_urls", updateWebhookJoinRestriction(joinRestrictions, dedicatedWebhook, value))} />}
+        </>}
       </div>
       <div className="card">
         <div className="card-header">
@@ -322,6 +357,6 @@ export default function MultiInstancePage() {
         <p className="runtime-line">{t("Last action")}: <b>{state.last_action?.status || t("No actions yet")}</b>
           {" / "}{t("Reason")}: {state.last_action?.reason || "-"}{" / "}{t("Time")}: {time}</p>
       </div>
-    </details>
+    </details>}
   </main>;
 }

@@ -146,6 +146,7 @@ export default function PotionCraftPage() {
                     />
                 </div>
 
+                {!enableCrafting && <p className="form-hint">{t("Choose a recipe or enter a potion name, then enable Auto Craft.")}</p>}
                 <ToggleSwitch
                     label="Simple crafting mode"
                     description={t("Select a potion by name and use the calibrated crafting buttons.")}
@@ -178,40 +179,42 @@ export default function PotionCraftPage() {
                     </div>
                 )}
 
-                <div className="form-group">
-                    <label className="form-label">Crafting occupancy</label>
-                    <select
-                        className="form-input"
-                        value={occupancy}
-                        onChange={(e) => { saveConfig("potion_occupancy", e.target.value); }}
-                    >
-                        <option value="full">Full — craft non-stop while the macro runs</option>
-                        <option value="partial">Scheduled — walk to the station and craft on a timer</option>
-                    </select>
-                </div>
-
-                {occupancy === "partial" && (
-                    <div style={{ display: "flex", gap: "12px" }}>
-                        <div className="form-group" style={{ flex: 1 }}>
-                            <label className="form-label">Session interval (minutes)</label>
-                            <input
-                                type="number"
-                                className="form-input"
-                                value={partialInterval}
-                                onChange={(e) => { const n = parseInt(e.target.value) || 60; saveConfig("potion_partial_interval_min", n); }}
-                            />
-                        </div>
-                        <div className="form-group" style={{ flex: 1 }}>
-                            <label className="form-label">Crafting time per session (minutes)</label>
-                            <input
-                                type="number"
-                                className="form-input"
-                                value={partialDuration}
-                                onChange={(e) => { const n = parseInt(e.target.value) || 10; saveConfig("potion_partial_duration_min", n); }}
-                            />
-                        </div>
+                {enableCrafting && <>
+                    <div className="form-group">
+                        <label className="form-label">Crafting occupancy</label>
+                        <select
+                            className="form-input"
+                            value={occupancy}
+                            onChange={(e) => { saveConfig("potion_occupancy", e.target.value); }}
+                        >
+                            <option value="full">Full — craft non-stop while the macro runs</option>
+                            <option value="partial">Scheduled — walk to the station and craft on a timer</option>
+                        </select>
                     </div>
-                )}
+
+                    {occupancy === "partial" && (
+                        <div style={{ display: "flex", gap: "12px" }}>
+                            <div className="form-group" style={{ flex: 1 }}>
+                                <label className="form-label">Session interval (minutes)</label>
+                                <input
+                                    type="number"
+                                    className="form-input"
+                                    value={partialInterval}
+                                    onChange={(e) => { const n = parseInt(e.target.value) || 60; saveConfig("potion_partial_interval_min", n); }}
+                                />
+                            </div>
+                            <div className="form-group" style={{ flex: 1 }}>
+                                <label className="form-label">Crafting time per session (minutes)</label>
+                                <input
+                                    type="number"
+                                    className="form-input"
+                                    value={partialDuration}
+                                    onChange={(e) => { const n = parseInt(e.target.value) || 10; saveConfig("potion_partial_duration_min", n); }}
+                                />
+                            </div>
+                        </div>
+                    )}
+                </>}
 
                 {craftMode === "recording" && (
                 <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "12px" }}>
@@ -224,7 +227,7 @@ export default function PotionCraftPage() {
                 </div>
                 )}
 
-                {craftMode === "simple" && (
+                {enableCrafting && craftMode === "simple" && (
                     <div style={{ border: "1px solid var(--border-color)", borderRadius: 6, padding: "12px", marginBottom: "12px" }}>
                         <label className="form-label">{t("Auto button target")}</label>
                         <select
@@ -267,8 +270,7 @@ export default function PotionCraftPage() {
 
             </div>
 
-            {/* Switching Section */}
-            <div style={{ position: "relative", border: "1px solid var(--border-color)", padding: "20px", background: "var(--card-bg)" }}>
+            {enableCrafting && <div className="card">
                 <div className="corner-bracket tl"></div>
                 <div className="corner-bracket tr"></div>
                 <div className="corner-bracket bl"></div>
@@ -359,7 +361,7 @@ export default function PotionCraftPage() {
                 </div>
                 </>}
 
-            </div>
+            </div>}
         </div>
     );
 }

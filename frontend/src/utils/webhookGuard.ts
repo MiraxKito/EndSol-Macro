@@ -1,3 +1,8 @@
+// Same accepted endpoints as biome_tracker.config.is_discord_webhook_url.
+export function isDiscordWebhookUrl(value: string) {
+    return /^https:\/\/(?:discordapp\.com|(?:canary\.|ptb\.)?discord\.com)\/api\/(?:v[0-9]+\/)?webhooks\/[0-9]+\/(?!\.{1,2}(?:\/|\?|$))[a-zA-Z0-9_.-]+\/?(?:\?[^\s#\\]*)?$/i.test(value.trim());
+}
+
 const WEBHOOK_PATTERNS = [
     /discord\.com\/api\/webhooks/i,
     /discordapp\.com\/api\/webhooks/i,
@@ -11,7 +16,7 @@ export function looksLikeWebhookUrl(value: string): boolean {
 
 export function getWebhookWarning(value: string, fieldName: string): string | null {
     if (!looksLikeWebhookUrl(value)) return null;
-    return `This look like a Discord webhook URL! This field is for your ${fieldName}, not your webhook link (son im crine)`;
+    return `This looks like a Discord webhook URL. Use the ${fieldName} field for Roblox only.`;
 }
 
 export function updateWebhookJoinRestriction(restricted: string[], url: string, rareOnly: boolean): string[] {

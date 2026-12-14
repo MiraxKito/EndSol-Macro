@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 from typing import Any
 
 
@@ -43,6 +44,9 @@ def _roblox_hwnds() -> list[int]:
 
 def get_client_rect_screen(hwnd: int | None = None) -> tuple[int, int, int, int] | None:
     """Return Roblox client area as screen x, y, width, height."""
+    if sys.platform == "linux":
+        from ports.linux.inputs import win32gui
+        return win32gui.client_rect(hwnd)
     if os.name != "nt":
         return None
     try:
@@ -95,6 +99,9 @@ def valid_client_region(region, rect, *, minimum=(1, 1)) -> bool:
 
 
 def screenshot_region(region):
+    if sys.platform == "linux":
+        from ports.linux.inputs import pyautogui
+        return pyautogui.screenshot(region=region)
     import pyautogui
 
     x, y, width, height = map(int, region)
@@ -154,6 +161,9 @@ def preset_reference_rect(preset: dict[str, Any]) -> tuple[int, int, int, int] |
 
 def capture_roblox_client(hwnd):
     """Capture only the known client HWND; never fall back to desktop pixels."""
+    if sys.platform == "linux" and hwnd:
+        from ports.linux.inputs import win32gui
+        return win32gui.capture_client(hwnd)
     if not hwnd or os.name != "nt":
         return None
     try:

@@ -2,6 +2,7 @@ import asyncio
 from .field_input import select_field_text
 from .base_support import *
 from .defaults import DEFAULT_CONFIG
+from .rejoin_schedule import schedule_key, valid_rejoin_destination
 from .coordinates import get_client_rect_screen, screenshot_region, valid_client_point, valid_client_region
 from .merchant import (
     MERCHANT_ALERT_COOLDOWN, merchant_arrivals, merchant_dialogue_name, merchant_item_name,
@@ -52,7 +53,12 @@ class ActionsMixin:
     def extract_text_winocr(self, region, *, screenshot=None, preserve_lines=False, language="en"):
         try:
             if screenshot is None:
+                hwnd = win32gui.GetForegroundWindow()
+                if not self.is_roblox_focused() or not valid_client_region(region, get_client_rect_screen(hwnd)):
+                    return ""
                 screenshot = screenshot_region(region)
+                if hwnd != win32gui.GetForegroundWindow():
+                    return ""
             pil_image = screenshot.convert("RGB")
 
             ocr_lock = getattr(self, "_easyocr_lock", None)
@@ -257,8 +263,12 @@ class ActionsMixin:
         try:
             if not getattr(self, "detection_running", False):
                 return {"success": False, "reason": "Macro is not started — press Start first."}
-            if not manual and not self.config.get("collect_daily_event_checkin", False):
-                return {"success": False, "reason": "Daily Rewards automation is disabled."}
+            if not manual:
+                if not self.config.get("collect_daily_event_checkin", False):
+                    return {"success": False, "reason": "Daily Rewards automation is disabled."}
+                today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                if self.config.get("daily_event_claimed_date") == today:
+                    return {"success": False, "reason": "Daily Rewards already claimed today."}
             # The claim clicks the popup and steals focus; on the loading
             # screen or the menu there is nothing to claim.
             if not self._game_ready_for_actions():
@@ -362,8 +372,6 @@ class ActionsMixin:
         self.save_config()
 
     def _get_update_api_url(self):
-        # Auto-update disabled — original Coteab repo URL removed.
-        # To re-enable, set ENDSOL_UPDATE_API_URL env var to your own repo.
         return os.environ.get("ENDSOL_UPDATE_API_URL", "")
 
     def _normalize_version(self, value):
@@ -395,7 +403,8 @@ class ActionsMixin:
         installed = [self._release_order(current_ver), self._release_order(current_release_tag)]
         if candidate is None or any(order is None for order in installed):
             return False
-        return candidate > max(installed) and not self._release_already_applied(tag)
+        # Earlier builds saved the tag before the new EXE even started.
+        return candidate > max(installed)
 
     def _available_update(self):
         release = self._fetch_latest_release()
@@ -406,29 +415,6 @@ class ActionsMixin:
             return None
         _, url = self._pick_update_exe_asset(release)
         return {"version": tag, "url": url} if url else None
-
-    def _release_already_applied(self, version):
-        """True when this exact release was already installed.
-
-        The macro version and the release tag are two different things: a
-        fix release can ship under a new tag ("v1.1.1-fix") while the macro
-        itself keeps its version ("v1.1.1"). Comparing only the macro
-        version would then show the update prompt forever, because the two
-        never become equal. The tag of the applied release is stored in the
-        config instead, so the prompt appears once per release.
-        """
-        if not version:
-            return False
-        applied = ""
-        try:
-            cfg = getattr(self, "config", None)
-            if isinstance(cfg, dict):
-                applied = str(cfg.get("last_applied_release") or "")
-        except Exception:
-            applied = ""
-        if not applied:
-            return False
-        return self._normalize_version(applied) == self._normalize_version(version)
 
     def _mark_release_applied(self, version):
         """Remember the release tag that was just installed."""
@@ -472,28 +458,21 @@ class ActionsMixin:
         if not isinstance(assets, list):
             return "", ""
 
-        preferred = {
-            "endsolmacro.exe",
-            "endsol macro.exe",
-            "endsol_macro.exe",
-            "endsol-macro.exe",
-        }
-        exe_candidates = []
+        candidates = {}
         for asset in assets:
-            if not isinstance(asset, dict):
+            if not isinstance(asset, dict) or asset.get("state", "uploaded") != "uploaded":
                 continue
-            name = str(asset.get("name", "")).strip()
-            url = str(asset.get("browser_download_url", "")).strip()
-            if not name or not url:
-                continue
-            lower_name = name.lower()
-            if lower_name in preferred:
-                return name, url
-            if lower_name.endswith(".exe"):
-                exe_candidates.append((name, url))
+            name = str(asset.get("name") or "").strip()
+            url = str(asset.get("browser_download_url") or "").strip()
+            if name and url:
+                candidates.setdefault(name.casefold(), []).append((name, url))
 
-        if exe_candidates:
-            return exe_candidates[0]
+        for expected in ("endsolmacro.exe", "endsol macro.exe", "endsol_macro.exe", "endsol-macro.exe"):
+            matches = candidates.get(expected, [])
+            if len(matches) == 1:
+                return matches[0]
+            if matches:
+                return "", ""
         return "", ""
 
     def _spawn_detached_exe(self, exe_path, extra_args=None):
@@ -509,6 +488,7 @@ class ActionsMixin:
                 cmd,
                 creationflags=creationflags,
                 close_fds=True,
+                env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
             )
             return True
         except Exception as e:
@@ -586,42 +566,37 @@ class ActionsMixin:
             return False
 
         current_dir = os.path.dirname(os.path.abspath(sys.executable))
-        temp_exe = os.path.join(current_dir, "EndSolMacro1.exe")
-
+        import tempfile
+        with tempfile.NamedTemporaryFile(dir=current_dir, prefix="EndSolMacro-update-",
+                                         suffix=".exe", delete=False) as staged:
+            temp_exe = staged.name
         try:
-            if os.path.exists(temp_exe):
-                os.remove(temp_exe)
+            response = safe_get(download_url, timeout=120, stream=True, verify=True)
+            try:
+                response.raise_for_status()
+                with open(temp_exe, "wb") as f:
+                    for chunk in response.iter_content(chunk_size=1024 * 256):
+                        if chunk:
+                            f.write(chunk)
+            finally:
+                response.close()
+            if os.path.getsize(temp_exe) <= 0:
+                raise RuntimeError("Downloaded update file is empty")
+            self._verify_download_sha256(temp_exe, expected_sha256)
+            args = [
+                "--endsol-finalize-update",
+                "--endsol-target", os.path.join(current_dir, "EndSolMacro.exe"),
+                "--endsol-old-pid", str(os.getpid()),
+            ]
+            if not self._spawn_detached_exe(temp_exe, args):
+                raise RuntimeError("Failed to launch downloaded update executable")
+            return True
         except Exception:
-            pass
-
-        response = safe_get(download_url, timeout=120, stream=True, verify=True)
-        response.raise_for_status()
-
-        with open(temp_exe, "wb") as f:
-            for chunk in response.iter_content(chunk_size=1024 * 256):
-                if chunk:
-                    f.write(chunk)
-
-        if not os.path.exists(temp_exe) or os.path.getsize(temp_exe) <= 0:
-            raise RuntimeError("Downloaded update file is empty")
-
-        self._verify_download_sha256(temp_exe, expected_sha256)
-
-        canonical_exe = os.path.join(current_dir, "EndSolMacro.exe")
-        args = [
-            "--endsol-finalize-update",
-            "--endsol-target",
-            canonical_exe,
-            "--endsol-old-pid",
-            str(os.getpid()),
-        ]
-        if not self._spawn_detached_exe(temp_exe, args):
-            raise RuntimeError("Failed to launch downloaded update executable")
-        # The release tag is remembered so the update prompt does not come
-        # back for a release that is already installed (a fix release can
-        # carry a different tag than the macro version).
-        self._mark_release_applied(version)
-        return True
+            try:
+                os.remove(temp_exe)
+            except OSError:
+                pass
+            raise
 
     def _is_pid_alive(self, pid):
         try:
@@ -634,50 +609,62 @@ class ActionsMixin:
             return False
 
     def maybe_self_rename_to_canonical_exe(self, canonical_target="EndSolMacro.exe", old_pid=None):
+        import shutil
+        import tempfile
+
+        if not getattr(sys, "frozen", False) or not old_pid or old_pid <= 0 or old_pid == os.getpid():
+            return False
+        current = os.path.abspath(sys.executable)
+        folder, name = os.path.split(current)
+        target = os.path.join(folder, "EndSolMacro.exe")
+        requested = os.path.abspath(os.path.join(folder, canonical_target))
+        if os.path.normcase(requested) != os.path.normcase(target):
+            return False
+        # The previous updater always used EndSolMacro1.exe.
+        if name.lower() != "endsolmacro1.exe" and not (
+                name.lower().startswith("endsolmacro-update-") and name.lower().endswith(".exe")):
+            return False
+
+        deadline = time.monotonic() + 120.0
+        backup_dir = backup = None
         try:
-            if not getattr(sys, "frozen", False):
-                return False
-
-            current_exe = os.path.abspath(sys.executable)
-            current_dir = os.path.dirname(current_exe)
-            current_name = os.path.basename(current_exe)
-            if not current_name.lower().endswith(".exe"):
-                return False
-
-            canonical_raw = str(canonical_target or "EndSolMacro.exe").strip() or "EndSolMacro.exe"
-            if not canonical_raw.lower().endswith(".exe"):
-                canonical_raw += ".exe"
-
-            canonical_path = canonical_raw if os.path.isabs(canonical_raw) else os.path.join(current_dir, canonical_raw)
-            canonical_path = os.path.abspath(canonical_path)
-
-            if current_exe.lower() == canonical_path.lower():
-                return False
-
-            deadline = time.monotonic() + 120.0
             while time.monotonic() < deadline:
-                if old_pid and self._is_pid_alive(old_pid):
+                if self._is_pid_alive(old_pid):
                     time.sleep(0.2)
                     continue
-
+                if backup is None and os.path.exists(target):
+                    backup_dir = tempfile.mkdtemp(dir=folder, prefix=".endsol-")
+                    backup = os.path.join(backup_dir, "previous.exe")
+                    try:
+                        os.link(target, backup)
+                    except OSError:
+                        shutil.copyfile(target, backup)
                 try:
-                    if os.path.exists(canonical_path):
-                        os.remove(canonical_path)
-                except Exception:
-                    pass
-
-                try:
-                    os.replace(current_exe, canonical_path)
-                    self._spawn_detached_exe(canonical_path)
-                    return True
-                except Exception:
+                    os.replace(current, target)
+                    break
+                except OSError:
                     time.sleep(0.25)
+            else:
+                print("Timed out replacing EndSolMacro.exe. The previous file was left in place.")
+                return False
 
-            print("Failed to rename current executable to canonical name within timeout.")
+            if self._spawn_detached_exe(target, ["--endsol-old-pid", str(os.getpid())]):
+                return True
+            if backup:
+                try:
+                    os.replace(target, current)
+                    os.replace(backup, target)
+                except OSError:
+                    print(f"Could not restore the previous EXE. Saved at {backup}")
+                    backup_dir = None
+                    raise
             return False
         except Exception as e:
-            print(f"Failed to normalize executable name: {e}")
+            print(f"Failed to finalize update: {e}")
             return False
+        finally:
+            if backup_dir:
+                shutil.rmtree(backup_dir, ignore_errors=True)
 
     def _download_exe_to_folder(self, download_url, target_dir, asset_name="EndSolMacro.exe"):
         download_url = self._validate_update_download_url(download_url)
@@ -713,64 +700,17 @@ class ActionsMixin:
             if not getattr(sys, "frozen", False):
                 return False
 
-            latest_release = self._fetch_latest_release()
-            if not latest_release:
+            update = self._available_update()
+            if not update:
                 return False
-
-            latest_version = str(latest_release.get("tag_name", "")).strip()
-            if not latest_version or self._is_same_version(latest_version, current_ver):
-                return False
-            if self._is_this_build_the_release(latest_version):
-                return False
-            if self._release_already_applied(latest_version):
-                return False
-
-            asset_name, download_url = self._pick_update_exe_asset(latest_release)
-            if not download_url:
-                print("Update available, but no .exe asset was found in latest release.")
-                return False
-
             print("Downloading EndSol Macro update...")
-            if self._download_and_stage_exe_update(download_url, asset_name=asset_name,
-                                                   version=latest_version):
-                print(f"Update {latest_version} downloaded. Restarting into the new executable...")
+            if self._download_and_stage_exe_update(update["url"], version=update["version"]):
+                print(f"Update {update['version']} downloaded. Restarting into the new executable...")
                 return True
             return False
         except Exception as e:
             print(f"Startup auto-update failed: {e}")
             return False
-
-    def _is_this_build_the_release(self, release_tag):
-        """True when the newest release IS the build that is running.
-
-        A fix release keeps the macro version but is published under its own
-        tag ("v1.1.1-fix"). The build carries that tag, so it can tell that
-        the newest release is the one it already is — otherwise the update
-        prompt would show up on the very build that is the update.
-        """
-        if not release_tag:
-            return False
-        tag = str(release_tag).strip()
-        if not tag:
-            return False
-        try:
-            build_tag = str(current_release_tag or "").strip()
-        except Exception:
-            build_tag = ""
-        if build_tag and self._is_same_version(tag, build_tag):
-            return True
-        # A build without its own tag (older EXE) can still be recognised by
-        # the release it was made from.
-        applied = ""
-        try:
-            cfg = getattr(self, "config", None)
-            if isinstance(cfg, dict):
-                applied = str(cfg.get("last_applied_release") or "")
-        except Exception:
-            applied = ""
-        if applied and self._is_same_version(tag, applied):
-            return True
-        return False
 
     def check_for_updates(self):
         try:
@@ -795,8 +735,9 @@ class ActionsMixin:
 
             guessed_name = os.path.basename(str(download_url).split("?", 1)[0]) or "EndSolMacro.exe"
             if getattr(sys, "frozen", False):
-                self._download_and_stage_exe_update(download_url, asset_name=guessed_name,
-                                                   version=version)
+                if not self._download_and_stage_exe_update(download_url, asset_name=guessed_name,
+                                                           version=version):
+                    raise RuntimeError("The update could not be staged")
 
                 if hasattr(self, "on_update_status") and callable(self.on_update_status):
                     self.on_update_status("done|restarting")
@@ -819,7 +760,6 @@ class ActionsMixin:
 
                 if hasattr(self, "on_update_status") and callable(self.on_update_status):
                     self.on_update_status(f"done|{os.path.basename(downloaded_path)}")
-                self._mark_release_applied(version)
                 return True
         except Exception as e:
             print(f"Failed to download/apply update: {e}")
@@ -1352,7 +1292,10 @@ class ActionsMixin:
 
     def _potion_yield_pending(self):
         scheduler = getattr(self, "_action_scheduler", None)
-        return bool(self.config.get("enable_idle_mode", False) or (scheduler and (scheduler.biome_action_pending()
+        return bool(self.config.get("enable_idle_mode", False)
+                    or getattr(self, "_scheduled_rejoin_requested", False)
+                    or getattr(self, "_remote_rejoin_requested", False)
+                    or (scheduler and (scheduler.biome_action_pending()
                                   or (self.config.get("potion_occupancy") != "partial"
                                       and scheduler.action_queued("secondary_antiafk")))))
 
@@ -2048,6 +1991,8 @@ class ActionsMixin:
         if key in last_sent and now - last_sent[key] < MERCHANT_ALERT_COOLDOWN:
             return False
         last_sent[key] = now
+        if hasattr(self, "_daily_bump"):
+            self._daily_bump("merchants", name=name, at=datetime.fromtimestamp(now, timezone.utc))
         threading.Thread(
             target=self.send_merchant_webhook, args=(name,),
             kwargs={"screenshot": screenshot, "source": source}, daemon=True,
@@ -3501,11 +3446,6 @@ class ActionsMixin:
             return []
 
     # ── Reconnect policy (v2) ────────────────────────────────────────────
-    # After a disconnect the game's OWN auto-rejoin (its automatic Start press)
-    # gets a full two-minute window. Only when no successful join happened does the macro run its reconnect cycle, and
-    # that cycle NEVER starts without a verified internet connection: no
-    # internet -> macro OFF with a background connection watcher that starts
-    # the macro and rejoins once the line is stable again.
     # Window for the game's own auto-rejoin. The success sign is the
     # equipped-aura RPC and it arrives 45-130 s after the client is back in
     # the place (measured on the real client logs), so three minutes leaves a
@@ -3565,24 +3505,46 @@ class ActionsMixin:
         a client that had already rejoined by itself.
         """
         try:
+            from .mixin_detection import _client_session_events
+
             log_file = getattr(self, "_disconnect_log_file", None)
             offset = int(getattr(self, "_disconnect_line_offset", 0) or 0)
             if not log_file or not os.path.exists(log_file):
                 return False
             deadline = time.time() + float(window_seconds or self.REJOIN_WAIT_SECONDS)
             announced = False
-            while self.detection_running and time.time() < deadline:
+            window_ready = False
+            while self.detection_running and (window_ready or time.time() < deadline):
                 try:
                     with open(log_file, "rb") as f:
                         f.seek(offset)
                         data = f.read()
                 except OSError:
                     data = b""
+                # Only complete records from this client, after the disconnect.
+                data = data[:data.rfind(b"\n") + 1]
+                events = _client_session_events(data)
+                if events:
+                    pos, event = max(events)
+                    if event == "in_game":
+                        tail = data[pos:].decode("utf-8", errors="ignore").lower()
+                        if (not any(pat in tail for pat in self._disconnect_log_patterns())
+                                and not self._rejoin_failed_reason(tail)
+                                and self._disconnect_log_file == log_file
+                                and self.get_latest_log_file() == log_file
+                                and self.detection_running):
+                            if not window_ready:
+                                if not self._ensure_roblox_window_ready():
+                                    return False
+                                # Restoring the window takes time. Re-read the same
+                                # client's log before unpausing, even at the deadline.
+                                window_ready = True
+                                continue
+                            self._consume_disconnect_tail(offset, len(data))
+                            self._client_state_cache = None
+                            return True
+                window_ready = False
                 text = data.decode("utf-8", errors="ignore").lower()
-                # the equipped-aura RPC: the game is fully loaded again
-                if '"state":"equipped' in text:
-                    self._consume_disconnect_tail(offset, len(data))
-                    return True
                 marker = text.find("auto rejoin >> rejoin attempt")
                 if marker >= 0:
                     if not announced:
@@ -4163,11 +4125,17 @@ class ActionsMixin:
                     break
                 if not self.detection_running:
                     break
-                if not self._network_ready_for_reconnect():
-                    self._enter_offline_mode("Roblox did not pass the connection check before relaunch.")
-                    return False
+                stable = self._network_ready_for_reconnect()
                 if not self.detection_running:
                     return False
+                if self._cancel_changed_schedule():
+                    return True
+                if not stable:
+                    self._enter_offline_mode("Roblox did not pass the connection check before relaunch.")
+                    return False
+                # After the first close we must follow through even if someone
+                # changes the schedule while the new client is still booting.
+                self._scheduled_launch_guard = None
                 # A relaunch while the old client lives makes the deep link
                 # reuse it: no new log, Start-click into the old session.
                 # MI mode kills the main only, so secondaries don't count.
@@ -4240,7 +4208,9 @@ class ActionsMixin:
                 # Only a log born after this moment can prove the relaunched
                 # client reached the game. The previous session's log still
                 # contains "Equipped" and used to be read as success.
+                before_launch = set(getattr(self, "_client_log_files", lambda: [])())
                 launch_started_at = time.time()
+                self._logs_before_dispatch = (launch_started_at, before_launch)
                 for deep_link in reconnect_deep_links:
                     try:
                         os.startfile(deep_link)
@@ -4449,7 +4419,7 @@ class ActionsMixin:
             if data:
                 cut = data.rfind(b"\n")
                 if cut != -1:
-                    new_lines = data[:cut + 1].decode("utf-8", errors="ignore").splitlines()
+                    new_lines = data[:cut].split(b"\n")
                     self._last_position_disconnect += cut + 1
                 # cut == -1: no complete line yet - offset stays, retry next poll.
 
@@ -4475,9 +4445,16 @@ class ActionsMixin:
                 # process is detected by check_disconnect_loop itself.
                 return False
 
-            for line in reversed(new_lines):
-                low = (line or "").lower()
-                if any(pat in low for pat in self._disconnect_log_patterns()):
+            # A fast recovery can land in the same read as the disconnect.
+            # Keep the byte boundary of the drop, not the end of the batch.
+            line_end = self._last_position_disconnect
+            patterns = self._disconnect_log_patterns()
+            for raw in reversed(new_lines):
+                offset = line_end
+                line_end -= len(raw) + 1
+                line = raw.decode("utf-8", errors="ignore")
+                low = line.lower()
+                if any(pat in low for pat in patterns):
                     # one disconnect writes two lines, the network one and
                     # "Client:Disconnect" a few seconds later. The second one
                     # lands in a later poll, after the client already came
@@ -4492,7 +4469,7 @@ class ActionsMixin:
                     self.append_log(f"[Disconnect] Detected client disconnect in logs: {line.strip()}")
                     self._last_disconnect_time = time.time()
                     self._disconnect_handled = True
-                    self._disconnect_line_offset = self._last_position_disconnect
+                    self._disconnect_line_offset = offset
                     return True
 
         except Exception as e:
@@ -4543,6 +4520,121 @@ class ActionsMixin:
             return False
         return (now - self._ingame_lost_since) >= self.IN_GAME_LOST_GRACE
 
+    def _scheduled_rejoin_blocker(self):
+        if self.config.get("enable_idle_mode"):
+            return "waiting for Idle Mode to end."
+        if self._is_rare_biome(getattr(self, "current_biome", "")):
+            return "waiting for the rare biome to end."
+        if not valid_rejoin_destination(self.config.get("private_server_link")):
+            return "check the private server link. Roblox was left open."
+        if not self._game_ready_for_actions() or not self.is_in_game_now():
+            return "waiting for a confirmed game session."
+        windows = self._find_roblox_hwnds()
+        hwnd = self._preferred_main_hwnd(windows)
+        if not hwnd or hwnd not in windows:
+            return "waiting for the main Roblox window."
+        if not self.config.get("multiple_instances_enabled") and len(windows) != 1:
+            return "more than one Roblox window is open. Select the main account in Multi-Instances."
+        button = self.config.get("reconnect_start_button", DEFAULT_CONFIG["reconnect_start_button"])
+        if not valid_client_point(button, get_client_rect_screen(hwnd)):
+            return "check the saved Join Button and the size of the Roblox window."
+        return ""
+
+    def _defer_scheduled_rejoin(self, note):
+        self._scheduled_rejoin_requested = False
+        if note != getattr(self, "_scheduled_rejoin_note", ""):
+            self._scheduled_rejoin_note = note
+            if note:
+                self.append_log(f"[Scheduled Rejoin] {note}")
+        return False
+
+    def _scheduled_target(self):
+        windows = self._find_roblox_hwnds()
+        if not self.config.get("multiple_instances_enabled") and len(windows) != 1:
+            return None
+        hwnd = self._preferred_main_hwnd(windows)
+        if not hwnd or hwnd not in windows:
+            return None
+        return (schedule_key(self.config), self.config.get("private_server_link"), hwnd,
+                self.config.get("roblox_username"), self.config.get("multiple_instances_enabled"),
+                self.config.get("multi_instance_main_pid"), tuple(self.config.get(
+                    "reconnect_start_button", DEFAULT_CONFIG["reconnect_start_button"])))
+
+    def _cancel_changed_schedule(self):
+        """Discord and the network check can take seconds. Honor edits made meanwhile."""
+        expected = getattr(self, "_scheduled_launch_guard", None)
+        if not expected:
+            return False
+        try:
+            if (expected == self._scheduled_target() and not self.config.get("enable_idle_mode")
+                    and not self._is_rare_biome(getattr(self, "current_biome", ""))
+                    and valid_client_point(expected[-1], get_client_rect_screen(expected[2]))):
+                return False
+        except Exception:
+            pass
+        self._scheduled_launch_guard = None
+        self.reconnecting_state = False
+        self.has_sent_disconnected_message = False
+        if getattr(self, "timer_paused_by_disconnect", False):
+            self.start_time = datetime.now()
+            self.timer_paused_by_disconnect = False
+            self.pause_reason = None
+        self._scheduled_rejoin_retry_at = time.monotonic() + 5.0
+        self.set_title_threadsafe(f"EndSol Macro {current_ver} (Running)")
+        self.append_log("[Scheduled Rejoin] The settings, biome or Roblox window changed. Nothing was closed.")
+        return True
+
+    def _try_scheduled_rejoin(self):
+        schedule = getattr(self, "_rejoin_schedule", None)
+        if schedule is None or not schedule.due(self.config):
+            self._scheduled_rejoin_retry_at = 0.0
+            return self._defer_scheduled_rejoin("")
+        if time.monotonic() < getattr(self, "_scheduled_rejoin_retry_at", 0.0):
+            return False
+        try:
+            blocker = self._scheduled_rejoin_blocker()
+            if blocker:
+                return self._defer_scheduled_rejoin(blocker)
+            # Give a running cast or craft a chance to finish before taking the mouse.
+            self._scheduled_rejoin_requested = True
+            if getattr(self, "_fishing_busy", False) or self._macro_busy_reason():
+                return False
+            stable = self._network_ready_for_reconnect()
+            if not self.detection_running or schedule is not getattr(self, "_rejoin_schedule", None):
+                if schedule is getattr(self, "_rejoin_schedule", None):
+                    self._scheduled_rejoin_requested = False
+                return False
+            if not stable:
+                self._scheduled_rejoin_retry_at = time.monotonic() + 30.0
+                return self._defer_scheduled_rejoin("the network check failed. Keeping Roblox open and retrying in 30s.")
+            if (not schedule.due(self.config) or getattr(self, "_remote_rejoin_requested", False)
+                    or getattr(self, "_fishing_rejoin_requested", False)):
+                return self._defer_scheduled_rejoin("")
+            blocker = self._scheduled_rejoin_blocker()
+            if blocker:
+                return self._defer_scheduled_rejoin(blocker)
+
+            lock = self._action_scheduler._action_lock
+            if not lock.acquire(blocking=False):
+                return False
+            try:
+                if (not self.detection_running or getattr(self, "_fishing_busy", False)
+                        or self._macro_busy_reason()):
+                    return False
+                target = self._scheduled_target()
+                if not target or not schedule.due(self.config):
+                    return self._defer_scheduled_rejoin("")
+                self._scheduled_launch_guard = target
+                self._reconnect_generation = getattr(self, "_reconnect_generation", 0) + 1
+                self.reconnecting_state = True
+                self._scheduled_rejoin_requested = False
+                return True
+            finally:
+                lock.release()
+        except Exception:
+            self._scheduled_rejoin_requested = False
+            raise
+
     def check_disconnect_loop(self, current_attempt=1):
         if not hasattr(self, 'has_sent_disconnected_message'):
             self.has_sent_disconnected_message = False
@@ -4571,9 +4663,6 @@ class ActionsMixin:
                     self._pending_fishing_failsafe_rejoin = True
                     fishing_rejoin = False
                 rejoin_requested = fishing_rejoin or remote_rejoin
-                if rejoin_requested and (getattr(self, "_fishing_busy", False) or self._macro_busy_reason()):
-                    time.sleep(0.1)
-                    continue
                 is_process_dead = not self.check_roblox_procs()
                 main_closed = False
                 log_disconnect = False
@@ -4585,8 +4674,19 @@ class ActionsMixin:
                     if not main_closed and not log_disconnect:
                         menu_stuck = self._menu_stuck_detected()
 
-                if rejoin_requested or is_process_dead or main_closed or log_disconnect or menu_stuck:
-                    if remote_rejoin:
+                disconnected = is_process_dead or main_closed or log_disconnect or menu_stuck
+                if not disconnected and rejoin_requested and (
+                        getattr(self, "_fishing_busy", False) or self._macro_busy_reason()):
+                    time.sleep(0.1)
+                    continue
+                scheduled_rejoin = not (disconnected or rejoin_requested) and self._try_scheduled_rejoin()
+                if not self.detection_running:
+                    return
+                if rejoin_requested or scheduled_rejoin or disconnected:
+                    if scheduled_rejoin:
+                        reason = "Rejoining Roblox on schedule."
+                        self.append_log(f"[Scheduled Rejoin] {reason}")
+                    elif remote_rejoin:
                         reason = "Remote Control requested a server rejoin."
                     elif fishing_rejoin:
                         reason = "Fishing did not recover after restarting its route."
@@ -4598,29 +4698,36 @@ class ActionsMixin:
                         reason = "Disconnected from server (detected in Roblox logs)"
                     else:
                         reason = "Roblox is running but not in the game (main menu) - reconnecting."
-                    self._pause_timer_for_disconnect(reason)
-                    time.sleep(4.5)
+                    self._pause_timer_for_disconnect(reason, planned=scheduled_rejoin)
+                    if scheduled_rejoin and self.detection_running and self._cancel_changed_schedule():
+                        continue
+                    if not scheduled_rejoin:
+                        time.sleep(4.5)
+                    if not self.detection_running:
+                        return
 
                     # Phase 1 (log disconnects only): a dead process has no
                     # client that could recover, but a live client that lost
                     # the server recovers through its own auto-rejoin — give
-                    # it the full two-minute window before touching anything.
-                    if log_disconnect and self._wait_for_self_rejoin():
-                        self.append_log("[Disconnect] Roblox client rejoined by itself - macro reconnect not needed.")
-                        if self._ensure_roblox_window_ready():
+                    # it the full recovery window before relaunching.
+                    if log_disconnect:
+                        if self._wait_for_self_rejoin():
+                            self.append_log("[Disconnect] Roblox client rejoined by itself - macro reconnect not needed.")
                             self._resume_timer_after_reconnect()
                             self._disconnect_handled = False
                             time.sleep(1)
                             continue
+                        if not self.detection_running:
+                            return
                         if self._mode_reconnect_is_parked():
                             continue
 
-                    if self.config.get("auto_reconnect"):
+                    if scheduled_rejoin or self.config.get("auto_reconnect"):
                         # Phase 2: reconnect cycle — NEVER without a verified
                         # connection. No internet -> the macro stays started
                         # but parked (offline watcher), and resumes + rejoins
                         # by itself once the line is stable again.
-                        if not self._network_ready_for_reconnect():
+                        if not scheduled_rejoin and not self._network_ready_for_reconnect():
                             self._enter_offline_mode("Reconnect needed; Roblox did not pass the connection check.")
                             return
                         try:
@@ -4661,17 +4768,20 @@ class ActionsMixin:
                             continue
                         return
                     else:
-                        if menu_stuck or main_closed:
+                        if log_disconnect or menu_stuck or main_closed:
                             self.append_log(
-                                "[Disconnect] The client is not in the game and Auto Reconnect is off - "
+                                "[Disconnect] Could not confirm a playable session and Auto Reconnect is off - "
                                 "stopping the macro instead of running blind.")
                             self.stop_detection()
                             return
-                        while self.detection_running and not self.check_roblox_procs():
+                        while self.detection_running:
+                            if (self.check_roblox_procs() and self.is_in_game_now(force=True)
+                                    and self._ensure_roblox_window_ready() and self.detection_running
+                                    and self.is_in_game_now(force=True)):
+                                self._resume_timer_after_reconnect()
+                                self._disconnect_handled = False
+                                break
                             time.sleep(1)
-                        if self.check_roblox_procs() and self._ensure_roblox_window_ready():
-                            self._resume_timer_after_reconnect()
-                            self._disconnect_handled = False
                 else:
                     time.sleep(1.0)
             except Exception as e:
@@ -4701,7 +4811,8 @@ class ActionsMixin:
                 if self.reconnect_logs_state(new_log_since=new_log_since):
                     self.send_webhook_status("Roblox rejoined the game.", color=0x4aff65)
                     print("Game has started, exiting click loop.")
-                    self.detection_running = True
+                    if not self.detection_running:
+                        return False
                     self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
                     return True
 
@@ -4793,7 +4904,7 @@ class ActionsMixin:
 
         return False
 
-    def _pause_timer_for_disconnect(self, reason=None):
+    def _pause_timer_for_disconnect(self, reason=None, *, planned=False):
         try:
             if not self.reconnecting_state:
                 self._reconnect_generation = getattr(self, "_reconnect_generation", 0) + 1
@@ -4808,11 +4919,12 @@ class ActionsMixin:
             self.reconnecting_state = True
             self._fishing_rejoin_requested = False
             self._remote_rejoin_requested = False
-            self.set_title_threadsafe(
-                f"""EndSol Macro {current_ver} (Roblox Disconnected :c )""")
+            self._scheduled_rejoin_requested = False
+            status = "Scheduled Rejoin" if planned else "Roblox Disconnected"
+            self.set_title_threadsafe(f"EndSol Macro {current_ver} ({status})")
             if reason and not getattr(self, 'has_sent_disconnected_message', False):
                 try:
-                    self.send_webhook_status(reason, color=0xff0000)
+                    self.send_webhook_status(reason, color=0x5a92c9 if planned else 0xff0000)
                 except Exception:
                     pass
                 self.has_sent_disconnected_message = True
@@ -5818,13 +5930,15 @@ class ActionsMixin:
 
                 exchange_completed = False
                 if is_jester_exchange and not self._biome_action_pending():
+                    self._jester_exchange_running = True
                     # Close the shop, activate Jester's dialogue again, then
                     # enter Exchange. Material cards can extend past the
                     # visible row, so scroll over the material list before
                     # scanning it. This is deliberately a separate phase
                     # from normal item purchases.
                     self.append_log("[Jester Exchange] Shop purchase cycle complete; opening Exchange phase.")
-                    self.Global_MouseClick(*merchant_close_button)
+                    if self.Global_MouseClick(*merchant_close_button) is False:
+                        return False
                     shop_open = False
                     if not wait(0.67) or not open_dialogue(expected="Jester"):
                         return False
@@ -5835,18 +5949,23 @@ class ActionsMixin:
                     if not open_shop(exchange_button,exchange=True):
                         return False
                     material_anchor = self.config.get("first_item_merchant_slot_pos", DEFAULT_CONFIG["first_item_merchant_slot_pos"])
-                    autoit.mouse_move(material_anchor[0], material_anchor[1], speed=0)
+                    if _cancelled() or not self.is_roblox_focused():
+                        return False
+                    autoit.mouse_move(material_anchor[0], material_anchor[1], speed=3)
                     try:
                         # Reset to the beginning, then move the horizontal
                         # material strip into view. Roblox handles this row
                         # with the mouse wheel while the cursor is over it.
-                        scroll_amount = max(1, int(self.config.get("jester_exchange_scroll_amount", 6)))
+                        scroll_amount = min(60, max(1, int(self.config.get("jester_exchange_scroll_amount", 6))))
+                        if _cancelled() or not self.is_roblox_focused():
+                            return False
                         autoit.mouse_wheel("up", scroll_amount)
-                        if not wait(0.15):
-                            return
+                        if not wait(0.15) or not self.is_roblox_focused():
+                            return False
                         autoit.mouse_wheel("down", scroll_amount)
                     except Exception:
-                        pass
+                        self.append_log("[Jester Exchange] Couldn't scroll the material list. Skipping this exchange.")
+                        return False
                     if not wait(inventory_click_delay):
                         return
                     exchange_items = self.config.get("Jester_Exchange_Items", {})
@@ -5854,7 +5973,8 @@ class ActionsMixin:
                         return False
                     exchange_completed = not self._biome_action_pending()
 
-                self.Global_MouseClick(*merchant_close_button)
+                if self.Global_MouseClick(*merchant_close_button) is False:
+                    return False
                 shop_open = False
                 self.last_merchant_interaction = current_time
 
@@ -5874,6 +5994,7 @@ class ActionsMixin:
                                "Error in Merchant_Handler function \n (If it say valueError: not enough values to unpack (expect 3 got 2) then open both mari and jester setting and click save selection again!)")
             return False
         finally:
+            self._jester_exchange_running = False
             if shop_open and not self.reconnecting_state and self.is_roblox_focused():
                 try:
                     if valid_client_point(merchant_close_button, get_client_rect_screen(win32gui.GetForegroundWindow())):
@@ -6094,6 +6215,7 @@ class ActionsMixin:
         self._fishing_rejoin_requested = False
         self._pending_fishing_failsafe_rejoin = False
         self._remote_rejoin_requested = False
+        self._scheduled_rejoin_requested = False
         self._join_pending = False
         self.reconnecting_state = False
         requested = "Fullscreen" if mode == "fullscreen" else "maximized Windowed"

@@ -1,6 +1,7 @@
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useT } from "../i18n";
+import AuraNameInput from "../components/AuraNameInput";
 
 type FishingCalibrationItem = {
     key: string;
@@ -35,56 +36,34 @@ function formatRegion(value: any, fallback: number[]) {
 }
 
 export default function FishingPage() {
-    const { config, saveConfig, error } = useConfig();
+    const { config, saveConfig, error, isMacroRunning } = useConfig();
     const t = useT();
 
     if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
 
     const updateConfig = (key: string, value: any) => {
-        saveConfig({ ...config, [key]: value });
+        void saveConfig({ ...config, [key]: value }).catch(() => {});
     };
 
-    const handleFishingFailsafeToggle = (enabled: boolean) => {
-        if (!enabled) {
-            updateConfig("fishing_failsafe_rejoin", false);
-            return;
-        }
-
-        const reconnectEnabled = Boolean(config.auto_reconnect);
-        if (!reconnectEnabled) {
-            updateConfig("fishing_failsafe_rejoin", false);
-            alert("you need to enable reconnect feature for fishing failsafe to work");
-            if (typeof (window as any).onNavigateTab === "function") {
-                (window as any).onNavigateTab("misc");
-            }
-            return;
-        }
-
-        updateConfig("fishing_failsafe_rejoin", true);
+    const changeMerchant = (mode: string) => {
+        void saveConfig({
+            ...config,
+            fishing_use_merchant_every_x_fish: mode === "teleport",
+            fishing_use_merchant_ocr_every_x_fish: mode === "chat",
+        }).catch(() => {});
     };
 
-    const handleFishingMerchantMTPToggle = (enabled: boolean) => {
-        if (enabled && config.fishing_use_merchant_ocr_every_x_fish) {
-            alert("Please disable 'Check merchant on roblox chat (OCR) every x fishes' before enabling the Auto Merchant using Merchant Teleporter every x fishes.");
-            return;
-        }
-        updateConfig("fishing_use_merchant_every_x_fish", enabled);
-    };
-
-    const handleFishingMerchantOCRToggle = (enabled: boolean) => {
-        if (enabled && config.fishing_use_merchant_every_x_fish) {
-            alert("Please disable 'Use merchant teleporter every x fishes' before enabling merchant OCR detection.");
-            return;
-        }
-        updateConfig("fishing_use_merchant_ocr_every_x_fish", enabled);
-    };
-
+    const spotOnly = config.fishing_on_spot === true;
     const fishingMode = config.fishing_mode || false;
+    const calibrations = spotOnly ? FISHING_CALIBRATIONS.slice(0, 5) : FISHING_CALIBRATIONS;
     const fishingFailsafe = config.fishing_failsafe_rejoin || false;
     const fishSellingEnabled = config.fishing_enable_selling || false;
     const equipAuraBeforeMovement = config.fishing_equip_aura_before_movement || false;
-    const fishingMerchantEnabled = config.fishing_use_merchant_every_x_fish || false;
+    const merchantMode = config.fishing_use_merchant_every_x_fish ? "teleport" :
+        config.fishing_use_merchant_ocr_every_x_fish ? "chat" : "off";
+    const merchantInterval = merchantMode === "chat" ? "fishing_merchant_ocr_every_x_fish_amt" :
+        "fishing_merchant_every_x_fish";
     const fishingBrScEnabled = config.fishing_use_br_sc_every_x_fish || false;
 
     const displayAllCalibrationsOnScreen = async () => {
@@ -102,10 +81,27 @@ export default function FishingPage() {
         <>
             <div className="page-header">
                 <h2>Fishing</h2>
-                <p>Run fishing logic while suppressing other automatic feature loops</p>
+                <p>{t("Choose how to fish before you start the macro.")}</p>
             </div>
 
             <div className="card">
+                <ToggleSwitch
+                    id="fish-in-place"
+                    label={t("Fish in place")}
+                    description={t("Only cast, reel in and close the result. Routes, selling, Remote Control, webhooks and all other automation stay off.")}
+                    checked={spotOnly}
+                    disabled={isMacroRunning}
+                    onChange={value => updateConfig("fishing_on_spot", value)}
+                />
+                {spotOnly && <div className="info-banner" style={{ display: "block", marginTop: 10 }}>
+                    <strong>{t("Stand by the water until Fish appears. Press F1 to start and F2 to stop.")}</strong>
+                    <p style={{ margin: "6px 0" }}>{t("You can watch a video on another screen. Keep Roblox in focus and the cursor over the game. If you switch windows, bring Fish back into view to resume.")}</p>
+                    <span>{t("Your usual settings are saved. Turn this off to use them again.")}</span>
+                </div>}
+                {isMacroRunning && <p className="form-label" style={{ marginTop: 8 }}>{t("Stop the macro before changing fishing modes.")}</p>}
+            </div>
+
+            {!spotOnly && <div className="card">
                 <div className="card-header">
                     <div className="card-icon">🎣</div>
                     <div>
@@ -124,7 +120,7 @@ export default function FishingPage() {
                 {fishingMode && <>
                 <div className="form-row" style={{ marginTop: "8px" }}>
                     <div className="form-group">
-                        <label className="form-label">Fishing actions delay (in miliseconds)</label>
+                        <label className="form-label">{t("Fishing action delay (ms)")}</label>
                         <input
                             className="form-input"
                             value={config.fishing_actions_delay_ms ?? "200"}
@@ -138,7 +134,7 @@ export default function FishingPage() {
                     <div className="form-group">
                         <label className="form-label" style={{ fontWeight: "bold" }}>Fishing Path Playback Multiplier (FPS Compensation)</label>
                         <p style={{ margin: "2px 0 8px 0", fontSize: "0.85em", color: "var(--text-color)", opacity: 0.8 }}>
-                            If you get stuck or fall short while walking during fishing or fish selling (due to low FPS), increase this (e.g. 1.1 or 1.25). Higher multiplier = character walks for longer (otherwise keep it at 1.0 if you got consistent fps around 60+)
+                            {t("If you fall short on the way to the water or shop, try 1.1 or 1.25. Leave it at 1.0 if the route works.")}
                         </p>
                         <input
                             className="form-input"
@@ -149,25 +145,20 @@ export default function FishingPage() {
                             value={config.fishing_playback_multiplier ?? "1.0"}
                             onChange={(e) => updateConfig("fishing_playback_multiplier", e.target.value)}
                             onBlur={(e) => {
-                                let val = parseFloat(e.target.value);
-                                if (isNaN(val) || val < 1.0) updateConfig("fishing_playback_multiplier", "1.0");
+                                const val = Number(e.target.value);
+                                if (!Number.isFinite(val) || val < 1) updateConfig("fishing_playback_multiplier", "1.0");
+                                else if (val > 2) updateConfig("fishing_playback_multiplier", "2.0");
                             }}
                             style={{ width: "90px" }}
                         />
                     </div>
                 </div>
-                {Number(config.fishing_playback_multiplier) < 1 && (
-                    <div className="info-banner" style={{ marginTop: "5px", color: "var(--warning-color, #ffaa00)" }}>
-                        ⚠️ If you set fish path multiplier below 1.0, the macro will automatically default it back to 1.0 :aga:
-                    </div>
-                )}
-
-                <ToggleSwitch
+                {config.auto_reconnect && <ToggleSwitch
                     label="Fishing failsafe (two missed routes)"
                     description="Request a rejoin after two confirmed route failures in a row. A missing bite alone does not count if the fishing button is hidden."
                     checked={fishingFailsafe}
-                    onChange={handleFishingFailsafeToggle}
-                />
+                    onChange={value => updateConfig("fishing_failsafe_rejoin", value)}
+                />}
 
                 <ToggleSwitch
                     label="Enable fish selling"
@@ -175,14 +166,13 @@ export default function FishingPage() {
                     checked={fishSellingEnabled}
                     onChange={(val) => updateConfig("fishing_enable_selling", val)}
                 />
-                <ToggleSwitch
+                {fishSellingEnabled && <ToggleSwitch
                     id="reverse-fishing"
                     label={t("Reverse Fishing")}
                     description={t("Visit the fish shop when Fishing Mode starts, then sell at the usual catch count.")}
                     checked={Boolean(config.fishing_reverse)}
-                    disabled={!fishSellingEnabled}
                     onChange={(val) => updateConfig("fishing_reverse", val)}
-                />
+                />}
                 {fishSellingEnabled && (
                     <div className="form-row" style={{ marginTop: "8px" }}>
                         <div className="form-group">
@@ -216,10 +206,10 @@ export default function FishingPage() {
                     <div className="form-row" style={{ marginTop: "8px" }}>
                         <div className="form-group">
                             <label className="form-label">Aura name to equip</label>
-                            <input
+                            <AuraNameInput
                                 className="form-input"
                                 value={config.fishing_movement_aura_name || ""}
-                                onChange={(e) => updateConfig("fishing_movement_aura_name", e.target.value)}
+                                onValueChange={value => updateConfig("fishing_movement_aura_name", value)}
                                 style={{ width: "220px" }}
                                 placeholder="Enter aura name"
                             />
@@ -227,48 +217,30 @@ export default function FishingPage() {
                     </div>
                 )}
 
-                <ToggleSwitch
-                    label="Use merchant teleporter every x fishes"
-                    description="Auto-buy. At a fishing break, use one Merchant Teleporter to visit the NPC, check the shop, and buy the items selected on the Merchant page. Then restart the fishing route."
-                    checked={fishingMerchantEnabled}
-                    onChange={handleFishingMerchantMTPToggle}
-                />
-                {fishingMerchantEnabled && (
-                    <div className="form-row" style={{ marginTop: "8px" }}>
-                        <div className="form-group">
-                            <label className="form-label">Use merchant teleporter every x fish</label>
-                            <input
-                                className="form-input"
-                                value={config.fishing_merchant_every_x_fish ?? "30"}
-                                onChange={(e) => updateConfig("fishing_merchant_every_x_fish", e.target.value)}
-                                style={{ width: "90px" }}
-                            />
-                        </div>
+                <div className="form-row" style={{ marginTop: 14, gap: 12, flexWrap: "wrap" }}>
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="fishing-merchant">{t("Merchant check")}</label>
+                        <select id="fishing-merchant" className="form-input" value={merchantMode}
+                            onChange={event => changeMerchant(event.target.value)}>
+                            <option value="off">{t("Off")}</option>
+                            <option value="teleport">{t("Merchant Teleporter · buy selected items")}</option>
+                            <option value="chat">{t("Roblox chat · notify only")}</option>
+                        </select>
                     </div>
-                )}
+                    {merchantMode !== "off" && <div className="form-group">
+                        <label className="form-label" htmlFor="fishing-merchant-count">{t("Every N catches")}</label>
+                        <input id="fishing-merchant-count" className="form-input" type="number" min="1" max="100000"
+                            value={config[merchantInterval] ?? "30"}
+                            onChange={event => updateConfig(merchantInterval, event.target.value)}
+                            style={{ width: 90 }} />
+                    </div>}
+                </div>
+                {merchantMode !== "off" && <small style={{ color: "var(--text-secondary)" }}>{t(merchantMode === "chat"
+                    ? "Webhook only. At a fishing break, scan Roblox chat for a new merchant announcement and send a Discord notification."
+                    : "Auto-buy. At a fishing break, use one Merchant Teleporter to visit the NPC, check the shop, and buy the items selected on the Merchant page. Then restart the fishing route.")}</small>}
 
                 <ToggleSwitch
-                    label="Check merchant on roblox chat (OCR) every x fishes"
-                    description="Webhook only. At a fishing break, scan Roblox chat for a new merchant announcement and send a Discord notification."
-                    checked={config.fishing_use_merchant_ocr_every_x_fish || false}
-                    onChange={handleFishingMerchantOCRToggle}
-                />
-                {config.fishing_use_merchant_ocr_every_x_fish && (
-                    <div className="form-row" style={{ marginTop: "8px" }}>
-                        <div className="form-group">
-                            <label className="form-label">Check OCR every x fish</label>
-                            <input
-                                className="form-input"
-                                value={config.fishing_merchant_ocr_every_x_fish_amt ?? "30"}
-                                onChange={(e) => updateConfig("fishing_merchant_ocr_every_x_fish_amt", e.target.value)}
-                                style={{ width: "90px" }}
-                            />
-                        </div>
-                    </div>
-                )}
-
-                <ToggleSwitch
-                    label="Use BR/SC every x fishes"
+                    label={t("Use BR/SC between catches")}
                     description="After x fish catches, run BR then SC with the usual OCR failsafe. If multiple flows trigger together, order is: sell -> merchant -> BR/SC."
                     checked={fishingBrScEnabled}
                     onChange={(val) => updateConfig("fishing_use_br_sc_every_x_fish", val)}
@@ -287,29 +259,29 @@ export default function FishingPage() {
                     </div>
                 )}
 
-                <div className="form-label" style={{ fontWeight: 600, marginTop: "12px" }}>Features that keep running while fishing:</div>
-
-                <ToggleSwitch
+                {(config.memory_match_enabled || config.quest_board_enabled) && (
+                    <div className="form-label" style={{ fontWeight: 600, marginTop: 12 }}>{t("Run other activities between catches")}</div>
+                )}
+                {config.memory_match_enabled && <ToggleSwitch
                     label="Play Memory Match during fishing mode"
                     description="Allow the Memory Match loop to run while fishing mode is active."
                     checked={config.memory_match_play_on_fishing !== false}
                     onChange={(val) => updateConfig("memory_match_play_on_fishing", val)}
-                />
-
-                <ToggleSwitch
+                />}
+                {config.quest_board_enabled && <ToggleSwitch
                     label="Play Quest Board during fishing mode"
                     description="Allow Quest Board checks at fishing breaks. Requires Enable Quest Board in Automated Actions."
                     checked={config.quest_board_play_with_fishing !== false}
                     onChange={(val) => updateConfig("quest_board_play_with_fishing", val)}
-                />
+                />}
                 </>}
 
                 {fishingMode && (
                     <div className="info-banner" style={{ marginTop: "10px" }}>
-                        Fishing mode is active. If Auto claim daily quests is enabled, due quests are claimed after a catch or sale. Movements, potion crafting, periodic screenshots and aura screenshots are paused. Auto-merchant, BR/SC, Memory Match and Quest Board can still run if enabled above.
+                        {t("After a catch, the macro sells first, checks the merchant, then uses BR/SC if due. Movements, crafting and automatic screenshots stay paused while fishing.")}
                     </div>
                 )}
-            </div>
+            </div>}
 
             <div className="card">
                 <div className="card-header">
@@ -324,6 +296,7 @@ export default function FishingPage() {
                     <button
                         className="btn btn-sm"
                         style={{ whiteSpace: "nowrap", padding: "6px 12px" }}
+                        disabled={spotOnly && isMacroRunning}
                         onClick={displayAllCalibrationsOnScreen}
                     >
                         Display On Screen Calibration
@@ -331,7 +304,7 @@ export default function FishingPage() {
                 </div>
 
                 <div className="settings-grid">
-                    {FISHING_CALIBRATIONS.map((item) => (
+                    {calibrations.map((item) => (
                         <div
                             key={item.key}
                             className="setting-row"

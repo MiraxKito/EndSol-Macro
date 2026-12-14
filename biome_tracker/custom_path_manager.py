@@ -466,8 +466,12 @@ def load_path_for_feature_with_vip(feature: str, has_vip: bool = True) -> list[d
 
 
 def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
-    import autoit
-    import keyboard
+    import sys
+    if sys.platform == "linux":
+        from ports.linux.inputs import autoit, keyboard
+    else:
+        import autoit
+        import keyboard
     from .coordinates import valid_client_point
 
     keys = set()

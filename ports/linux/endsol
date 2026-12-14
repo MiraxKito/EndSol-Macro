@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd -- "$(dirname -- "$0")"
+if [ ! -f "main.py" ]; then cd ../..; fi
+if [ ! -f "ports/linux/desktop.py" ]; then
+    echo "Missing EndSol desktop files. Extract the entire archive." >&2
+    exit 1
+fi
+python=python3
+if [ -x .venv/bin/python ]; then python=.venv/bin/python; fi
+exec "$python" -B -m ports.linux.desktop "$@"

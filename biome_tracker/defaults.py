@@ -66,6 +66,10 @@ DEFAULT_CONFIG: dict = {
     # ── Auto-reconnect ──────────────────────────────────────────────
     "detailed_logs": False,
     "auto_reconnect": False,
+    "scheduled_rejoin_enabled": False,
+    "scheduled_rejoin_mode": "interval",
+    "scheduled_rejoin_minutes": 180,
+    "scheduled_rejoin_time": "12:00",
     # Panel UI language ("en" | "ru") - set from Other Features -> System Settings.
     "panel_language": "en",
     "sol_book_media_cache_mb": SOL_BOOK_CACHE_DEFAULT_MB,
@@ -124,6 +128,7 @@ DEFAULT_CONFIG: dict = {
 
     # ── Fishing ──────────────────────────────────────────────────────
     "fishing_mode": False,
+    "fishing_on_spot": False,
     "fishing_ui_nav_close": False,
     "fishing_sell_after_x_fish": "30",
     "fishing_sell_how_many_fish": "1",
@@ -166,6 +171,8 @@ DEFAULT_CONFIG: dict = {
     "aura_search_bar": [809, 361],
     "aura_user_id": "",
     "force_ping_auras": "",
+    "no_ping_auras": "",
+    "no_report_auras": "",
     "gamepass_vip": False,
     "force_record_auras": "",
     "equip_aura_button": [623, 637],

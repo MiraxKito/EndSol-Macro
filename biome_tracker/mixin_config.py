@@ -2,6 +2,7 @@
 
 from .base_support import *
 from .defaults import DEFAULT_CONFIG
+from .panel_settings import commit_lock
 from .config import (
     load_config as core_load_config,
     save_config as core_save_config,
@@ -10,6 +11,11 @@ from .config import (
 
 class ConfigMixin:
     def save_config(self):
+        # A session checkpoint and a panel/Discord edit must use the same snapshot.
+        with commit_lock:
+            return self._save_runtime_snapshot()
+
+    def _save_runtime_snapshot(self):
         try:
             config = core_load_config()
         except Exception:
@@ -45,6 +51,7 @@ class ConfigMixin:
             "session_time": session_time,
             "session_window_start": session_window_start_val,
             "macro_last_start": macro_last_start_val,
+            "daily_event_claimed_date": self.config.get("daily_event_claimed_date", config.get("daily_event_claimed_date", "")),
             "selected_theme": self.root.style.theme.name if hasattr(self, "root") and self.root is not None and hasattr(self.root, "style") else self.config.get("selected_theme", DEFAULT_CONFIG["selected_theme"]),
             "update_notifications_disabled": self.config.get("update_notifications_disabled", False),
             # Tag of the release that is installed — a fix release can carry a
@@ -64,6 +71,7 @@ class ConfigMixin:
             "auto_chat_close": self.config.get("auto_chat_close", False),
             "azerty_mode": self.azerty_mode_var.get() if hasattr(self, "azerty_mode_var") else self.config.get("azerty_mode", False),
             "fishing_mode": self.config.get("fishing_mode", False),
+            "fishing_on_spot": self.config.get("fishing_on_spot") is True,
             "fishing_use_merchant_ocr_every_x_fish": self.config.get("fishing_use_merchant_ocr_every_x_fish", False),
             "fishing_merchant_ocr_every_x_fish_amt": self.config.get("fishing_merchant_ocr_every_x_fish_amt", "30"),
             "fishing_ui_nav_close": self.fishing_ui_nav_close_var.get() if hasattr(self, "fishing_ui_nav_close_var") else self.config.get("fishing_ui_nav_close", False),
@@ -130,6 +138,9 @@ class ConfigMixin:
             "ping_minimum": self.ping_minimum_var.get(),
             "aura_user_id": self.aura_user_id_var.get(),
             "force_ping_auras": self.force_ping_auras_var.get() if hasattr(self, 'force_ping_auras_var') else self.config.get("force_ping_auras", ""),
+            "no_ping_auras": self.config.get("no_ping_auras", ""),
+            "no_report_auras": self.config.get("no_report_auras", ""),
+            "aura_webhook_minimum_rarity": self.config.get("aura_webhook_minimum_rarity", "0"),
             "force_record_auras": self.force_record_auras_var.get() if hasattr(self, 'force_record_auras_var') else self.config.get("force_record_auras", ""),
             "enable_aura_record": self.enable_aura_record_var.get(),
             "aura_record_keybind": self.aura_record_keybind_var.get(),
@@ -280,9 +291,10 @@ class ConfigMixin:
         })
 
         if not config["auto_buff_glitched"]: config["auto_buff_glitched"] = auto_buff_glitched
-        core_save_config(config)
-        self.config.clear()
+        if core_save_config(config) is False:
+            return False
         self.config.update(config)
+        return True
 
     def load_config(self):
         try:
@@ -335,10 +347,13 @@ class ConfigMixin:
                 "aura_detection_screenshot": False,
                 "aura_menu": [28, 401],
                 "aura_search_bar": [809, 361],
-                "aura_record_keybind": "F8",
-                "aura_record_minimum": "200000",
+                "aura_record_keybind": DEFAULT_CONFIG["aura_record_keybind"],
+                "aura_record_minimum": DEFAULT_CONFIG["aura_record_minimum"],
                 "aura_user_id": "",
                 "force_ping_auras": "",
+                "no_ping_auras": "",
+                "no_report_auras": "",
+                "aura_webhook_minimum_rarity": "0",
                 "force_record_auras": "",
                 "auto_buff_glitched": {
                     "Fortune Potion I": [ False, 1 ],
@@ -453,6 +468,7 @@ class ConfigMixin:
                 "potion_partial_interval_min": "60",
                 "potion_partial_duration_min": "10",
                 "fishing_mode": False,
+                "fishing_on_spot": False,
                 "equip_aura_button": [623, 637],
                 "exit_collections_button": [386, 126],
                 "first_aura_slot_pos": [821, 437],
@@ -515,7 +531,7 @@ class ConfigMixin:
                 "periodical_inventory_screenshot": False,
                 "ping_jester": False,
                 "ping_mari": False,
-                "ping_minimum": "200000000",
+                "ping_minimum": DEFAULT_CONFIG["ping_minimum"],
                 "ping_rin": False,
                 "potion_auto_button": [ 403, 781 ],
                 "potion_auto_add_button": [426, 813],
@@ -726,19 +742,21 @@ class ConfigMixin:
                 merged = dict(get_default_config())
             except Exception:
                 merged = {}
-            if isinstance(config, dict):
-                merged.update(config)
-            # Keep the legacy singular webhook key from being clobbered by
-            # the empty default list (and vice versa).
-            if "webhook_url" in config and "webhook_urls" not in config:
-                merged["webhook_urls"] = merged.get("webhook_url")
-            if "webhook_urls" in config and "webhook_url" not in config:
-                merged["webhook_url"] = merged.get("webhook_urls")
+            if not isinstance(config, dict):
+                raise ValueError("This file has no EndSol settings.")
+            merged.update(config)
+            # Old desktop imports follow the same rule as the panel: only local settings choose recipients.
+            for key in ("remote_access_enabled", "remote_bot_token", "remote_allowed_user_id",
+                        "webhook_url", "webhook_urls", "webhook_rare_join_only_urls", "webhook_disabled_urls",
+                        "multi_instance_webhook_url", "user_id", "biome_pings", "aura_user_id",
+                        "eden_user_id", "mari_user_id", "jester_user_id", "rin_user_id",
+                        "custom_theme_data", "selected_theme"):
+                merged[key] = self.config.get(key, DEFAULT_CONFIG.get(key, ""))
             config = merged
-            self.config.clear()
             self.config.update(config)
+            for key in self.config.keys() - config.keys():
+                del self.config[key]
 
-            # da webhook
             raw = config.get("webhook_url", "")
             if isinstance(raw, list):
                 self.webhook_urls = [u for u in raw if u]
@@ -790,9 +808,9 @@ class ConfigMixin:
             if hasattr(self, "force_record_auras_var"): self.force_record_auras_var.set(config.get("force_record_auras", ""))
             self.enable_aura_record_var.set(config.get("enable_aura_record", False))
             self.aura_record_keybind_var.set(config.get("aura_record_keybind", "shift + F8"))
-            if hasattr(self, "aura_record_minimum_var"): self.aura_record_minimum_var.set(config.get("aura_record_minimum", "500000"))
+            if hasattr(self, "aura_record_minimum_var"): self.aura_record_minimum_var.set(config.get("aura_record_minimum", DEFAULT_CONFIG["aura_record_minimum"]))
             if hasattr(self, "periodical_aura_var"): self.periodical_aura_var.set(config.get("periodical_aura_screenshot", False))
-            if hasattr(self, "aura_detection_screenshot"): self.aura_screenshot_var.set(config.get("aura_detection_screenshot", False))
+            if hasattr(self, "aura_screenshot_var"): self.aura_screenshot_var.set(config.get("aura_detection_screenshot", False))
             if hasattr(self, "periodical_aura_interval_var"): self.periodical_aura_interval_var.set(str(config.get("periodical_aura_interval", "5")))
             if hasattr(self, "periodical_inventory_var"): self.periodical_inventory_var.set(config.get("periodical_inventory_screenshot", False))
             if hasattr(self, "periodical_inventory_interval_var"): self.periodical_inventory_interval_var.set(str(config.get("periodical_inventory_interval", "5")))

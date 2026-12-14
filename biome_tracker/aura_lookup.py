@@ -38,25 +38,54 @@ def build_aura_lookup(data: dict) -> tuple[dict, dict, dict]:
     by_lower: dict[str, str] = {}
     by_norm: dict[str, str] = {}
     by_words: dict[str, list[str]] = {}
-    for key, entry in (data or {}).items():
-        if not key:
-            continue
-        names = [key]
-        if isinstance(entry, dict):
-            extra = entry.get("name")
-            if isinstance(extra, str) and extra:
-                names.append(extra)
-        for name in names:
-            low = str(name).casefold()
-            if low and low not in by_lower:
-                by_lower[low] = key
-            norm = normalize_aura_name(name)
-            if norm and norm not in by_norm:
-                by_norm[norm] = key
-            words = aura_name_words(name)
-            if words and key not in by_words.setdefault(words, []):
-                by_words[words].append(key)
+
+    def add(key, name):
+        low = str(name).casefold()
+        norm = normalize_aura_name(name)
+        if norm and by_norm.get(norm, key) != key:
+            return
+        if low:
+            by_lower.setdefault(low, key)
+        if norm:
+            by_norm.setdefault(norm, key)
+        words = aura_name_words(name)
+        if words and key not in by_words.setdefault(words, []):
+            by_words[words].append(key)
+
+    # A renamed Fandom page can redirect to a different aura. Game keys win.
+    for key in data or ():
+        if key:
+            add(key, key)
+    for field in ("name", "_fandom_title"):
+        for key, entry in (data or {}).items():
+            alias = entry.get(field) if isinstance(entry, dict) else None
+            if key and isinstance(alias, str) and alias:
+                add(key, alias)
     return by_lower, by_norm, by_words
+
+
+def aura_snapshot(tracker):
+    """Keep the catalog and its indices together while a Fandom refresh replaces them."""
+    data = getattr(tracker, "auras_data", None)
+    if not isinstance(data, dict) or not data:
+        data = tracker.load_auras_json(allow_network=False) or {}
+        tracker.auras_data = data
+    cached = getattr(tracker, "_aura_indices", None)
+    if cached is None or cached[0] is not data:
+        cached = (data, build_aura_lookup(data))
+        tracker._aura_indices = cached
+    return cached
+
+
+def aura_row(key, data, by_norm):
+    entry = data.get(key)
+    if not isinstance(entry, dict):
+        return {}
+    for field in ("name", "_fandom_title"):
+        name = entry.get(field)
+        if name and by_norm.get(normalize_aura_name(name), key) != key:
+            entry = {k: v for k, v in entry.items() if k != field}
+    return entry
 
 
 def lookup_aura_key(name, by_lower: dict, by_norm: dict, by_words: dict):

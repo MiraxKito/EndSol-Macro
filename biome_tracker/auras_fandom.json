@@ -1118,7 +1118,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Umbra-Penumbra_Curation.gif",
-        "caption": "'s curation standing next to [[Penumbra|]]"
+        "caption": "'s curation standing next to"
       }
     ],
     "_fandom_title": "Umbra"
@@ -3202,7 +3202,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/StarRider_walk.gif",
-        "caption": "Walking animation<br>Same as"
+        "caption": "Walking animation Same as"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/StarRiderAuraStorage.png",
@@ -3264,7 +3264,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Screenshot_2026-05-01_143320.png",
-        "caption": "The inspiration of the creation of . The [https://en.wikipedia.org/wiki/Pleiades Pleiades Star Cluster]."
+        "caption": "The inspiration of the creation of . The Pleiades Star Cluster."
       }
     ],
     "_fandom_title": "Pleiades",
@@ -3807,7 +3807,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Fault_in_glitched_biome.png",
-        "caption": "in [[Biomes#Rare_Biomes|]] biome."
+        "caption": "in biome."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/FaultWalkGif.gif",
@@ -4233,7 +4233,7 @@
         "caption": "chat opening"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/1in???spectre.png",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/1in%3F%3F%3Fspectre.png",
         "caption": ", after April 1st 2025."
       },
       {
@@ -4743,7 +4743,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SizeCompRavenAndDevil.png",
-        "caption": "alt=Size Comparison of Undead : Devil and Raven ‎|Size Comparison of [[Undead : Devil|]] and ."
+        "caption": "alt=Size Comparison of Undead: Devil and Raven ‎|Size Comparison of and ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Yeet.png",
@@ -5028,7 +5028,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Both_Kywathuites.png",
-        "caption": "compared to [[Kyawthuite : Remembrance|]]."
+        "caption": "compared to ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KyawthuiteServerMessage.png",
@@ -5170,11 +5170,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Arcanes_next_to_eachother.png",
-        "caption": "All  mutations next to eachother. Including [[Arcane : Legacy|]] and [[Arcane : Dark|]]. (Outdated)"
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Details_on_this_category_are_now_moved_to_the_[[Arcane_:_Legacy",
-        "caption": "]] page."
+        "caption": "All mutations next to eachother. Including and . (Outdated)"
       }
     ],
     "ability": "Arcane allows the player to teleport a small set distance towards the direction the player is facing by pressing 'X'. The teleportation distance is around 28 studs. If you use the ability while jumping, however, you will teleport while also being the number of studs in the air as you were while jumping, with the crystal trails creating a slant-like effect after teleporting.",
@@ -5399,7 +5395,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Undefined_walk.gif",
-        "caption": "Walking animation.<br>Same as"
+        "caption": "Walking animation. Same as"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Undefined_Roll_Title.png",
@@ -6382,7 +6378,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Savior_starfall.png",
-        "caption": "in [[Biomes#Biomes|]]."
+        "caption": "in ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SaviorRollTitle.png",
@@ -6601,16 +6597,9 @@
     ]
   },
   "Aquatic_Flame": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/f/fd/AquaticOpening.mp4/revision/latest?cb=20240512215512",
-    "video_file": "AquaticOpening.mp4",
-    "video_kind": "opening",
-    "cutscene_note": "===Opening Cutscene=== The screen turns black as a drop beat noise plays, extending the entirety of the cutscene. A light blue star forms in the center, revolving while slowly expanding. The edges then glow light blue, revealing .",
-    "description": "Aquatic is a Unique tier aura that was added in Era 1, and has a 1 in 40,000 chance of being rolled.",
-    "_fandom_title": "Aquatic",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Aquatic",
     "rarity": 4000000,
-    "rarity_name": "Mythic",
     "native_rarity": null,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -6619,40 +6608,58 @@
       "None",
       1
     ],
-    "obtainment": "Any biome (standard roll)",
-    "luck_exempt": false,
-    "flags": [],
     "limited": false,
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_Flame_Rework.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "obtainment": "Obtainment details unavailable in cached index",
+    "rarity_name": "Mythic",
+    "description": "Aquatic : Flame is a Mythic tier aura that was added in Era 2, seen after clicking on Aquatic. It has a 1 in 4,000,000 chance of being rolled, and is a mutation of Aquatic.",
+    "flags": [],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Aquatic : Flame",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aqua_flame_new_gif.gif",
+    "obtainment_type": "unknown",
     "name": "Aquatic_Flame",
-    "obtainment_type": "standard",
-    "appearance": "Aquatic surrounds the player with two rotating whirlpools, both in a blue hue, emitting small blue particle effects behind them as they rotate. Beneath the player,a blue portal pulses outward, accompanied by thin blue lines shooting up. Another notable detail of Aquatic is the small \"aquatic\" star in the middle of the player's torso, surrounded by small rotating lines.",
-    "lore": "It represents the flow of water",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AquaticIngame.gif",
+    "global_rarity": 4000000,
+    "appearance": "Aquatic : Flame is similar to Aquatic, mainly featuring two rotating whirlpools, although Aquatic : Flame's are much larger. These whirlpools are also a bright, fiery, orange color. Underneath the whirlpools, faint orange electricity can be seen. The player is given a flaming effect on their arms, and a halo that leans slightly backward, along with a bright flaming star in their torso. Around the player, three flaming stars can be seen, which revolve very slowly, alongside the whirlpools.",
+    "lore": "It represents the flow of the flames",
+    "image_collection_file": "Aqua flame new gif.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AquaticFEra7ReworkIngame.gif",
+    "image_ingame_file": "AquaticFEra7ReworkIngame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AquaticAura.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aqua_flame_new_gif.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AquaticIngame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AquaticFEra7ReworkIngame.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_Roll_Title.png",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_Flame_Rework_Submission.gif",
+        "caption": "Submission"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_Flame.gif",
+        "caption": "Collection (Old)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_Flame.gif",
+        "caption": "Collection (Old)."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_Flame_Roll_Title.png",
         "caption": "Roll Title."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AquaticAuraStorage.png",
-        "caption": "in Aura Storage."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_Flame_In-chat.png",
+        "caption": "Opening Chat."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_glitch.gif",
-        "caption": "whirlpool glitch."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aquatic_flame_new_title.png",
+        "caption": "New Roll Title"
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Aquatic_:_Flame",
+    "_metadata_quality": "verified_article_fields"
   },
   "Poseidon": {
     "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PoseidonEon121Cutscene.mp4",
@@ -6897,16 +6904,9 @@
     ]
   },
   "Solar_Solstice": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/6/69/Solar_Opening_%28BT%29.mp4/revision/latest?cb=20240222171018",
-    "video_file": "Solar Opening (BT).mp4",
-    "video_kind": "opening",
-    "cutscene_note": "===Opening Cutscene=== The screen will become black, an ominous noise playing in the background before the edges glow a light orangish-yellow, revealing . Its breakthrough variant, instead of the glow from the edges, includes an orange and yellow star that will slowly expand before revealing .",
-    "description": "Solar is a Unique tier aura added prior to the Main Update, and has a 1 in 50,000 chance of being rolled and 1 in 5,000 chance in the Daytime.",
-    "_fandom_title": "Solar",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Solar",
     "rarity": 5000000,
-    "rarity_name": "Mythic",
     "native_rarity": 500000,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -6915,36 +6915,73 @@
       "DAYTIME",
       10
     ],
-    "obtainment": "Any biome (standard roll)",
-    "luck_exempt": false,
-    "flags": [],
     "limited": false,
+    "obtainment": "Native to DAYTIME (obtainment not verified)",
+    "rarity_name": "Mythic",
+    "description": "Solar : Solstice is a Mythic tier aura that was added in the Era 7. It is a mutation of Solar and can be rolled with a breakthrough chance of 1 in 5,000,000 and a native chance of 1 in 500,000 in the Daytime.",
+    "flags": [],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Solar : Solstice",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolsticeCollection.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "obtainment_type": "native_unverified",
     "name": "Solar_Solstice",
-    "obtainment_type": "standard",
-    "appearance": "Solar features a bright symbol above the player, symbolizing the sun, alongside yellow, hazy clouds. It also includes 5 bright yellow, sword-like beams, equally spaced out, that circle around the player’s torso, as well as a swirling pool of fire beneath the player’s feet. In contrast to its \"opposite\" Lunar, Solar also displays small, spinning fire particles around the player.",
+    "global_rarity": 5000000,
+    "appearance": "The player wields a bright neon yellow sword and shield, with a spherical symbol, likely depicting the sun, orbiting around them, seemingly providing them with energy. Meanwhile, a large portal-like effect materializes beneath the character, emitting pulsing rays reminiscent of intense heat. Additionally, yellow particles, resembling flames, envelop the player, also following the trail of the aforementioned orb.",
+    "ability": "The user moves their shield to the middle, bracing for an attack. At the same time, the player will pulse yellow. After the parry stance, the player will then move their shield away before charging up and doing a downwards swing with their sword. Getting hit by another ability during the parry stance will replace the damage numbers with \" Parry! ,\" negating all damage, but if slightly off timing it would block instead, halving the damage. The downwards swing will do twenty damage upon hitting another player. The cooldown is five seconds, being the shortest of all abilities that deal damage.",
     "lore": "It was made with Sunshine by an Unknown being on a bright day.",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolarIngame.gif",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolsticeEon1Cs.mp4",
+    "video_file": "SolsticeEon1Cs.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WhiteKnight.ogg",
+    "music_file": "WhiteKnight.ogg",
+    "cutscene_note": "The screen becomes black as a jingle noise plays, accompanied by a wind sound extending the entirety of the cutscene playing in the background. A white fog forms at the bottom of the screen and in the center, an orange four-pointed (eight pointed and has the 1,000,000 + rarity cutscene in breakthrough) star revolves while slowly expanding. The edges then glow orange, revealing Solar : Solstice. Its native rarity cutscene features the normal star, that slowly expands before the edges glow orange, revealing Solar : Solstice after a white scene cracking sequence. |-| Eon 1 = |-|Era 7=",
+    "image_collection_file": "SolsticeCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolsticeInGame.gif",
+    "image_ingame_file": "SolsticeInGame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolarAuraNight.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolsticeCollection.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolarIngame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolsticeInGame.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Solar_Player.png",
-        "caption": "In-game (Old Rarity)."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolarSolsticeG.gif",
+        "caption": "Collection (Old)"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolarAuraStorage.png",
-        "caption": "in Aura Storage."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Solar_Solstice_In-game.gif",
+        "caption": "In-Game (Old)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Solar_Solstice_Submission.gif",
+        "caption": "Submission"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Resim_2024-05-10_231803081.png",
+        "caption": "In-Game."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolsticeWalk.gif",
+        "caption": "Walking animation."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Solar_Solstice_Roll_Title.png",
+        "caption": "Roll Title."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Solar_Solstice_opening_chat.png",
+        "caption": "Opening Chat (Native Rarity)."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SolsticeBTChat.png",
+        "caption": "Opening Chat (Breakthrough Rarity)."
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Solar_:_Solstice",
+    "_metadata_quality": "verified_article_fields"
   },
   "Galaxy": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/f/fc/GalaxyOpeningEon1.mp4/revision/latest?cb=20250801215230",
@@ -6993,7 +7030,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Color-Changing_Galaxy.gif",
-        "caption": "Color-Changing  being used by an admin.<ref>''[https://www.youtube.com/watch?v=OOjavBef8FI [Sol's RNG] Admin Notepad Rainbow aura?'' on [https://www.youtube.com YouTube]. Published March 26, 2024.</ref>"
+        "caption": "Color-Changing being used by an admin.[Sol's RNG Admin Notepad Rainbow aura? on YouTube. Published March 26, 2024."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Galaxy_Roll_Title.png",
@@ -7018,16 +7055,9 @@
     ]
   },
   "Lunar_Full_Moon": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/1/1e/Lunar_Opening_%28BT%29.mp4/revision/latest?cb=20240222171025",
-    "video_file": "Lunar Opening (BT).mp4",
-    "video_kind": "opening",
-    "cutscene_note": "===Opening Cutscene=== The screen will become black, an ominous noise playing in the background before the edges glow a light purple, revealing . Its breakthrough variant, instead of the glow from the edges, includes a light purple star that will slowly expand before revealing .",
-    "description": "Lunar is a Unique tier aura added prior to the Main Update, and has a 1 in 50,000 chance of being rolled and 1 in 5,000 chance in the Nighttime.",
-    "_fandom_title": "Lunar",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Lunar",
     "rarity": 5000000,
-    "rarity_name": "Mythic",
     "native_rarity": 500000,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -7036,40 +7066,68 @@
       "NIGHTTIME",
       10
     ],
-    "obtainment": "Any biome (standard roll)",
-    "luck_exempt": false,
-    "flags": [],
     "limited": false,
+    "obtainment": "Native to NIGHTTIME (obtainment not verified)",
+    "rarity_name": "Mythic",
+    "description": "Lunar : Full Moon is a Mythic tier aura that was added in the Era 2. It is a mutation of Lunar and can be rolled with a breakthrough chance of 1 in 5,000,000 and a native chance of 1 in 500,000 in the Nighttime.",
+    "flags": [],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Lunar : Full Moon",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFMReworkCollection.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "obtainment_type": "native_unverified",
     "name": "Lunar_Full_Moon",
-    "obtainment_type": "standard",
-    "appearance": "Lunar features a crescent moon, with purple, hazy clouds floating atop the player's head. It also includes stars, that appear to move from dot to dot around the torso, appearing to be a constellation, with a swirling pool of purple and blue mist beneath the player’s feet.",
-    "lore": "It was made with Moonlight by an Unknown being on a quiet night.",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarIngame.gif",
+    "global_rarity": 5000000,
+    "appearance": "When equipped, a golden full moon enveloped by a large constellation appears over the player’s head, covered in mist and sparkling particles. The player seems to float ith while staring at the large moon above, surrounded by a spinning ring (similar to Gilded's ring) and stars. In addition to this, shooting stars fall in the player's vicinity, and below them, a portal-like glow can be seen.",
+    "lore": "A Full Moon hung in the sky",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFullMoonEon1Cs.mp4",
+    "video_file": "LunarFullMoonEon1Cs.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Shiny_Night.mp3",
+    "music_file": "Shiny Night.mp3",
+    "cutscene_note": "The screen becomes black as a jingle noise plays, accompanied by wind noises that continue throughout the cutscene. White fog forms at the bottom of the screen, and in the center, a purple four-pointed star revolves while slowly expanding. The edges then glow light purple, revealing Lunar : Full Moon. Its Native rarity cutscene features the normal star, that slowly expands before the edges glow light purple, revealing Lunar : Full Moon after a white scene cracking sequence. |-|Eon 1= |-|Previous=",
+    "image_collection_file": "LunarFMReworkCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFMRework.gif",
+    "image_ingame_file": "LunarFMRework.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Lunar_Collection_E7.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFMReworkCollection.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarIngame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFMRework.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Lunar_Player.png",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Lunar_Full_Moon_Rework_Curation.gif",
+        "caption": "Submission"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Lunarfmingamev2.png",
+        "caption": "In-Game (Old)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFullMoonAura.gif",
+        "caption": "Collection (Old)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFullMoonAnimation.gif",
+        "caption": "'s player animation."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Lunar_Full_Moon_Player.png",
         "caption": "In-game (Old)."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarAura.gif",
-        "caption": "Collection (Old)."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Lunar_Full_Moon_Roll_Title.png",
+        "caption": "Roll Title."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarAuraStorage.png",
-        "caption": "in Aura Storage."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LunarFullMoonTitleNewAgain.png",
+        "caption": "Title [Era 8]"
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Lunar_:_Full_Moon",
+    "_metadata_quality": "verified_article_fields"
   },
   "Moonchild": {
     "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MoonchildCutscene.mp4",
@@ -7708,7 +7766,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Hypervoltactivatingthemural.gif",
-        "caption": "activating the hidden mural inside the cave, resulting in the player getting the [[Achievements#Miscellaneous|Mysterious Place]] achievement."
+        "caption": "activating the hidden mural inside the cave, resulting in the player getting the Mysterious Place achievement."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Hypervolttitle.webp",
@@ -8166,7 +8224,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Nihility_star_bt.webp",
-        "caption": "'s cutscene first frame [[Breakthrough|breakthrough]]."
+        "caption": "'s cutscene first frame breakthrough."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Nihihihihihihihihihihihihihihihihihihilitytitle.webp",
@@ -9381,7 +9439,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aviator_in_windy.png",
-        "caption": "’s new native chat opening in [[Biomes|]]."
+        "caption": "’s new native chat opening in ."
       }
     ],
     "_fandom_title": "Aviator",
@@ -9965,7 +10023,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Juxtastral_legendarium.gif",
-        "caption": "A gif showing the difference between 's and old [[Astral : Legendarium|]]'s cutscenes."
+        "caption": "A gif showing the difference between 's and old 's cutscenes."
       }
     ],
     "_fandom_title": "Juxtaposition"
@@ -10030,18 +10088,9 @@
     "_fandom_title": "Overseer"
   },
   "Exotic_Apex": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/6/65/Exotic_Opening.mp4/revision/latest?cb=20240512153553",
-    "video_file": "Exotic Opening.mp4",
-    "video_kind": "opening",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ExoticTheme_Harvest.mp3",
-    "music_file": "ExoticTheme Harvest.mp3",
-    "cutscene_note": "===Opening Cutscene=== The screen becomes black and a dropbeat plays, extending the entirety of the cutscene. In the center, there is a greenish blue star that slowly expands before the edges glow rainbow revealing after a white cracking screen sequence.",
-    "description": "Exotic is a Legendary tier aura that was added with the game, and has a 1 in 99,999 chance of being rolled.",
-    "_fandom_title": "Exotic",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Exotic",
     "rarity": 49999500,
-    "rarity_name": "Exalted",
     "native_rarity": null,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -10050,32 +10099,49 @@
       "None",
       1
     ],
-    "obtainment": "Any biome (standard roll)",
-    "luck_exempt": false,
-    "flags": [],
     "limited": false,
+    "obtainment": "Obtainment details unavailable in cached index",
+    "rarity_name": "Exalted",
+    "description": "Exotic : Apex is a Exalted tier aura that was added in Era 2 which appears after clicking on Exotic, and has a 1 in 49,999,500 chance of being rolled. It is a mutation of Exotic.",
+    "flags": [],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Exotic : Apex",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Exotic_Apex_GIF_Collection.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "obtainment_type": "unknown",
     "name": "Exotic_Apex",
-    "obtainment_type": "standard",
-    "appearance": "Exotic comprises multiple thin lines rotating around the player in circular motion, showcasing rainbow colors. Above the player is a giant rainbow portal, with a rainbow beam from the player extending up to it, the beam is also flickering. A rainbow wing is also seen behind the left half of the player's torso. Inside of the player's torso is a bolded question mark, the question mark flashing similarly to the X obscuring the player’s face in Undefined. Another detail of Exotic is under the player that is only able to be seen mid-air is a green, fog-like ball under their feet.",
-    "lore": "Nobody knows where it originates from, and how old it is.",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ExoticIngame.gif",
+    "global_rarity": 49999500,
+    "appearance": "The player is hunched over, covering the right side of their face, levitating while noticeably bobbing up and down, similar to Impeached. A large black and mint sphere floats above the player, with a pulsing, black, 4-pointed star situated at its center. The sphere also emanates black and mint slashing effects, that fade away not too long after their arrival. Surrounding the sphere is a large, black and mint circle that does not fade away, but instead rotates quickly. The player is enveloped in a spherical aura with exploding, bright mint colors and hints of black. A transparent beam shines down on the player from the orb above, and they also sport a large, mint-colored wing, its tip coated in black. Additionally, a whirlpool-like effect appears beneath the player, with a similar color scheme to the rest of the aura.",
+    "ability": "Predator's Hunt (F) — The user slams the ground with their right fist, releasing a shockwave that deals 10 Damage, before entering a forward-slanted stance and quickly flashing and turning invisible. After a short delay, the user then releases a barrage of slashes and afterimages around a large area, dealing 1 Damage per tick for a total of 10(?) Damage. After the barrage, the user reappears and releases one last shockwave, dealing 15 Damage.\n\nApex Rush (E) — This ability has a special combo-styled design, requiring the user to use the ability thrice in order to complete the entire combo. On the first use, the user swipes their right hand, lunging them forward and dealing 10 Damage. On the second use, the user does the same type of move, albeit using their left hand. On the final use, the user pauses in place and releases an outburst of energy, dealing 15 Damage in a moderate area.",
+    "lore": "Maybe this is the source of the ancient being , that people were dying to know about?",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ApexEon1Cutscene.mp4",
+    "video_file": "ApexEon1Cutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Panic_Track.ogg",
+    "music_file": "Panic Track.ogg",
+    "cutscene_note": "The screen turns black, as a quick jingle effect plays, a wind noise also playing in the background. The screen is covered in black gradient from the top and green gradient from the bottom like the star itself that slowly expands, before taking rapidly in speed, revealing Exotic : Apex. |-| Eon 1 = |-|Era 7 = |-| Era 6 =",
+    "image_collection_file": "Exotic Apex GIF Collection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Apexgif.gif",
+    "image_ingame_file": "Apexgif.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ExoticAura150x150.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Exotic_Apex_GIF_Collection.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ExoticIngame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Apexgif.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Exotic_Roll_Title.png",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Exotic_Apex_Roll_Title.png",
         "caption": "Roll Title."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Exotic_._APEX_roll.png",
+        "caption": "Chat Message."
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Exotic_:_Apex",
+    "_metadata_quality": "verified_article_fields"
   },
   "Matrix": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/0/00/MatrixEon1Cs.mp4/revision/latest?cb=20241112091402",
@@ -10132,7 +10198,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Size_comp_of_all_4_matrix.png",
-        "caption": "Comparison between , [[Matrix : Steampunk|]], [[Matrix : Reality|]], and [[Matrix : Overdrive|]]."
+        "caption": "Comparison between , , , and ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Matrix_Old_Opening_Chat.jpg",
@@ -10309,18 +10375,9 @@
     "_fandom_title": "Sentinel"
   },
   "Twilight_Iridescent_Memory": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/c/c9/Gracecutscene.mp4/revision/latest?cb=20260506191948",
-    "video_file": "Gracecutscene.mp4",
-    "video_kind": "opening",
-    "music_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a1/TwilightWitheringGraceTheme.mp3/revision/latest?cb=20250920132133",
-    "music_file": "TwilightWitheringGraceTheme.mp3",
-    "cutscene_note": "=== Opening Cutscene === The screen turns black as a jingle plays, and the sound of fog is heard. A number/counter is shown on the screen which increases very fast as the cutscene moves. None is shown until seconds pass, and a white star with small pulsing rings appears. 2 trees (only showing their branches) are seen o",
-    "description": "Twilight : Withering Grace is a Glorious tier aura that was added in the Eon 1-8 mini-update and can be rolled with a chance of 1 in 422,656,000 breakthrough or 1 in 42,265,600 during Nighttime.",
-    "_fandom_title": "Twilight : Withering Grace",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Twilight_:_Withering_Grace",
     "rarity": 60000000,
-    "rarity_name": "Exalted",
     "native_rarity": 6000000,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -10329,40 +10386,64 @@
       "NIGHTTIME",
       10
     ],
-    "obtainment": "Any biome (standard roll)",
-    "luck_exempt": false,
-    "flags": [],
     "limited": false,
+    "obtainment": "Native to NIGHTTIME (obtainment not verified)",
+    "rarity_name": "Exalted",
+    "description": "Twilight : Iridescent Memory is an Exalted tier aura that was added in Era 8. In collection it appears after clicking on Twilight). It is a mutation of Twilight, with a 1 in 60,000,000 chance of being rolled in the day, and a 1 in 6,000,000 chance of being rolled during Nighttime.",
+    "flags": [],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Twilight : Iridescent Memory",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Twilight_-_Iridescent_Memory_Collection.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "obtainment_type": "native_unverified",
     "name": "Twilight_Iridescent_Memory",
-    "obtainment_type": "standard",
-    "appearance": "The aura shares many similarities with Kyawthuite : Remembrance, since they are also connected auras. It glows with white light. At the top of the aura is a night staff, with large white beams coming from it and spreading outward. Black branches with translucent leaves float beside the player. On the floor, there are black candles floating around giving a small light. A black base rests at the bottom of the player. The player is levitating with a crescent moon behind them. The player is crying, similar to Kyawthuite : Remembrance , who also cries in the aura. Tiny stars and sparkles float around the whole aura. Additionally, there is also a number that increases over time similarly to the one in its opening cutscene. That number rises up to 8127.",
-    "lore": "[Cycle 8,127] \"Promise me you'll never forget me?\" he asked—always at the end. She kept that promise, everytime. Close to her heart, Like heartbeat. Like breath. Until the next, and the next. Each time, he looked at her like moonlight on water. Each time, there was less of her left to meet his eyes. She did not cry. The jewel wouldn't know what to do with her tears. And so, to the forest, it turned back its stars—to begin eternity anew. It forgot every step. It forgot every vow. It forgot every name. It forgot what made her happy. \"I've told you this story, thousands of times,\" she said to a wind that never answered. \"You never remember how it ends.\" She remembered the warmth he never got to keep. Waited in the clearing where time never looked. \"If love isn't enough to break the cycle...\" She watched him fade, again and again, his memory erased, over and over— \"...then let my memory be yours to bear.\"",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/T-wgInGame.gif",
+    "global_rarity": 60000000,
+    "appearance": "Twilight : Iridescent Memory holds a similar position to the original Twilight, but in a more relaxed stance, the player leaning back on a white crescent moon. The player holds a scepter, its tip composed of a radiating white light. Underneath, and around, the crescent moon are several lotuses, with the one beneath it being particularly large. White constellations appear around the player, with faded particles emerging from the ground. A large, white cube, seemingly crystallized in a transparent material, floats above the player, spinning while emitting two of what appear to be strings that rotate around the player. In addition, 3, diamond-shaped structures float in various positions around the player, each featuring a star obscured by a dark aura at their center.",
+    "lore": "The memories were becoming increasingly blurry. Under the full moon that holds many dreams high above, I sincerely wish. I believe that I will meet him again someday. I once again reminisce about the memories I have with the person I will never meet again. Her side is empty again today.",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/IridescentEon1Cs.mp4",
+    "video_file": "IridescentEon1Cs.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Iridescent_Memory_music.mp3",
+    "music_file": "Iridescent_Memory_music.mp3",
+    "cutscene_note": "The screen transitions to black as a jingle effect plays, a wind noise extending the entirety of the cutscene playing in the background. At the bottom of the screen is a purple fog and in the center, a purple eight-pointed star slowly expands before the edges glow light-purple, revealing Twilight : Iridescent Memory. |-| Current = |-| Previous =",
+    "image_collection_file": "Twilight - Iridescent Memory Collection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/BetterIridescentMmr_imgame.gif",
+    "image_ingame_file": "BetterIridescentMmr imgame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WitheringGraceCollection.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Twilight_-_Iridescent_Memory_Collection.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/T-wgInGame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/BetterIridescentMmr_imgame.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WitheringGracePose.png",
-        "caption": "The player's pose."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Oldiridescentmemory.gif",
+        "caption": "In-game (Old)"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WitheringGraceCandleBug.jpeg",
-        "caption": "Many candles bug."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Twilight_Iridescent_Memory_Bugged.gif",
+        "caption": "alt=A bugged version of Twilight : Iridescent Memory In-Game.|A bugged version of In-Game."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Newbiome?.png",
-        "caption": "The 2nd amplify condition:"
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Twilight_Iridescent_Memory_Opening_Chat_(Native_Rarity).png",
+        "caption": "Opening Chat (native rarity)."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Iridescentbt.webp",
+        "caption": "Opening Chat [BREAKTHROUGH] rarity."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Image_2024-09-16_224149995.png",
+        "caption": "alt=An even more bugged version of Twilight : Iridescent Memory|An even more bugged version of"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Iridescentscepter.png",
+        "caption": "Close-up of the scepter held by the player."
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Twilight_:_Iridescent_Memory",
+    "_metadata_quality": "verified_article_fields"
   },
   "Antivirus": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/8/8e/VirtualANTIVIRUS_cutscene.mp4/revision/latest?cb=20251115142328",
@@ -10864,16 +10945,9 @@
     ]
   },
   "Harnessed_Elements": {
-    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Elements-Cutscene.mp4",
-    "video_file": "Harnessed-Elements-Cutscene.mp4",
-    "video_kind": "opening",
-    "cutscene_note": "=== Opening Cutscene === The cutscene is very similar to , but now both the star and the background are a deep, dark brown. The background actually has color this time, since is an aura.",
-    "description": "Good is a Basic tier aura added prior to the Main Update and has a 1 in 5 chance of being rolled.",
-    "_fandom_title": "Good",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Good",
     "rarity": 85000000,
-    "rarity_name": "Exalted",
     "native_rarity": null,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -10882,36 +10956,81 @@
       "None",
       1
     ],
-    "obtainment": "Any biome (standard roll)",
-    "luck_exempt": false,
-    "flags": [],
     "limited": false,
+    "obtainment": "Obtainment details unavailable in cached index",
+    "rarity_name": "Exalted",
+    "description": "Harnessed : Elements is a Exalted tier aura that was added in Eon 1-7. It is a mutation of Harnessed and can be rolled with a chance of 1 in 85,000,000.",
+    "flags": [],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Harnessed : Elements",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Elements-Collection.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "obtainment_type": "unknown",
     "name": "Harnessed_Elements",
-    "obtainment_type": "standard",
-    "appearance": "Good creates white particles at the player's feet, floating upward and surrounding the player until they eventually fade away.",
-    "lore": "Very good thing",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GoodIngame.gif",
+    "global_rarity": 85000000,
+    "appearance": "|-|Lightning= When Harnessed : Elements is set to its first mode, LIGHTNING ‎ , the player emits a big yellow burst before switching from a palette of rich green in favor for a bright yellow one. The player is seen hovering above the ground whilst two erratically moving orbs float side-by-side are connected to the player, both connecting to a halo above their head. Each orb also is tethered to smaller orbs that constantly rotate around the player. Bright yellow electric particles surround the player, with occasional strikes of lightning appearing and dissipating, similar to Lightning. |-|Fire= When Harnessed : Elements is set to its second mode, FIRE ‎ , the player emits a flare burst before switching from a palette of bright yellow in favor for an orange red one. The aura, while retaining very similar resemblance to Lightning, has a much slower pace, and emits fire-like particles from the ground. |-|Snowy= When Harnessed : Elements is set to its third mode, SNOWY ‎ , the player emits an ice burst before switching from a palette of orange red in favor for a lighter blue one. The aura still retains resemblance from its previous forms, but opts for a more winter-like theme, with gas particles emitting from below. |-|Nature= When Harnessed : Elements is set to its fourth mode, NATURE ‎ , the player emits a green burst before switching from a palette of light blue in favor for a rich green one. The aura still retains resemblance from its previous forms but opts for a more organic-like theme.",
+    "ability": "The player is able to change the appearance of Harnessed : Elements by pressing X. This is similar to Abyssal Hunter's \"Form Shift\" ability.",
+    "lore": "A supernatural force. Its principles are unknown, but it is believed to draw from various natural energies, converting them into immense power.",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Elements-Cutscene.mp4",
+    "video_file": "Harnessed-Elements-Cutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Stung_by_Lightning.mp3",
+    "music_file": "Stung by Lightning.mp3",
+    "cutscene_note": "The cutscene is very similar to Harnessed, but now both the star and the background are a deep, dark brown. The background actually has color this time, since Harnessed : Elements is an Exalted aura.",
+    "image_collection_file": "Harnessed-Elements-Collection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Lightning-Ingame.gif",
+    "image_ingame_file": "Harnessed-Lightning-Ingame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GoodCollection.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Elements-Collection.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GoodIngame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Lightning-Ingame.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GoodIcon.png",
-        "caption": "Title upon rolling ."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Fire-Ingame.gif",
+        "caption": "In-Game (Fire)"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Good_seen_in_aura_storage..png",
-        "caption": "seen in aura storage."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Snowy-Ingame.gif",
+        "caption": "In-Game (Snowy)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed-Nature-Ingame.gif",
+        "caption": "In-Game (Nature)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Harnessed_elements1.png",
+        "caption": "Curation"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Welements1.gif",
+        "caption": "Walking animation (Lightning)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Welements2.gif",
+        "caption": "Walking animation (Fire)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Welements3.gif",
+        "caption": "Walking animation (Snowy)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Welements.gif",
+        "caption": "{Walking animation (Nature)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Buggedfire2.gif",
+        "caption": "|Bugged version of the fire form with the lightning bolts and the lightning form's idle animation."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Beta_elements.png",
+        "caption": "'s old concept, ! HARNESSED : LIGHTNING‎ ! ."
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Harnessed_:_Elements",
+    "_metadata_quality": "verified_article_fields"
   },
   "Hellbound": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/b/bf/Hellbound_Cutscene.mp4/revision/latest?cb=20260620121315",
@@ -11225,7 +11344,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ChromaticGenesisCrystal.png",
-        "caption": "in [[Biomes#Rainy|Rainy]]."
+        "caption": "in Rainy."
       }
     ],
     "ability": "When X is pressed/clicked, every player within the radius of the ability has their screen turn cinematic; at the same time, the user raises their right hand and glows. After a short wind-up, it releases a shockwave that cracks the ground and sends out multiple sixteenths and eighth notes along with a giant force beamed sixteenth note on top while putting a white screen on the player and user that slowly fades."
@@ -12255,7 +12374,7 @@
     "_metadata_source": "fandom",
     "name": "Overture_History",
     "obtainment_type": "standard",
-    "appearance": "The player holds a black cane with a bright green glow at the top, whilst having a theme of time, reminiscent of Overture, but instead in a green color scheme. A bright green star at the center emits green and dark green effects with a long horizontal glare. Four smaller stars orbit tightly around the player, spiraling upward and downward during a monochrome phase that occurs every 6-12 seconds. Two lanterns float to the player's sides, their black frames housing luminous green lights that produce horizontal glares. Two hourglasses dangle from chains about four meters high, with glowing green sand chambers emitting long horizontal glares and green flame-like effects. Beneath the player lies a green star that expands outward to form a clock outline with roman numerals, rotating counterclockwise with occasional speed boosts, symbolizing time manipulation. An outer clock layer, larger and rotating clockwise, adds depth. Surrounding the aura is a fog of black and dark green hues, with roman numerals from 20 to 1 emerging from the ground in green before fading away. Rising particles in green and dark green drift outward, behaving similarly to Overture's particles. A unique feature of Overture : History is its saturation shift into a monochrome noir palette every six seconds, enhancing the aura's dynamic and timeless aesthetic. Additionally, the top of pillars on its sides occassionaly switch from I, V and X, symbolizing the numbers 1, 5 and 10.",
+    "appearance": "The player holds a black cane with a bright green glow at the top, whilst having a theme of time, reminiscent of Overture, but instead in a green color scheme. A bright green star at the center emits green and dark green effects with a long horizontal glare. Four smaller stars orbit tightly around the player, spiraling upward and downward during a monochrome phase that occurs every 6-12 seconds. Two lanterns float to the player's sides, their black frames housing luminous green lights that produce horizontal glares. Two hourglasses dangle from chains about four meters high, with glowing green sand chambers emitting long horizontal glares and green flame-like effects. Beneath the player lies a green star that expands outward to form a clock outline with roman numerals, rotating counterclockwise with occasional speed boosts, symbolizing time manipulation. An outer clock layer, larger and rotating clockwise, adds depth. Surrounding the aura is a fog of black and dark green hues, with roman numerals from 20 to 1 emerging from the ground in green before fading away. Rising particles in green and dark green drift outward, behaving similarly to Overture's particles. A unique feature of Overture : History is its saturation shift into a monochrome noir palette every six seconds, enhancing the aura's dynamic and timeless aesthetic. Additionally, the top of Overture : Historys pillars on its sides occassionaly switch from I, V and X, symbolizing the numbers 1, 5 and 10.",
     "lore": "Tick* Tick* Tick* Tick* When the clock hand started to move for the first time , was when everything started to move for the first time .....",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/overturehistory_ingame.gif",
     "image_urls": [
@@ -12292,7 +12411,7 @@
         "caption": "Close-up view"
       }
     ],
-    "ability": "Overture : History's ability is a near-duplicate of , as it also has an ability where all players within the ability radius are frozen in time. When used, it inverts the colors of the map for any player inside and freezes all players in the ability's radius, except for the player. Unlike Overture, Overture : History's ability lasts 6 seconds instead of 3 (doubled), freezes players regardless if they have or have not enabled the PvP mechanic in their settings, and is colored green instead of blue. This has a cooldown of 30 seconds, a windup of around 0.2 seconds and a range of 25 studs away from the player in every direction. |-|Eon 1= |-|Era 7="
+    "ability": "Overture : History's ability is a near-duplicate of Overture's, as it also has an ability where all players within the ability radius are frozen in time. When used, it inverts the colors of the map for any player inside and freezes all players in the ability's radius, except for the player. Unlike Overture, Overture : History's ability lasts 6 seconds instead of 3 (doubled), freezes players regardless if they have or have not enabled the PvP mechanic in their settings, and is colored green instead of blue. This has a cooldown of 30 seconds, a windup of around 0.2 seconds and a range of 25 studs away from the player in every direction."
   },
   "Bloodlust": {
     "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/1111_%282%29.mp4",
@@ -12345,7 +12464,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Image_2024-06-30_193134198.png",
-        "caption": "Chat Opening. (From [[Runes#Rune_of_Hell|]])."
+        "caption": "Chat Opening. (From)."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Bloodlust_BT_Chat_Message.png",
@@ -12799,7 +12918,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Screenshot_2024-10-14_124646.png",
-        "caption": "in the Aura Storage (Before [[Updates#Eons|Eon 1]])."
+        "caption": "in the Aura Storage (Before Eon 1)."
       }
     ],
     "ability": "Archangel's greatsword is slammed down by the player, causing two layers of explosives to form in a straight line. On the first layer of the explosion, 3 explosions move upwards. On the second layer, the explosives increase in size and extend much higher, creating a firestorm-like effect around the explosives. In the latest rework, the effects would only show after the player's great sword was slammed to the floor, just like before Eon 1. When Eon 1 got released, if you used the ability, it would immediately show the explosions before the great sword's animation hits the ground. Before Eon 1, the effects would only show after the players great sword was slammed to the floor. The ability deals 10 damage for each starting explosion and 12 extra damage at the end, this allows the player to do up to 32 damage if they manage to hit their enemy with two of the starting explosions. This move has a windup for 1.5 seconds for the full move to go off (all 3 starting explosions and the final explosion) or 1 second for the cooldown to run and a cooldown of 35 seconds. Last starting explosion can hit up to 133 studs away from the player and the final explosion can hit up to 149 studs away from the player. In Boss Raids, Holy slash has a wind up of 1 second, and has a cooldown of 8 seconds. The 3 starting explosions and the second layer deal 312 damage each, have a shorter cooldown of 8 seconds, and will immediately show before the great sword's animation hits the ground. This ability most of the time deals 624 damage towards , and up to 1,216 towards if positioned correctly. |-|New= |-|Previous= |-|Old=",
@@ -13103,7 +13222,7 @@
     "name": "Abyssal_Hunter",
     "obtainment_type": "native",
     "appearance": "Abyssal Hunter is a deep ocean-themed aura that features numerous blues and dark colors, symbolizing the mysterious depths of the ocean. The player wields a smaller-sized anchor in full black, with its bottom tip glowing a shining blue. A lush blue scarf flows loftily in the air, being similar in appearance to Bloodlust . The player's body is engulfed in dark navy and blue flames, covering them entirely, with a radiant blue glare emanating from their figure. Behind the player is a three-bladed propeller rotating clockwise. Each of the propeller's three blades emits a trail of flashy blue light, which fades when another blade intersects with it. The center of the propeller is an orb that glows brightly in a shiny blue glare, connecting the blades and allowing them to spin. The aura's floor effects resemble a flame-like pattern. The top layer is a spread-out black flame that fades instantly, while below it is a bright blue ocean-themed flame that behaves similarly. Bubbles, spheres, and fish of varying sizes—some glowing bright blue and others glowing black—float around the player in unison, the spheres ranging from the size of an apple to a few times larger than a grain of rice. Abyssal Hunter also features a black fog enveloping the entire aura, reminiscent of its earlier version. Blue particles rapidly rise upward or downward, complemented by black sparkles flashing intermittently across the aura. Transparent blue bubbles rise from the aura.",
-    "ability": "*<span style — \"font-weight: 600; font-family: Sarpanch; color: #f9f9f9; -webkit-text-stroke: 0.1px black;\">Form Shift : Abyssal Hunter has one ability, which changes in form to , , and . Every form has its own idle and walking animation. is the default form upon equipping the Abyssal Hunter aura. *Parry: If you switch to form at the exact moment a PvP attack lands on you, you can completely negate the entire damage from the attack with the word \" Parried! \" replacing the damage indicator. *Blocked: If you switch to form while, but not exactly, an attack hits you, you negate 50% of the damage from an attack, with the word \" Blocked!\" appearing. **The window of time where a parry can occur is short, so while certain \"multi-damage\" auras like Chromatic : Genesis can be blocked entirely, others abilities from auras such as Archangel would take too much time between where damage occurs. | Shifter — - Increases walk speed by 50%. The anchor wielded is held behind the player. {| align=\"center\" border=\"0\" fandom-table hoverimage\" |} | Juggernaut — - Gives the player a bubble/force field. A multitude of fish can be seen surrounding the player, as well as many different colored orbiting bubbles. The player holds the anchor on their shoulder with the propellers spinning behind the player. {| align=\"center\" border=\"0\" fandom-table hoverimage\" |} | Destroyer — - Positions player onto an anchor in a standing-to-observing position, the anchor is used as the platform. The propeller is placed behind the player. {| align=\"center\" border=\"0\" fandom-table hoverimage\" |}",
+    "ability": "Form Shift : Abyssal Hunter has one ability, which changes in form to SHIFTER, JUGGERNAUT, and DESTROYER. Every form has its own idle and walking animation. SHIFTER is the default form upon equipping the Abyssal Hunter aura. *Parry: If you switch to JUGGERNAUT form at the exact moment a PvP attack lands on you, you can completely negate the entire damage from the attack with the word \" Parried! \" replacing the damage indicator. *Blocked: If you switch to JUGGERNAUT form while, but not exactly, an attack hits you, you negate 50% of the damage from an attack, with the word \" Blocked!\" appearing. **The window of time where a parry can occur is short, so while certain \"multi-damage\" auras like Chromatic : Genesis can be blocked entirely, others abilities from auras such as Archangel would take too much time between where damage occurs.\n\nSHIFTER - Increases walk speed by 50%. The anchor wielded is held behind the player.\n\nJUGGERNAUT - Gives the player a bubble/force field. A multitude of fish can be seen surrounding the player, as well as many different colored orbiting bubbles. The player holds the anchor on their shoulder with the propellers spinning behind the player.\n\nDESTROYER - Positions player onto an anchor in a standing-to-observing position, the anchor is used as the platform. The propeller is placed behind the player.",
     "lore": "An unknown hunter , slaughtering deep sea creatures mercilessly and roaming around the trenches.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Abyssal_Hunter_Eon1_InGame.gif",
     "image_urls": [
@@ -13196,7 +13315,7 @@
         "caption": "Many candles bug."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Newbiome?.png",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Newbiome%3F.png",
         "caption": "The 2nd amplify condition:"
       }
     ]
@@ -13835,7 +13954,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Laglude.png",
-        "caption": "Other in-game users experience major FPS drops when someone in the server equips the  aura for too long. This has been patched as of [[Updates|September 20, 2025]]."
+        "caption": "Other in-game users experience major FPS drops when someone in the server equips the aura for too long. This has been patched as of September 20, 2025."
       }
     ],
     "_fandom_title": "Elude"
@@ -13963,7 +14082,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Image_2025-02-23_134425817.png",
-        "caption": "alt=Comparison of MATRIX ▫ REALITY to Atlas : Yuletide.|Comparison of  to [[Atlas : Yuletide|]]."
+        "caption": "alt=Comparison of MATRIX ▫ REALITY to Atlas: Yuletide.|Comparison of to ."
       }
     ],
     "native_from_biomes": [
@@ -14338,7 +14457,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/RobloxScreenShot20240914_103744460.png",
-        "caption": "gun, <span style=\"color: rgb(70,104,245); font-family: Audiowide; background:linear-gradient(to bottom, #375ff3, #3852e6, #333ce6); -webkit-background-clip:text !important; -webkit-text-fill-color:transparent; -webkit-text-stroke: 0.5px #051c7f;\">DEMOLISHER</span>."
+        "caption": "gun, DEMOLISHER."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AegisCharge.webp",
@@ -14414,7 +14533,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Christmas2025eventpage.webp",
-        "caption": "on the [[Events and Special Auras#Christmas_2025|event]] page thumbnail."
+        "caption": "on the event page thumbnail."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/EiseveilTitle.png",
@@ -14422,11 +14541,11 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Eisveil_n_aegis.png",
-        "caption": "Size comparison between  and [[Aegis|]]"
+        "caption": "Size comparison between and"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Eisveil_n_ravage.png",
-        "caption": "Size comparison between  and [[Ravage|]]"
+        "caption": "Size comparison between and"
       }
     ],
     "_fandom_title": "Eisveil",
@@ -14547,7 +14666,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Poseidontis.png",
-        "caption": "rolled in [[Biomes|]]:"
+        "caption": "rolled in:"
       }
     ],
     "native_from_biomes": [
@@ -14676,7 +14795,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Nytchophobia_Chat_message.png",
-        "caption": "[[Nyctophobia|]]  Chat message"
+        "caption": "Chat message"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/NyctoNewInv.png",
@@ -14718,7 +14837,7 @@
     "_metadata_source": "fandom",
     "name": "Luminosity",
     "obtainment_type": "standard",
-    "ability": "Current — Luminosity has 5 abilities: {{#Tag:tabber|Blinding Witness= [F] Blinding Witness : The user brings their spear closer, before transforming it into a sword and slashing in a circle around themselves. This move deals 35 damage. Blinding Witness has a windup of 2.5 seconds and in Boss Raids has a cooldown of 15 seconds. - Prism= [T] Prism : The user raises their spear, calling forth multiple prisms to rain down around them. Each prism deals 25 damage. Prism has a windup of 2.3 seconds and in Boss Raids has a cooldown of 8 seconds. - Lightspeed= [Q] Lightspeed : The user disappears and reappears in the direction of their movement key. If this ability is used without holding any of the WASD keys, the user will blink forward. This ability has a 2 second cooldown. This ability replaces the normal dash button in Boss Raids. - Brilliance= [R] Brilliance : The user raises their spear, charging up an attack. When they charge up, the sigil under them glows and becomes larger. After a few seconds, the user slams down their spear into the ground, summoning a pillar of light in an area in front of them, dealing 70 damage in total to anyone in it. Brilliance has a windup of 4.3 seconds and in Boss Raids has a cooldown of 30 seconds. - Annihilate= [E] Annihilate : The user quickly slashes in front of them with their spear, dealing 15 damage. Annihilate has a windup of 0.7 seconds and in Boss Raids has a cooldown of 6 seconds. }} | Previous — Luminosity has 5 abilities: {{#Tag:tabber|Brilliance= [X] BRILLIANCE : The player stabs the ground with their sword, releasing energy that goes upwards and an explosion afterwards, dealing 70 damage. Dialogue will also appear above the players head saying ⠀I T ' S⠀O V E R. In Boss Raids, the cooldown is 30 seconds. Skill windup is around 3.35 seconds and deals 1350 damage. - Shock= [E] Shock : The player raises their left hand, creating a layer of light energy spikes that is similar to ability. This attack deals 10 damage per shockwave. Dialogue will also appear above the players head saying ⠀D O N ' T⠀W A S T E⠀M Y⠀T I M E. In Boss Raids, the cooldown is 6 seconds. Skill windup is around 1.2 seconds and deals 90 damage. - Annihilate= [Z] Annihilate : Swipes the player's sword to the left side where the player is facing, creating two slashes that resemble an \"X\" shape dealing 25 damage. Dialogue will also appear above the players head saying ⠀F A R E W E L L. In Boss Raids, the cooldown is 6 seconds. Skill windup is around 1.3 seconds and deals 90 damage. - Prism= [F] Prism : The player raises their right hand and rains down giant shards at random locations within the player's vicinity. Each prism deals 20 damage. Dialogue will also appear above the players head saying ⠀D O N ' T⠀E V E N⠀T R Y⠀R U N N I N G⠀A W A Y⠀F R O M⠀M E. In Boss Raids, the cooldown is 8 seconds. Skill windup is around 1.8 seconds and deals 30 damage per shard. - Impact= [R] Impact : The player stabs the ground with their sword, creating an explosion dealing 30 damage. Dialogue will also appear above the players head saying ⠀G E T⠀O U T⠀O F⠀M Y⠀S I G H T. In Boss Raids, the cooldown is 8 seconds. Skill windup is around 1.1 seconds and deals 160 damage. }}",
+    "ability": "[F] Blinding Witness : The user brings their spear closer, before transforming it into a sword and slashing in a circle around themselves. This move deals 35 damage. Blinding Witness has a windup of 2.5 seconds and in Boss Raids has a cooldown of 15 seconds.\n\n[T] Prism : The user raises their spear, calling forth multiple prisms to rain down around them. Each prism deals 25 damage. Prism has a windup of 2.3 seconds and in Boss Raids has a cooldown of 8 seconds.\n\n[Q] Lightspeed : The user disappears and reappears in the direction of their movement key. If this ability is used without holding any of the WASD keys, the user will blink forward. This ability has a 2 second cooldown. This ability replaces the normal dash button in Boss Raids.\n\n[R] Brilliance : The user raises their spear, charging up an attack. When they charge up, the sigil under them glows and becomes larger. After a few seconds, the user slams down their spear into the ground, summoning a pillar of light in an area in front of them, dealing 70 damage in total to anyone in it. Brilliance has a windup of 4.3 seconds and in Boss Raids has a cooldown of 30 seconds.\n\n[E] Annihilate : The user quickly slashes in front of them with their spear, dealing 15 damage. Annihilate has a windup of 0.7 seconds and in Boss Raids has a cooldown of 6 seconds.",
     "lore": "\"Audite me, arma mea. Quaerite semina chaos in hoc mundo relicta, et amne chaos purgate.\" The era of primordial chaos came to an end by the hands of Sol. Sol knew—no, he could feel—that fragments of the chaos he had annihilated still lingered in the world. He understood that his mission would not be complete until every last trace of it was purged. Yet the remnants of chaos were too small, too well hidden, for even him to find. Thus, Sol bestowed consciousness upon his weapons, leaving them behind as his legacy—so that even after his disappearance, they would continue the eternal hunt for chaos. However, an unforeseen variable arose. Chaos began to grow its power much faster than Sol had anticipated. The other weapons, scattered across the world in pursuit of the seeds of chaos, were destroyed by its resurgence—until only one remained. The sword that carried the brightest light. The blade Luminosity, symbol of Sol's purest power, bears a name that is not only its own but also that of a transcendent being dwelling within it. Now, it stands as Sol's final legacy—and the only key to the tomb where he rests. For countless ages, the sword has continued its search, seeking both the shattered remnants of its kin and the dormant seeds of chaos.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ReworkedLumiInGame.gif",
     "image_urls": [
@@ -14827,7 +14946,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Breakthrough-Inspiration.webp",
-        "caption": "The inspiration behind the creation of  which is the [[w:c:backrooms:Level 401|401st level of the backrooms]]."
+        "caption": "The inspiration behind the creation of which is the 401st level of the backrooms."
       }
     ]
   },
@@ -15682,7 +15801,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ProjectionPosterDetails.png",
-        "caption": "The first poster on , [https://docs.google.com/document/d/1P1PkOlkhxsDd4eZ1EPKV9uVRC6MFOqp3jf3KSvMhMPw with readable text]."
+        "caption": "The first poster on , with readable text."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ProjectionPoster2.jpg",
@@ -15968,7 +16087,7 @@
     "music_url": "https://static.wikia.nocookie.net/sol-rng/images/3/37/NeferkhafTheme.mp3/revision/latest?cb=20260207062424",
     "music_file": "NeferkhafTheme.mp3",
     "cutscene_note": "===Opening Cutscene=== 's Cutscene is the first aura where, in the opening cutscene, the background colors actually shift positions. You might confuse this with , but in that case, the background itself doesn’t move—only the colors spin in place.",
-    "description": "Neferkhaf is an aura that can only be obtained as a 1 in 1,000 from a , this chance is fixed, and is NOT affected by any luck buffs.",
+    "description": "Neferkhaf is a Challenged tier aura that can only be obtained as a chance of 1 in 1,000 from the Potion of the Dune, this chance is fixed, and is NOT affected by any sort of luck buffs.",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Neferkhaf",
     "rarity": 1000,
     "rarity_name": "Challenged",
@@ -15990,7 +16109,7 @@
     "is_exclusive": false,
     "_metadata_source": "fandom",
     "name": "Neferkhaf",
-    "appearance": "Neferkhaf mounts the player on top of while holding a khopesh. has chains that are wrapped around its body. also seems to be coming out from a hole or portal in the ground. Around the aura, there are small foreign symbols that regularly appear in random positions. There is also fog made out of sand that covers the whole aura, but it is see-through. Above the title of the aura, the words, , appear, slightly smaller than the title itself.",
+    "appearance": "Neferkhaf mounts the player on top of while holding a khopesh. has chains that are wrapped around its body. also seems to be coming out from a hole or portal in the ground. Around the aura, there are small foreign symbols that regularly appear in random positions. There is also fog made out of sand that covers the whole aura, but it is see-through. Above the title of the aura, the words, [The Crawler], appear, slightly smaller than the title itself.",
     "ability": "Earthquake — Upon pressing [F], The Crawler will slam its mouth into the ground causing four cracks to appear on the ground in a formal line, each crack deals fifteen damage and the ability has a ten second cooldown.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/NeferkhafInGame.gif",
     "image_urls": [
@@ -16200,11 +16319,11 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/EdenDevExclusiveInGame.gif",
-        "caption": "used by [[Developers|53_Axis]] during his stream."
+        "caption": "used by 53_Axis during his stream."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/EdenIngame.jpg",
-        "caption": "used by [[Developers|53_Axis]] during his stream."
+        "caption": "used by 53_Axis during his stream."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Eden.png",
@@ -16676,11 +16795,11 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/IllusionaryProfile.gif",
-        "caption": "displayed inside a [[Profile Space]]"
+        "caption": "displayed inside a Profile Space"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Illusionary_xyz.webp",
-        "caption": "Teaser for  (and the new [[Biomes#Rare_Biomes|]] biome) by 54_xyz."
+        "caption": "Teaser for (and the new biome) by 54_xyz."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Screenshot_2025-12-03_183130.png",
@@ -17075,73 +17194,65 @@
     "_fandom_title": "Chromatic_:_Kromat1k"
   },
   "Impeached_i'm_peach": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/d/d7/Impeached_Cutscene_New.mp4/revision/latest?cb=20250803015013",
-    "video_file": "Impeached Cutscene New.mp4",
-    "video_kind": "opening",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Terraria_Calamity_Mod_Scrap_-_Threats_of_The_Ocean_Floor_.ogg",
-    "music_file": "Terraria Calamity Mod Scrap - Threats of The Ocean Floor .ogg",
-    "cutscene_note": "===Opening Cutscene=== A quick jingle plays as a purple star appears in the middle accompanied by a hoarse wind noise that plays throughout the cutscene, a purple swirl effect appears behind the star along with patterns moving from the left to the right of the screen. Multiple small black squares with purple outlines f",
-    "description": "Impeached is a Glorious tier aura that was added in Era 4. It has a base rarity of 1 in 200,000,000 and has a native rarity of 1 in 40,000,000 to be rolled during the Corruption or Glitched, under the effects of the or under the effects of the .",
-    "_fandom_title": "Impeached",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Impeached",
     "rarity": 400000000,
-    "rarity_name": "Event",
     "native_rarity": null,
+    "luck_exempt": false,
     "exclusive_biome": [
-      "None",
+      "CORRUPTION (COLLECTION)",
       1
     ],
     "native_biome": [
       "None",
       1
     ],
+    "limited": true,
     "obtainment": "Limited (1/400,000,000 (Limited) April Fools 2024)",
-    "luck_exempt": false,
+    "rarity_name": "Event",
+    "description": "Impeached: i'm peach is a Event tier aura listed in the collection (after clicking on Impeached, and is currently unobtainable. It is a mutation of Impeached, and was only available until April 26, 2024, with a chance of 1 in 400,000,000, for the April Fools Event.",
     "flags": [
       "limited"
     ],
-    "limited": true,
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Impeached : i'm peach",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/I'm_Peach_Collection_New.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
     "name": "Impeached_i'm_peach",
-    "appearance": "Impeached is a royal-themed aura, primarily a color of purple and violet. It shares appearances with auras such as Harvester, Oblivion, and Exotic : Apex. The player is seen bobbing up and down above the ground, with their right arm in their face and their left arm slumped downward. The player is impaled with a smaller scale of the sword used in Impeached's ability, and there is black smog between the puncture entry and exit of the sword. The player's torso is also surrounded by a long singular black chain, equal to the color of the sword. Surrounding the player are three orbs, each with a unique design. The outer layer of the orb is black fuzzy, while the inner circle is violet with a bright white light shining. A vortex-like effect occurs in the outer layer, with a mixed black and violet color. The larger orb behind the player is behind the player, around 5-7 meters back and 3-5 meters ascended above ground. The larger orb shares a similar appearance to the smaller orbs, but with a spiky black effect and a bright star light shining. It also has an appearance similar to Exotic : Apex with purple, black, and violet rays constantly releasing. Crackles of electricity in large blacks and violets spark around constantly, and tiny sparkling effects in violet slowly appear and flash as they move downward.",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ImpeachedIngame.gif",
+    "is_exclusive": true,
+    "exclusive_biomes": [
+      "CORRUPTION (COLLECTION)"
+    ],
+    "obtainment_type": "exclusive",
+    "appearance": "Impeached: i'm peach is nearly identical to the standard Impeached, featuring a giant magenta orb floating above the player, and three pink orbs spinning around them. The player hovers midair, their right hand partially obscuring their face in the same fashion as Impeached. The key difference between this aura and its counterpart is that all of its effects are re-textured to resemble the peach emoji. It also uses a pink color palette rather than purple. Similar to its original version, Impeached: i'm peach is a large aura, covering more ground compared to other obtainable auras. However, it takes up the entire space that it covers, making it nearly impossible to discern individual details, unlike its non-mutated counterpart.",
+    "ability": "Like Impeached, the aura marks a purple cross in the ground. After a few seconds, a giant pink peach instead of a sword slams into the ground towards the direction that the player is facing. If the player is hit by the peach, they will lose 30 HP, similar to Impeached.",
+    "lore": "HEEEHEEHEEE. \"Im a peach!\" Im peach Aura dedicated to April Fool's Day. You can get it until [April 26, 2024]",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Impeached-impeach_new_aura_cutscene.mov",
+    "video_file": "Impeached-impeach_new_aura_cutscene.mov",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Terraria_Calamity_Mod_Scrap_-_Threats_of_The_Ocean_Floor_.ogg",
+    "music_file": "Terraria Calamity Mod Scrap - Threats of The Ocean Floor .ogg",
+    "cutscene_note": "This aura has an opening effect similar to Impeached, where a purple star emerges, similar to the Hyper-Volt cutscene. Slowly, the star increases in size, revealing Impeached: i'm peach. New Opening= |-|Old Opening=",
+    "image_collection_file": "I'm Peach Collection New.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ImpeachIngameNew.gif",
+    "image_ingame_file": "ImpeachIngameNew.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Impeached_Collectiongifv2.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/I'm_Peach_Collection_New.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ImpeachedIngame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ImpeachIngameNew.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Impeached_gif.gif",
-        "caption": "Old In-game."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/I'm_peach_in_chat.jpg",
+        "caption": "In-chat"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Impeachedabilitylol.gif",
-        "caption": "'s Ability."
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ImpeachedAbility.gif",
-        "caption": "When using ability."
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/impeached_in_storage_eon1.png",
-        "caption": "in storage."
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Sword.webp",
-        "caption": "Sword on its own."
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Impeached_star.jpg",
-        "caption": "'s star."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/I'm_peach_ability.gif",
+        "caption": "Ability"
       }
     ],
-    "ability": "Impeached has an ability that raises the player's right hand while releasing purple particles that disappear right after a quarter of a second and spawns a large 8-pointed star on the ground to mark where the giant black sword will fall. After a few seconds, the sword descends and creates a shockwave, spreading a crack and releasing purple and black lightning on the floor of the aura along the sword with a sigil like the one on the aura itself manifest around the sword. This ability deals 30 damage and has a cooldown of 30 seconds and a windup of 1.75-1.6 seconds. The move can hit up to 15 studs behind the user and 95 studs in front of the user, or just a 50 studs impact radius from the sword."
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Impeached_:_i%27m_peach",
+    "_metadata_quality": "verified_article_fields"
   },
   "Watermelon": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/e/e0/Watermelonopening.mp4/revision/latest?cb=20240802175127",
@@ -17326,7 +17437,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShardSurferChatSnowy.png",
-        "caption": "Chat Opening in [[Biomes|]] (75M)."
+        "caption": "Chat Opening in (75M)."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Roll_title.png",
@@ -17449,7 +17560,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Innovatorsizecomparison.png",
-        "caption": "alt=Innovator compared with Overture and STARSCOURGE : RADIANT| compared with [[Overture|]] and [[Starscourge : Radiant|]]"
+        "caption": "alt=Innovator compared with Overture and STARSCOURGE: RADIANT| compared with and"
       }
     ],
     "_fandom_title": "Innovator"
@@ -17788,7 +17899,7 @@
         "caption": "Close up 's sword."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Am_i_a_devil??.png",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Am_i_a_devil%3F%3F.png",
         "caption": "Close up 's horns."
       }
     ],
@@ -18621,7 +18732,7 @@
     "_metadata_source": "fandom",
     "name": "Frigid",
     "appearance": "Frigid features the player surrounded by four sky blue shards similar to Permafrost, one shard on each side floating above the ground, while leaving behind a thin trail. Closely to the player, two snowflake symbols surround the player's side similar to Winter Fantasy's snowflake, each emitting cyan and white whirlpool effects, and a third located on the player's torso, and two more smaller snowflakes orbit around the player up and down in an infinity pattern leaving behind small white trails. The player also has an icy halo equal to Quartz. Above the player, an orb reminiscent to Oblivion is seen as it is in a dark cyan, cyan, light blue, and white color scheme while emitting particles. Also akin to Oblivion, small rocks in a bright sky-blue orbit below the players waist. Below the player's feet are a loaded amount of bright white flame effects.",
-    "ability": "<span style — \"font-weight: 600; font-family: Sarpanch; color: #f9f9f9; -webkit-text-stroke: 0.1px black;\">Frozen Spikes : The player charges up a large array of ice spikes and launches it forward, similar to Archangel's firestorm, or Luminosity's Shock ability [E]. Each spike does 15 damage and has a unique hitbox for each. The player can technically hit somebody twice by positioning them between two spikes, but as the spikes show up in rapid succession it is unlikely you will ever get 3 hits, making its effective damage 15-30. The move can hit up to 56 studs away. The ability will then go on cooldown for approximately 10 seconds, and the move's windup takes about 1.7 seconds.",
+    "ability": "Frozen Spikes : The player charges up a large array of ice spikes and launches it forward, similar to Archangel's firestorm, or Luminosity's Shock ability [E]. Each spike does 15 damage and has a unique hitbox for each. The player can technically hit somebody twice by positioning them between two spikes, but as the spikes show up in rapid succession it is unlikely you will ever get 3 hits, making its effective damage 15-30. The move can hit up to 56 studs away. The ability will then go on cooldown for approximately 10 seconds, and the move's windup takes about 1.7 seconds.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Frigidingame.gif",
     "image_urls": [
       {
@@ -18638,7 +18749,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/FailedExchange.png",
-        "caption": "Trying to exchange [[Winter Medal 2025|]] when [[Blossom : Frozen|]] is out of stock and you already have ."
+        "caption": "Trying to exchange when is out of stock and you already have ."
       }
     ],
     "_fandom_title": "Frigid"
@@ -18808,7 +18919,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Origin_Onion_Collection.png",
-        "caption": "in the [[Collection]]"
+        "caption": "in the Collection"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Onionbugged.png",
@@ -19333,7 +19444,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Manta_and_Aegis_-_Watergun_side_by_side.png",
-        "caption": "compared to [[Aegis : Watergun|]]."
+        "caption": "compared to ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Manta_on_Water.png",
@@ -19401,19 +19512,19 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aegis_compared_to_Aegis_-_Watergun.webp",
-        "caption": "compared to [[Aegis|]]."
+        "caption": "compared to ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Manta_and_Aegis_-_Watergun_side_by_side.png",
-        "caption": "compared to [[Manta|]]."
+        "caption": "compared to ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Watergun_compared_to_Remembrance.webp",
-        "caption": "compared to [[Kyawthuite : Remembrance|]]."
+        "caption": "compared to ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WaterGunSecret.png",
-        "caption": "An [[Easter Eggs|easter egg]] hidden inside ."
+        "caption": "An easter egg hidden inside ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WaterGunStorage.png",
@@ -19421,7 +19532,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/An_inside_view_of_Aegis_-_Watergun.png",
-        "caption": "An inside view of 's <span style=\"color: rgb(70,104,245); font-family: Audiowide; background:linear-gradient(to bottom, #375ff3, #3852e6, #333ce6); -webkit-background-clip:text !important; -webkit-text-fill-color:transparent; -webkit-text-stroke: 0.5px #051c7f\">DEMOLISHER</span>."
+        "caption": "An inside view of 's DEMOLISHER."
       }
     ],
     "ability": "Aegis : Watergun 's ability, activated by pressing the X key, is very similar to [ Aegis]'s ability, but the blue beam is lighter than its counterpart, and it appears to thinner and look more like water. The original laser sound effect is replaced with a sound of water splashing. However, Aegis : Watergun's ability range is significantly less (about half) than Aegis, despite that, it does slightly more damage.",
@@ -19471,11 +19582,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SummerAuras-ConceptArt.png",
-        "caption": "Concept Art drawn by Rocca108<br> (Parasol, Ink: PaintballGun, Sandbasket, and unreleased concept)"
-      },
-      {
-        "url": "https://static.wikia.nocookie.net/roblox/images/d/dc/Trowel-demonstration.gif/revision/latest?cb=20250302223906",
-        "caption": ""
+        "caption": "Concept Art drawn by Rocca108 (Parasol, Ink: PaintballGun, Sandbasket, and unreleased concept)"
       }
     ],
     "_fandom_title": "SandBasket"
@@ -19568,7 +19675,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SummerAuras-ConceptArt.png",
-        "caption": "Concept Art drawn by Rocca108<br> (Parasol, Ink: PaintballGun, Sandbasket, and unreleased concept)"
+        "caption": "Concept Art drawn by Rocca108 (Parasol, Ink: PaintballGun, Sandbasket, and unreleased concept)"
       }
     ],
     "ability": "The user pulls their umbrella back for a moment before dashing forward, deal 20 damage and then performing a spin attack which deal 30 damage at the end. The dash distance is ~65 studs.",
@@ -19621,7 +19728,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/InnavatAndBiolumi.png",
-        "caption": "A size comparison of  and [[Innovator|]]."
+        "caption": "A size comparison of and ."
       }
     ],
     "ability": "The user marks an area in front of them, summoning a clef sign. This sign then charges up, exploding and raining down multiple water spears that deal 2.5 damage eighteen times in the area.",
@@ -19730,7 +19837,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SummerAuras-ConceptArt.png",
-        "caption": "Concept Art drawn by Rocca108<br> (Parasol, Ink: PaintballGun, Sandbasket, and unreleased concept)"
+        "caption": "Concept Art drawn by Rocca108 (Parasol, Ink: PaintballGun, Sandbasket, and unreleased concept)"
       }
     ]
   },
@@ -19764,7 +19871,7 @@
     "_metadata_source": "fandom",
     "name": "Scorpion",
     "appearance": "The player stands in a defensive position, with a giant scorpion tail attached to the back of their torso. There is also a small scorpion on the player's left arm. Both the player's and the scorpion's tails have a small golden glow on the stinger. Small, sand-like particles appear on the ground beneath the player, with more tiny sand particles floating upwards around the player.",
-    "ability": "Dash — {{#tag:tabber|Dash - Forward= [Q]Dash : The player does a simple dash towards any direction they want. The direction of the dash can be adjusted using shiftlock. This ability has a cooldown of 3 seconds. - Dash - Left= The user does simple dash in left. - Dash - Right= The user does simple dash in right. - Dash - Back= The user does simple dash in back. }} | StabScorpion — [R]StabScorpion : The player uses their tail to sting anything in front of them, creating small particles in front of the attack. This ability does 15+(2x5) damage, totaling to 25 damage. The cooldown for the ability is 8 seconds. | Tailswing — [X]Tailswing : The player slows down and does a 360, whipping their tail around, creating particles similar to Spectre around the player. This ability only does 5 damage and has a cooldown of 6 seconds. | Sandstorm Punch — [E]SandstormPunch : The player lunges forward and swings their hand forwards with a scorpion. The scorpion on the player then bites the target, in which the ability is used, doing 12 damage and having a cooldown of 5 seconds.",
+    "ability": "Dash - Forward — [Q]Dash : The player does a simple dash towards any direction they want. The direction of the dash can be adjusted using shiftlock. This ability has a cooldown of 3 seconds.\n\nDash - Left — The user does simple dash in left.\n\nDash - Right — The user does simple dash in right.\n\nDash - Back — The user does simple dash in back.\n\n[R]StabScorpion : The player uses their tail to sting anything in front of them, creating small particles in front of the attack. This ability does 15+(2x5) damage, totaling to 25 damage. The cooldown for the ability is 8 seconds.\n\n[X]Tailswing : The player slows down and does a 360, whipping their tail around, creating particles similar to Spectre around the player. This ability only does 5 damage and has a cooldown of 6 seconds.\n\nSandstorm Punch — [E]SandstormPunch : The player lunges forward and swings their hand forwards with a scorpion. The scorpion on the player then bites the target, in which the ability is used, doing 12 damage and having a cooldown of 5 seconds.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ScorpionIdle.GIF",
     "image_urls": [
       {
@@ -19916,7 +20023,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CelestialWickedVampireHunter.png",
-        "caption": "Rolling  with [[Vampire Hunter|]]"
+        "caption": "Rolling with"
       }
     ],
     "exclusive_biomes": [
@@ -19969,7 +20076,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CultistVampire.png",
-        "caption": "Getting  with [[Vampire Hunter|]]"
+        "caption": "Getting with"
       }
     ],
     "exclusive_biomes": [
@@ -20025,7 +20132,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/HeadlessVampireHunter.png",
-        "caption": "Getting  while having [[Vampire Hunter|]]"
+        "caption": "Getting while having"
       }
     ],
     "_fandom_title": "Headless",
@@ -20149,7 +20256,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShucksChatMessage(VampireHunter).png",
-        "caption": "Chat Message (with [[Vampire Hunter|]])"
+        "caption": "Chat Message (with)"
       }
     ],
     "_fandom_title": "Shucks",
@@ -20217,7 +20324,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OniChatMessage(VampireHunter).png",
-        "caption": "Chat Message (with [[Vampire Hunter|]])"
+        "caption": "Chat Message (with)"
       }
     ],
     "_fandom_title": "Oni",
@@ -20399,7 +20506,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ReaperChatMessage(VampireHunter).png",
-        "caption": "Chat Message (with [[Vampire Hunter|]])."
+        "caption": "Chat Message (with)."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Reaper_noload.png",
@@ -20463,7 +20570,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AccursedChatMessageVampireHunter.png",
-        "caption": "Ditto, but getting with [[Vampire Hunter|]]"
+        "caption": "Ditto, but getting with"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AccursedInventoryIcon.png",
@@ -20747,11 +20854,11 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AfterPartyUnknown.png",
-        "caption": "Chat Message ([[Biomes|Unknown]])"
+        "caption": "Chat Message (Unknown)"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AfterpartyHunter.png",
-        "caption": "Chat message when getting  with [[Vampire Hunter|]]"
+        "caption": "Chat message when getting with"
       }
     ],
     "_fandom_title": "Afterparty",
@@ -22386,7 +22493,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/NorthernInGameSnowy.gif",
-        "caption": "Ditto, but during [[Biomes|]]"
+        "caption": "Ditto, but during"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/NorthernChat.PNG",
@@ -22649,7 +22756,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/FrostveilSovereignComp.png",
-        "caption": "alt=Size comparison between SOVEREIGN‎ : ‎Frostveil‎ and SOVEREIGN.|Size comparison between  and [[Sovereign|]]."
+        "caption": "alt=Size comparison between SOVEREIGN‎: ‎Frostveil‎ and SOVEREIGN.|Size comparison between and ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Frostveiltitlecloseup.png",
@@ -22665,7 +22772,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Sovereign&SovereignFrostveilComparison.png",
-        "caption": "alt=Comparison between SOVEREIGN‎ : ‎Frostveil and SOVEREIGN in the collection.|Comparison between  and [[Sovereign|]] in the collection."
+        "caption": "alt=Comparison between SOVEREIGN‎: ‎Frostveil and SOVEREIGN in the collection.|Comparison between and in the collection."
       }
     ],
     "native_from_biomes": [
@@ -22804,7 +22911,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Dt.png",
-        "caption": "compared to [[Express|]]."
+        "caption": "compared to ."
       }
     ],
     "_fandom_title": "Dream Traveler",
@@ -22893,19 +23000,19 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Skyforge_versus_aegis.png",
-        "caption": "Size comparison between  and [[Aegis|]]."
+        "caption": "Size comparison between and ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Skyforge_versus_sovereign.png",
-        "caption": "Size comparison between  and [[Sovereign|]]."
+        "caption": "Size comparison between and ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Skyforge_versus_ruins_withered.png",
-        "caption": "alt=Size comparison between SKYFORGE ‎ and 《 ⬥ Ruins : Withered ⬥ 》.|Size comparison between  and [[Ruins : Withered|]]."
+        "caption": "alt=Size comparison between SKYFORGE ‎ and 《 ⬥ Ruins: Withered ⬥ 》.|Size comparison between and ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Normal_and_Elf_Skyforge.png",
-        "caption": "Normal and [[Elf Potion|]] effect"
+        "caption": "Normal and effect"
       }
     ],
     "_fandom_title": "Skyforge"
@@ -23160,7 +23267,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/LimeGift.png",
-        "caption": "'s ability interacting with [[Lime]]."
+        "caption": "'s ability interacting with Lime."
       }
     ],
     "ability": "[E] Sweet Confession gives an effect to players in a certain range of the user called \"Sweet Delight\", giving 100% luck for 5 minutes. The cooldown for the ability is also 5 minutes, meaning the buff has no downtime if the ability is constantly used. You cannot buff yourself through this ability.",
@@ -23262,7 +23369,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Hatchwarden_egg_spawn.png",
-        "caption": "Message that appears whenever [[Easter Eggs#Special_Eggs|]] (egg that gives ) spawns."
+        "caption": "Message that appears whenever (egg that gives) spawns."
       }
     ],
     "_fandom_title": "Hatchwarden"
@@ -23387,11 +23494,11 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Eggsistence_apperance.png",
-        "caption": "[[Easter Eggs#Special_Eggs|]] appearance"
+        "caption": "appearance"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Eggsitence_mess.png",
-        "caption": "[[Easter Eggs#Special_Eggs|]] spawn message"
+        "caption": "spawn message"
       }
     ],
     "_fandom_title": "Eggsistance"
@@ -23440,7 +23547,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AngelicEggSpawn.png",
-        "caption": "Message that appears whenever [[Easter Eggs#Special_Eggs|]] (egg that gives ) spawns"
+        "caption": "Message that appears whenever (egg that gives) spawns"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ReviveBug.png",
@@ -23500,11 +23607,11 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Eggore-BloomingEgg.png",
-        "caption": "Message that appears whenever [[Easter Eggs#Special_Eggs|]] (egg that gives ) spawns."
+        "caption": "Message that appears whenever (egg that gives) spawns."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/BloomingEggIngameGif.gif",
-        "caption": "[[Easter Eggs#Special_Eggs|]]"
+        "caption": ""
       }
     ],
     "_fandom_title": "Eggore"
@@ -23516,7 +23623,7 @@
     "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Spade_-_Eostre.mp3",
     "music_file": "Spade - Eostre.mp3",
     "cutscene_note": "===Opening Cutscene===",
-    "description": "Eostre is a Event aura that was added in the Easter 2026 Part 1 update. It can be rolled with a base chance of 1 in 1,000,000,000. It is also obtainable by using the , which has a 0.004% chance of spawning naturally, or a 1.39% chance from a .",
+    "description": "Eostre is a Event aura that was added in Eon 1-18. It can be rolled with a base chance of 1 in 1,000,000,000. It is also obtainable by using the Forest Egg, which has a 0.004% chance of spawning naturally, or a 1.39% chance from a Random Egg.",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Eostre",
     "rarity": 1000000000,
     "rarity_name": "Event",
@@ -23638,11 +23745,11 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/YolkeggEgg.gif",
-        "caption": "'s egg / [[Easter Eggs#Special_Eggs|]]"
+        "caption": "'s egg /"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Yolkeggspawn.png",
-        "caption": "The server message whenever [[Easter Eggs#Special_Eggs|]] spawns."
+        "caption": "The server message whenever spawns."
       }
     ],
     "_fandom_title": "Yolkegg"
@@ -23699,7 +23806,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/(9CD749D2-D888-40DA-9988-940A5CFB107C).png",
-        "caption": "[[Easter Eggs#Special_Eggs|]] spawn message"
+        "caption": "spawn message"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Sky_Festival_title.png",
@@ -23895,18 +24002,9 @@
     "_fandom_title": "Rabbit Invasion"
   },
   "Scavenger": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/1/14/HatchwardenCutscene.mp4/revision/latest?cb=20260506192858",
-    "video_file": "HatchwardenCutscene.mp4",
-    "video_kind": "opening",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/stickerbush_symphony.mp3",
-    "music_file": "stickerbush symphony.mp3",
-    "cutscene_note": "===Opening Cutscene===",
-    "description": "Hatchwarden is an Event tier aura that was added in the 2026 Easter Part 1 Update, it can be rolled with a basechance of 1 in 40,000,000 and can be obtained from the .",
-    "_fandom_title": "Hatchwarden",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Hatchwarden",
     "rarity": null,
-    "rarity_name": "Event",
     "native_rarity": null,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -23915,33 +24013,69 @@
       "None",
       1
     ],
+    "limited": true,
     "obtainment": "Limited ((Limited) Easter 2026)",
-    "luck_exempt": false,
+    "rarity_name": "Event",
+    "description": "Scavenger is a Event tier aura that was added in the Eon 1-19 that was obtained after completing all of Lime's quests. Scavenger had a limited stock of 25,000, meaning only the first 25,000 players to claim it would obtain the aura.",
     "flags": [
       "limited"
     ],
-    "limited": true,
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Scavenger",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_collect.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
     "name": "Scavenger",
-    "appearance": "The player is surrounded by a vivid surge of glowing green energy, spiraling outward in chaotic waves. Beneath them, a bright circular field pulses with intense light, releasing sharp, flickering particles into the air. Translucent egg-like forms rest behind the player, symbolizing dormant power, while fragments of energy rise and dissolve around them. The aura emits a constant radiant glow, giving the impression of something powerful awakening from within. Its overall presence bears resemblance to a nature-infused aura, similar in style to Jade, but far more volatile and awakened in appearance.",
-    "lore": "A lone guardian that watches over the deepest part of the forest, protecting aa miracle of life that has yet to be born.",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/HatchWardenInGame.gif",
+    "appearance": "Scavenger appears as the player is in an outside area, surrounded by grass, flowers and a single tree behind them. The player has bunny ears, while they are holding a basket with eggs inside of it. There are also eggs hidden in the tree behind said player. The player has a green glow on their eye on max graphics.",
+    "lore": "Look, an egg! I wonder if there are a few more of these around here...",
+    "obtainment_type": "exclusive",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Creo_-_Idolize.mp3",
+    "music_file": "Creo - Idolize.mp3",
+    "image_collection_file": "Scavenger_collect.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_ingame.gif",
+    "image_ingame_file": "Scavenger_ingame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/HatchwardenColl.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_collect.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/HatchWardenInGame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_ingame.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Hatchwarden_egg_spawn.png",
-        "caption": "Message that appears whenever [[Easter Eggs#Special_Eggs|]] (egg that gives ) spawns."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_collect.gif",
+        "caption": "Collection."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_ingame.gif",
+        "caption": "In-game."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ScavengerWalking.gif",
+        "caption": "Walking animation."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_inventory_icon.png",
+        "caption": "Inventory icon."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Scavenger_serial.png",
+        "caption": "Stats in inventory."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ScavengerStand.gif",
+        "caption": "The stand for obtain ."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ScavengerStandLocked.gif",
+        "caption": "Ditto (Locked)."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Screenshot_2026-04-12_110322.png",
+        "caption": "with 1 stock left."
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Scavenger",
+    "_metadata_quality": "verified_article_fields"
   },
   "Burger": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9a/BurgerCut.mp4/revision/latest?cb=20260401085143",
@@ -23987,76 +24121,78 @@
     "_fandom_title": "Burger"
   },
   "StarRider_yourdidit": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/95/Star_Rider_Opening.mp4/revision/latest?cb=20240802165443",
-    "video_file": "Star Rider Opening.mp4",
-    "video_kind": "opening",
-    "cutscene_note": "===Opening Cutscene=== The screen will become black, an ominous noise playing in the background before the edges glow a light orange-ish yellow gradient going into the middle, revealing . Its breakthrough variant, includes a yellowish star spinning clockwise that will slowly expand before revealing .",
-    "description": "StarRider is a Unique tier aura that was added in Era 8.5. It has a base chance of 1 in 50,000, or 1 in 10,000 during Starfall.",
-    "_fandom_title": "StarRider",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/StarRider",
     "rarity": 1234567,
-    "rarity_name": "Event",
     "native_rarity": 246913,
+    "luck_exempt": false,
     "exclusive_biome": [
-      "None",
+      "STARFALL",
       1
     ],
     "native_biome": [
       "STARFALL",
       5
     ],
+    "limited": true,
     "obtainment": "Limited (1/1,234,567 (Limited) April Fools 2026)",
-    "luck_exempt": false,
+    "rarity_name": "Event",
+    "description": "StarRider : yourdidit is a Event tier aura that was added in Eon 1-18 and can be rolled with a base chance of 1 in 1,234,567 or with a chance of 1 in 246,913 in the Starfall biome.",
     "flags": [
       "limited"
     ],
-    "limited": true,
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "StarRider : yourdidit",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Udidit_collect.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "native_from_biomes": [
+      "STARFALL"
+    ],
+    "is_exclusive": true,
     "name": "StarRider_yourdidit",
-    "appearance": "StarRider allows the player to ride atop a star, leaning back slightly in order to maintain their balance. The star glows with a bright yellow hue, leaving behind a trail of the same color as it moves. Additionally, star-like particles are ejected from the star near the player.",
-    "lore": "A little friend who will join you on a wonderful trip",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Star_Rider_In_game_gif.gif",
+    "exclusive_biomes": [
+      "STARFALL"
+    ],
+    "obtainment_type": "exclusive",
+    "appearance": "StarRider : yourdidit takes appearance of a simple aura, with it's main aspect being a yellow, deformed star, resembling the \"your did it\" meme. Upon equipping the aura, the player will say a line \"Are you ready for this?\".",
+    "ability": "[F] - Upon using the ability, the user will swing their arm and create an explosive impact that damages nearby players. This ability deals 1 damage and has a 10 second cooldown.",
+    "lore": "your did it (with voice acting)",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UdiditCut.mp4",
+    "video_file": "UdiditCut.mp4",
+    "video_kind": "opening",
+    "image_collection_file": "Udidit_collect.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Udidit_ingame.gif",
+    "image_ingame_file": "Udidit_ingame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/StarRiderCollection.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Udidit_collect.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Star_Rider_In_game_gif.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Udidit_ingame.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Star_Rider_Roll_Title.png",
-        "caption": "Roll Title"
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Udidit_collect.gif",
+        "caption": "Collection"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/StarRider_walk.gif",
-        "caption": "Walking animation<br>Same as"
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Udidit_ingame.gif",
+        "caption": "In-game"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/StarRiderAuraStorage.png",
-        "caption": "in Aura Storage."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/YourdiditWalk.gif",
+        "caption": "Walking animation"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Yourdiditstar.jpg",
+        "caption": "the original “your did it” star"
       }
     ],
-    "native_from_biomes": [
-      "STARFALL"
-    ]
+    "fandom_page": "https://sol-rng.fandom.com/wiki/StarRider_:_yourdidit",
+    "_metadata_quality": "verified_article_fields"
   },
   "Bounded_Kidnapped": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/0/0c/Aichmalotos_cutscene.mp4/revision/latest?cb=20260627111456",
-    "video_file": "Aichmalotos cutscene.mp4",
-    "video_kind": "opening",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Sakupen_-_Hell_Yes.mp3",
-    "music_file": "Sakupen - Hell Yes.mp3",
-    "cutscene_note": "===Opening Cutscene===",
-    "description": "Bounded : Aichmalotos is a Glorious tier aura added in the Eon 1-24 Update. It can be obtained with a chance of 1 in 170,000,000. It is a mutation of Bounded.",
-    "_fandom_title": "Bounded : Aichmalotos",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Bounded_:_Aichmalotos",
     "rarity": 2000000,
-    "rarity_name": "Event",
     "native_rarity": null,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -24065,41 +24201,40 @@
       "None",
       1
     ],
+    "limited": true,
     "obtainment": "Limited (1/2,000,000 (Limited) April Fools 2026)",
-    "luck_exempt": false,
+    "rarity_name": "Event",
+    "description": "Bounded : Kidnapped is an Event tier aura that was added in Eon 1-18 and can be rolled with a base chance of 1 in 2,000,000.",
     "flags": [
       "limited"
     ],
-    "limited": true,
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Bounded : Kidnapped",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KidnappedCol.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
     "name": "Bounded_Kidnapped",
-    "appearance": "Bounded : Aichmalotos consists of 4 pillars and 3 lanterns that are bound by a chain that faces upwards. The players hands are bound by chains that are wrapped around his palms. Additionally, the player holds a claymore in his left hand. The floor of Bounded : Aichmalotosis dark blue with a light blue glow in the middle, and has many chains coming out of it in different directions. The player is lit up by a light coming from an unknown source, and has his legs glowing with blue light. The pillars are slowly drifting around and are bound by a chain each, having a blue light glowing underneath them. The lanterns have candles inside of them and the lanterns don't move by themselves whatsoever.",
-    "lore": "He was a known wizard during the great war against the technicians, holding a sword infused with magic, and... when the war seemed close to be lost, he attempted the unthinkable: he walked to the forbidden prison and unbound the being of darkness, thinking it would help them defeat the technicians despite the disadvantage. When the news spread that he was the cause of this disaster, he got locked in the same spell the being had been imprisoned in for ages, ultimately breaking a prison to become a prisoner.",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AichmalotosIngameNew.gif",
+    "appearance": "When equipped, Bounded : Kidnapped takes appearance of a simple aura, with it's main aspect being a white roblox car. The player appears behind a car, being bounded to the car and smacked on the road as the car drives. A dummy with red glowing eyes appears as the car driver, holding the steering wheel with their right arm, while resting their left arm on the car's border. Finally, a lot of wind particles appear around the aura, creating illusion of the car going really fast.",
+    "lore": ":FindFirstChild()",
+    "obtainment_type": "exclusive",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KidnappedCut.mp4",
+    "video_file": "KidnappedCut.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Spade_-_vis_improvisa.mp3",
+    "music_file": "Spade - vis improvisa.mp3",
+    "image_collection_file": "KidnappedCol.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KidnappedGame.gif",
+    "image_ingame_file": "KidnappedGame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AichmalotosCollectionNew.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KidnappedCol.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AichmalotosIngameNew.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KidnappedGame.gif",
         "caption": "In-game preview"
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Bounded_Aichmalotos_collect.gif",
-        "caption": "Collection (old)"
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Bounded_Aichmalotos_ingame.gif",
-        "caption": "In-Game (old)"
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Rollchmalotos.png",
-        "caption": "rolled in game:"
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Bounded_:_Kidnapped",
+    "_metadata_quality": "verified_article_fields"
   },
   "Very_Small_Sewage_Rat_That's_About_3.082_Studs_Long": {
     "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Vssrta3slCut.mp4",
@@ -24150,16 +24285,9 @@
     "_fandom_title": "Very Small Sewage Rat That's About 3.082 Studs Long"
   },
   "Pukeko_Jumping": {
-    "video_url": "https://static.wikia.nocookie.net/sol-rng/images/a/a2/PukekoOpening.mp4/revision/latest?cb=20250621151728",
-    "video_file": "PukekoOpening.mp4",
-    "video_kind": "opening",
-    "cutscene_note": "===Opening Cutscene=== The screen will become black, an ominous noise playing in the background before the edges glow white, before eventually revealing .",
-    "description": "pukeko is an Event tier aura added in the 2025 April Fools Event Update and re-added in the 2026 April Fools Event Update with a rarity of 1 in 3,198.",
-    "_fandom_title": "Pukeko",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Pukeko",
     "rarity": 31980000,
-    "rarity_name": "Event",
     "native_rarity": null,
+    "luck_exempt": false,
     "exclusive_biome": [
       "None",
       1
@@ -24168,89 +24296,102 @@
       "None",
       1
     ],
+    "limited": true,
     "obtainment": "Limited (1/31,980,000 (Limited) April Fools 2026)",
-    "luck_exempt": false,
+    "rarity_name": "Event",
+    "description": "Pukeko : Jumping is a Event tier aura that was added in Eon 1-18 and can be rolled with a base chance of 1 in 31,980,000.",
     "flags": [
       "limited"
     ],
-    "limited": true,
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Pukeko : Jumping",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PukekoJumpingColl.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
     "name": "Pukeko_Jumping",
-    "appearance": "pukeko is a pure meme, consisting of the bird Pukeko Chick (baby) flashing back and forth with another part of an exploding outward flame circle. It is a pure static image, while the flame constantly explodes outward.",
-    "lore": "DAYUM!!!!!!!!!!!!!!!",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/pukekoingame.gif",
+    "appearance": "When equipped, Pukeko : Jumping takes appearance of a \"pukeko\" meme, with the aura's main aspect being a 3D, jumping pukeko. The player appears to be riding on a jumping pukeko, while the pukeko itself continuously jumps. Around the player and pukeko, animated images of pukeko spin, as well as one appears at the top of the player. The aura itself has a lot of orange-ish particles, with some of them looking like fire.",
+    "lore": "Jumping pukeko yayyyy!",
+    "obtainment_type": "exclusive",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PukekoJumpingCutscene.mp4",
+    "video_file": "PukekoJumpingCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Letaw_66_-_Fire_Jump.mp3",
+    "music_file": "Letaw_66 - Fire Jump.mp3",
+    "image_collection_file": "PukekoJumpingColl.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PukekoJumpingIngame.gif",
+    "image_ingame_file": "PukekoJumpingIngame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Pukeko_Collection.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PukekoJumpingColl.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/pukekoingame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/PukekoJumpingIngame.gif",
         "caption": "In-game preview"
-      },
-      {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Pukeko_chat_message.png",
-        "caption": "'s chat message when obtaining it."
       }
-    ]
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Pukeko_:_Jumping",
+    "_metadata_quality": "verified_article_fields"
   },
   "Aether_Disappointment": {
-    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aether_-_Disappointment_%28cutscene.mp4",
-    "video_file": "Aether - Disappointment (cutscene.mp4",
-    "video_kind": "opening",
-    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Camellia_-_crystallized_(from_album_crystallized)_-TubeRippercom-.mp3",
-    "music_file": "Camellia_-_crystallized_(from_album_crystallized)_-TubeRippercom-.mp3",
-    "cutscene_note": "===Opening Cutscene===",
-    "description": "Aether is a Legendary tier aura that was added in the Eon 1, and has a base chance of 1 in 180,000 of being rolled.",
-    "_fandom_title": "Aether",
-    "fandom_page": "https://sol-rng.fandom.com/wiki/Aether",
     "rarity": 33333330,
-    "rarity_name": "Event",
     "native_rarity": 6666666,
+    "luck_exempt": false,
     "exclusive_biome": [
-      "None",
+      "HEAVEN",
       1
     ],
     "native_biome": [
       "HEAVEN",
       5
     ],
+    "limited": true,
     "obtainment": "Limited (1/33,333,330 (1/6,666,666 in Heaven) (Limited) April Fools 2026)",
-    "luck_exempt": false,
+    "rarity_name": "Event",
+    "description": "Aether : Disappointment is a Event tier aura that was added in Eon 1-18 and can be rolled with a base chance of 1 in 33,333,330 or a native chance of 1 in 6,666,666 in the Heaven biome.",
     "flags": [
       "limited"
     ],
-    "limited": true,
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Aether : Disappointment",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DisappointmentColl.gif",
-    "is_exclusive": false,
-    "_metadata_source": "fandom",
+    "native_from_biomes": [
+      "HEAVEN"
+    ],
+    "is_exclusive": true,
     "name": "Aether_Disappointment",
-    "appearance": "Aether manifests in the form of a teal and blue fire that envelops the player's body, a wispy smoke effect also surrounding them. The player hovers above the ground, bobbing up and down as a light-green star rests above their left hand, covered in a layer of dark particles. A dark aura writhes beneath the player, transitioning to a teal color at its edges.",
-    "lore": "Mysterious matter believed to act as a medium for transmitting light The exact use is unknown.",
-    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/aether_ingame.gif",
+    "exclusive_biomes": [
+      "HEAVEN"
+    ],
+    "obtainment_type": "exclusive",
+    "appearance": "Aether : Disappointment takes appearance of an aura with it's main aspect being the portal behind the avatar. The aura itself is mainly themed around the aether portal, having the appearance of a portal frame and glowstone-like texturing with the player standing on their knees, absolutely devestated. The aura's floor is mostly water, with a minecraft water bucket floating near the player.",
+    "lore": "our first disappointment",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aether_-_Disappointment_(cutscene.mp4",
+    "video_file": "Aether - Disappointment (cutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Claire_de_lune.mp3",
+    "music_file": "Claire de lune.mp3",
+    "image_collection_file": "DisappointmentColl.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DisappointmentIngame.gif",
+    "image_ingame_file": "DisappointmentIngame.gif",
     "image_urls": [
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AetherCollection.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DisappointmentColl.gif",
         "caption": "Collection icon"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/aether_ingame.gif",
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DisappointmentIngame.gif",
         "caption": "In-game preview"
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aether_in-game.gif",
-        "caption": "In-game."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DisappointmentWalk.gif",
+        "caption": "Walking animation."
       },
       {
-        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aether_walk.gif",
-        "caption": "Walking animation."
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aetherportal_fail.jpg",
+        "caption": "a failed aether portal, what is based on."
       }
     ],
-    "native_from_biomes": [
-      "HEAVEN"
-    ]
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Aether_:_Disappointment",
+    "_metadata_quality": "verified_article_fields"
   },
   "Bloated.exe": {
     "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/BloatedCutscene.mp4",
@@ -24420,7 +24561,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Doodl.png",
-        "caption": "[[Abyssal Hunter|]] compared to"
+        "caption": "compared to"
       }
     ],
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/DoodleAbyssalInGameNew.gif",
@@ -25927,7 +26068,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlohaoeSeasonPassIcon.png",
-        "caption": "Icon view in [[Season Pass|Season Pass Season VIII]]."
+        "caption": "Icon view in Season Pass Season VIII."
       }
     ],
     "_fandom_title": "Alohaoe"
@@ -25979,7 +26120,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Prowler_InUnknown.gif",
-        "caption": "in [[Biomes#Developer/Admin Abuse Biomes|]]"
+        "caption": "in"
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Prowlerincollection.png",
@@ -26433,7 +26574,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Solingame.png",
-        "caption": "In-game (Old)<ref>''[https://www.youtube.com/watch?v=7lpaWtkBneI&ab_channel=Bruciebxd Sols RNG - Getting Sol (1 in 0)]'' on [https://www.youtube.com YouTube]. Published February 22, 2024.</ref>."
+        "caption": "In-game (Old)Sols RNG - Getting Sol (1 in 0) on YouTube. Published February 22, 2024.."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Soliguess.png",
@@ -26538,7 +26679,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Axis_Red.png",
-        "caption": "[[Developers|53_Axis]] with the  equipped."
+        "caption": "53_Axis with the equipped."
       }
     ],
     "_fandom_title": "Red Full Moon"
@@ -26615,7 +26756,7 @@
   "Edict": {
     "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Camellia_-_Parallel_Universe_Shifter.mp3",
     "music_file": "Camellia - Parallel Universe Shifter.mp3",
-    "description": "Edict is an unobtainable Dev Exclusive aura added in the Eon 1-16 for Word's Admin Abuse event. This aura cannot be obtained through rolling, and was exclusively given to 2word7.",
+    "description": "Edict is an unobtainable Dev Exclusive aura added in Eon 1-16 for Word's Admin Abuse event. This aura cannot be obtained through rolling, and was exclusively given to 2word7.",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Edict",
     "rarity": null,
     "rarity_name": "Dev Exclusive",
@@ -26639,7 +26780,7 @@
     "is_exclusive": false,
     "_metadata_source": "fandom",
     "name": "Edict",
-    "appearance": "Edict takes appearance of a golden-ish themed aura, being very similar to , Mastermind and Red Full Moon, having a large, golden halo floating above the player, with an object that seemingly resembles a flower. The player is floating slightly above the ground, holding a golden scales in one hand, and a big, golden and white gavel in other hand. The scale that player holds is very similar to the one that Verdict has, having a heart on one bowl and a feather on the other. Beneath the player, a golden, circle-like floor appears, consisting with 3 layers of circles. Words , , and appear around the player. Finally, a lot of random letters appear at the bottom of the aura, quickly rising up and fading as they travel the the aura's top.",
+    "appearance": "Edict takes appearance of a golden-ish themed aura, being very similar to Another Realm, Mastermind and Red Full Moon, having a large, golden halo floating above the player, with an object that seemingly resembles a flower. The player is floating slightly above the ground, holding a golden scales in one hand, and a big, golden and white gavel in other hand. The scale that player holds is very similar to the one that Verdict has, having a heart on one bowl and a feather on the other. Beneath the player, a golden, circle-like floor appears, consisting with 3 layers of circles. Words order, judgement, retribution and absolute appear around the player. Finally, a lot of random letters appear at the bottom of the aura, quickly rising up and fading as they travel the the aura's top.",
     "lore": "Space. The one who created a single book formed from the infinite cosmos that makes up the world, layered with dimensions containing that cosmos.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Edict_InGame.gif",
     "image_urls": [
@@ -26653,7 +26794,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/WordEdict.png",
-        "caption": "[[Developers|Word]] having  equipped."
+        "caption": "Word having equipped."
       }
     ],
     "_fandom_title": "Edict"
@@ -27001,7 +27142,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KanadeDream.jpg",
-        "caption": "in [[Biomes#Rare_Biomes|]]."
+        "caption": "in ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/KanadeDream2.jpg",
@@ -27225,7 +27366,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Gargantua_+_Legendarium_png_bug.png",
-        "caption": "alt=The PNG bug GARGANTUA [ previously ] and ASTRAL : LEGENDARIUM has.|The PNG bug both [[Gargantua|]] (used to) and  had."
+        "caption": "alt=The PNG bug GARGANTUA [ previously ] and ASTRAL: LEGENDARIUM has.|The PNG bug both (used to) and had."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Atlaslegendary.png",
@@ -27233,7 +27374,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Comparisonanotherone.png",
-        "caption": "compared to [[Astral|]]."
+        "caption": "compared to ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Juxtastral_legendarium.gif",
@@ -27466,7 +27607,7 @@
     "_metadata_source": "fandom",
     "name": "Stardust",
     "obtainment_type": "unobtainable",
-    "appearance": "Above the player floats a large, light-blue star, surrounded by a semi-transparent black cloud, with white particles falling from it. Two rings of swirling light-blue and black aura surround the player, one floating at their torso, whilst the other rests near the ground. Additionally, below the player's feet is a blue, swirling portal effect, similar to Gravitational. It's very similar to Ethereal; their basic designs and themes seem to be almost exactly the same. {{Notes|1====Notes=== * This aura is currently being investigated as it may have been removed in Eon 1. |width=100|height=50}}",
+    "appearance": "Above the player floats a large, light-blue star, surrounded by a semi-transparent black cloud, with white particles falling from it. Two rings of swirling light-blue and black aura surround the player, one floating at their torso, whilst the other rests near the ground. Additionally, below the player's feet is a blue, swirling portal effect, similar to Gravitational. It's very similar to Ethereal; their basic designs and themes seem to be almost exactly the same.",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/stardusttt.png",
     "image_urls": [
       {
@@ -27902,7 +28043,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/RoadTrip.png",
-        "caption": "A [[Developers|developer]] with the ."
+        "caption": "A developer with the ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Road.png",
@@ -27910,7 +28051,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Road_trip_aint_deleted.png",
-        "caption": "A screenshot of [[Developers|developer]] hschu_hschu confirming  has not been deleted."
+        "caption": "A screenshot of developer hschu_hschu confirming has not been deleted."
       }
     ],
     "_fandom_title": "Road Trip",
@@ -27958,7 +28099,7 @@
     "_fandom_title": "Stellar"
   },
   "Pixelation": {
-    "name": "PixelationStatic",
+    "name": "Pixelation",
     "rarity": 1073741824,
     "native_rarity": 536870912,
     "luck_exempt": false,
@@ -27987,7 +28128,7 @@
     "is_exclusive": false,
     "fandom_page": "https://sol-rng.fandom.com/wiki/Pixelation",
     "appearance": "Pixelation's appearance is a fully rainbow color scheme with vibrant flashing colors like Chromatic : Exotic, the effects similar to old games with its pixelated appearance. Every piece of effect of the aura is constantly changing colors at the same time and with the same color, from the text to the particles, even the smallest details. The player floats a bit above the ground, holding out both their arms like Gravitational a bright light shining from the center of their body, with two sets of two pixelated arrows floating by their arms. Similarly to Equinox, the title pulses on sync to the music. Above the title is a text that is constantly typing out different phrases, most likely referencing video games with each phrase. Around the entire player is a constant stream of lightning everywhere coming in and out abruptly. Below the player is a messy swirl of effects, the major one being a vortex effect constantly spreading outward quickly with a small, animated effect, the vortex itself being made of pure pixels. Right underneath this is a very dark shaded, but visible color that has small vibrant dust particles that swirl around like a vortex before fading abruptly. A large audio visualizer constantly rotating and moving upward and downward, but barely, sits around the player, but instead of a flat or spiked audio visualizer like Chromatic : Genesis or Chromatic, it is a very realistic one. The main part of the aura is a set of cubes (outlines) constantly rotating 360 and extremely fast inside of each other, a set of 3 cubes from a large to a small cube, bobbing up and down. This structure constantly explodes occasionally releasing a large set of diamonds from its orbed core and a large explosion effect with tons of small particles and triangles, similar to Innovator and Matrix : Reality. The triangle seems to highlight the player downward with a dim, but spotlight upon them. Above it is a pixelated glowing symbol of two arrows, following the bobbing movement of the cube to stay above it as they fade between each other simulating their moving spots. Orbiting the cubed object rapidly are two pixelated (3D) spaceships like from an old game, their appearance being a hollow transparent inside and a vibrant outline. They have extreme detail, one saying and another with their own respective HP bars starting from 777. The two ships circling the cube take 5 damage every time the cube explodes, showing a on them. Upon reaching 10 hp, the number representing the health of the ships is replaced with \"LOW HP\", followed by \"FORCEFIELD TOGGLED\". After the forcefield is toggled, the text now becomes \"HEALING\" as both ships slowly heal. Upon reaching max hp, the text becomes \"FULL HP\", and this repeats. Lastly, big sparkles in a pixelated theme flash around the aura before they quickly fade, alongside with a bulk number of small particles flashing in and out around the aura, some being small pixels.",
-    "ability": "Shoot Command — To use this ability, have your player face another player to attack them. The user points with their left hand and summons two mini versions of the ships to attack the targeted player. The ships will surround the player and they will zap them 10 times, dealing 25 damage in total. Shoot Command has a windup of 1 second and in Boss Raids has a cooldown of 5 seconds. | Pixelated Edges — This ability has two variants, one for when you miss your attack, and one for when you land your attack. Pixelated Edges has a windup of 4.6 seconds and in Boss Raids has a cooldown of 9 seconds. {{#tag:tabber| Hit= The player uses two long swords to unleash 7 rounds of attacks, with text above the player that counts the attack \" COMBO \". The first 2 slashes deal 12 damage each, then the player does a barrage of 3 slashes, increasing the combo count by 3 and dealing 7 damage per slash. For the 6th attack in the combo, the player throws both swords out towards, bringing them back shortly after. This attack deals 5 damage per hit, and can deal 5 hits total. The last attack releases a small explosion and instead of the combo count, the text \" AWESOME!! \" appears, simultaneously dealing 10 damage. If all attacks are landed successfully, the ability can deal a total of 80 damage. - Miss= The player uses two long swords to unleash 7 rounds of attacks, with text above the player that says \" MISSED... \" after every attack. After the first 2 slashes, the player does a barrage of 3 slashes. For 6th attack in the combo, the player throws both swords out towards, bringing them back shortly after. The last attack releases a small explosion and instead of the combo count, the text \" MEH... \" appears. }} | Mania! — The user curls up as a charging noise plays. After a few moments, the user shoots their arms out rapidly, causing multiple rhythm game arrows to rain down in a large area around the user, each arrow deals 5 damage. Mania! has a windup of 2.1 seconds and in Boss Raids has a cooldown of 17 seconds.",
+    "ability": "Shoot Command — To use this ability, have your player face another player to attack them. The user points with their left hand and summons two mini versions of the ships to attack the targeted player. The ships will surround the player and they will zap them 10 times, dealing 25 damage in total. Shoot Command has a windup of 1 second and in Boss Raids has a cooldown of 5 seconds.\n\nPixelated Edges — This ability has two variants, one for when you miss your attack, and one for when you land your attack. Pixelated Edges has a windup of 4.6 seconds and in Boss Raids has a cooldown of 9 seconds.\n\nHit — The player uses two long swords to unleash 7 rounds of attacks, with text above the player that counts the attack \" COMBO \". The first 2 slashes deal 12 damage each, then the player does a barrage of 3 slashes, increasing the combo count by 3 and dealing 7 damage per slash. For the 6th attack in the combo, the player throws both swords out towards, bringing them back shortly after. This attack deals 5 damage per hit, and can deal 5 hits total. The last attack releases a small explosion and instead of the combo count, the text \" AWESOME!! \" appears, simultaneously dealing 10 damage. If all attacks are landed successfully, the ability can deal a total of 80 damage.\n\nMiss — The player uses two long swords to unleash 7 rounds of attacks, with text above the player that says \" MISSED... \" after every attack. After the first 2 slashes, the player does a barrage of 3 slashes. For 6th attack in the combo, the player throws both swords out towards, bringing them back shortly after. The last attack releases a small explosion and instead of the combo count, the text \" MEH... \" appears.\n\nMania! — The user curls up as a charging noise plays. After a few moments, the user shoots their arms out rapidly, causing multiple rhythm game arrows to rain down in a large area around the user, each arrow deals 5 damage. Mania! has a windup of 2.1 seconds and in Boss Raids has a cooldown of 17 seconds.",
     "lore": "🌐✨🔥【1000% REAL】⁉️✨🌐 💿『A mysterious “E.G.O” sealed inside the DIGITAL WORLD!!』💿 🎶 MAX addictive beats + 💥 dazzling color FX = 🧠 Mind-blown immersion‼️ ❓Why does it exist? NOBODY KNOWS... 👉 BUT WHO CARES?! 📢💯💯TOTALLY! HARMLESS!💯💯📢 🚨※Absolutely ZERO danger to users!! Like, NEGATIVE DANGER!!🚨 ⚠️💬“This description contains 0% lies and 1,000,000% TRUTH!”💬⚠️",
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/newpixelationboom.gif",
     "image_urls": [
@@ -28033,7 +28174,7 @@
     ]
   },
   "Atlas_A.T.L.A.S.": {
-    "name": "Atlas : A.T.L.A.S.Static",
+    "name": "Atlas : A.T.L.A.S.",
     "rarity": null,
     "native_rarity": null,
     "luck_exempt": false,
@@ -28076,7 +28217,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Atlas_VS_ATLAS.png",
-        "caption": "compared to [[Atlas|]]."
+        "caption": "compared to ."
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/A.t.l.a.s_craft.png",
@@ -28159,7 +28300,7 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/EggisEggSpawn.png",
-        "caption": "Message that appears whenever [[Easter Eggs#Special_Eggs|]] (egg that gives ) spawns."
+        "caption": "Message that appears whenever (egg that gives) spawns."
       }
     ],
     "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Eggis_ingame.gif",
@@ -28993,7 +29134,7 @@
     "image_urls": [
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ButcherSeasonPassIcon.png",
-        "caption": "Icon view in [[Season Pass|Season Pass Season IX]]."
+        "caption": "Icon view in Season Pass Season IX."
       }
     ],
     "_fandom_title": "Butcher"
@@ -29776,13 +29917,13 @@
       },
       {
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/EdenVsS.png",
-        "caption": "[[Eden|]]'s  ability dealing only half damage to a  user."
+        "caption": "'s ability dealing only half damage to a user."
       }
     ]
   },
   "Monstruo": {
     "rarity": 19000,
-    "native_rarity": null,
+    "native_rarity": 19000,
     "luck_exempt": true,
     "exclusive_biome": [
       "MONSTRUO",
@@ -29793,20 +29934,51 @@
       1
     ],
     "limited": true,
-    "obtainment": "Limited (1/19,000 (Only in モンストロ unaffected by luck) 1/50 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "obtainment": "1 in 19,000 during MONSTRUO, or 1 in 50 from a Miracle Rose. Luck does not change either chance.",
     "rarity_name": "Event",
-    "description": "",
+    "description": "Monstruo (Monstruo) is a Event tier aura that was added in the Ado's TAKEOVER update. It can be rolled with a chance of fixed 1 in 19,000 inside モンストロ Biome only. It can also obtained by rolling under the effects from the Miracle Rose. It's chance of obtainment is fixed at 1 in 50.",
     "flags": [
       "limited"
     ],
-    "_metadata_source": "fandom",
+    "_metadata_source": "fandom_article",
     "_fandom_title": "Monstruo",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MonstruoCollection.gif",
-    "_metadata_quality": "legacy_biome_unverified"
+    "_metadata_quality": "verified_article_fields",
+    "name": "Monstruo",
+    "is_exclusive": true,
+    "exclusive_biomes": [
+      "MONSTRUO"
+    ],
+    "obtainment_type": "limited",
+    "appearance": "Monstruo places the player on the ground, off to the side of a sports car, leaning against it. The player has some spiky metal bracelets around their wrists, and a spiky neck ornament, also made of metal, that looks like the bottom section of a shark’s jawbone, teeth and all, attached via chains and small rings to the players ears. The sports car resembles a [ Dodge Challenger] with a taller spoiler at the back and an open hood, showing the engine. The frontmost part of the car has two stripes running down it. The windows of the car are heavily tinted, and the interior isn’t visible. On both sides of the car, the text “MONSTRUO” is visible, and above the back wheels the text “ROUGH” is also visible, much smaller than the other text. On the front of the front wheels the text “ADO” is also visible. Around the car multiple box TV’s are stacked on top of each other, displaying various visuals to go along with the song. The TVs themselves are grey. The ground around the player is surrounded by a few rings, one of which consists of a checker pattern and the words “WAKE UP MONSTRUO”. Directly above the car, multiple ornaments, blown up dramatically in size, are hanging. The main ornament is a giant heart, sealed within a cage that is similar in design to the players’ bracelets, with spikes of steel shooting out in many different directions. Off to the sides of the heart, three more ornaments hang; some brass knuckles, made of steel; a smaller ornament, consisting of a string of letters made of metal; and what seem to be the cars keys. Around the ornaments, steel symbols, similar in design to the spiky metal ornaments and bracelets used previously flow and turn round and round continuously. All of these ornaments hang via small chains draped over the auras’ title text at the very top. Monstruo’s color scheme changes depending on the music, going from an all-purple scheme with yellow highlights to a more vibrant and diverse color scheme using greens, purples, pinks, and blues. The aura’s color scheme also periodically uses reds and oranges. Text displaying the song’s lyrics continuously appears, showing the current verse being sung. Many components of the aura, including the baseplate, steel ribbons, TV displays, colors, animations, etc. change depending on where the song is, going from calm and flowy to erratic and fast during the chorus.",
+    "lore": "Show yourself, Monstruo. Toward the goal, higher and higher, break through and keep going! Higher than anyone, farther than the rest, Show them that you're alive.",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MonstruoOpening.mp4",
+    "video_file": "MonstruoOpening.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E3%83%A2%E3%83%B3%E3%82%B9%E3%83%88%E3%83%AD.mp3",
+    "music_file": "Ado - モンストロ.mp3",
+    "image_collection_file": "MonstruoCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MonstruoIngame.gif",
+    "image_ingame_file": "MonstruoIngame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MonstruoCollection.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MonstruoIngame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MonstruoIcon.png",
+        "caption": "Icon view in ado event shop."
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Monstruo"
   },
   "Show": {
     "rarity": 28000,
-    "native_rarity": null,
+    "native_rarity": 28000,
     "luck_exempt": true,
     "exclusive_biome": [
       "唱",
@@ -29817,20 +29989,58 @@
       1
     ],
     "limited": true,
-    "obtainment": "Limited (1/28,000 (Only in 唱 unaffected by luck) 1/75 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "obtainment": "1 in 28,000 during 唱, or 1 in 75 from a Miracle Rose. Luck does not change either chance.",
     "rarity_name": "Event",
-    "description": "",
+    "description": "Show (Show) is a Event tier aura that was added in the Ado's TAKEOVER update. It can be rolled with a chance of fixed 1 in 28,000 inside 唱 Biome only. It can also obtained by rolling under the effects from the Miracle Rose. It's chance of obtainment is fixed at 1 in 75.",
     "flags": [
       "limited"
     ],
-    "_metadata_source": "fandom",
+    "_metadata_source": "fandom_article",
     "_fandom_title": "Show",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowCollection.gif",
-    "_metadata_quality": "legacy_biome_unverified"
+    "_metadata_quality": "verified_article_fields",
+    "name": "Show",
+    "is_exclusive": true,
+    "exclusive_biomes": [
+      "唱"
+    ],
+    "obtainment_type": "limited",
+    "lore": "Now, get ready for the show! Tonight, we just have fun. Shouting and dancing together. Set free every bottled up feeling and instinct. Don't hesitate. Just forget every reason to. The crowd will be cheering for you, and no one can stop you.",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowCutscene.mp4",
+    "video_file": "ShowCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E5%94%B1.mp3",
+    "music_file": "Ado - 唱.mp3",
+    "image_collection_file": "ShowCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowIngame.gif",
+    "image_ingame_file": "ShowIngame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowCollection.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowIngame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowWalk.gif",
+        "caption": "Walking animation."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/---_(2).gif",
+        "caption": "Dance animation."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ShowIcon.png",
+        "caption": "Icon view in ado event shop."
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Show"
   },
   "Odo": {
     "rarity": 24000,
-    "native_rarity": null,
+    "native_rarity": 24000,
     "luck_exempt": true,
     "exclusive_biome": [
       "踊",
@@ -29841,20 +30051,51 @@
       1
     ],
     "limited": true,
-    "obtainment": "Limited (1/24,000 (Only in 踊 unaffected by luck) 1/50 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "obtainment": "1 in 24,000 during 踊, or 1 in 50 from a Miracle Rose. Luck does not change either chance.",
     "rarity_name": "Event",
-    "description": "",
+    "description": "Odo ( Odo ) is a Event tier aura that was added in the Ado's TAKEOVER update. It can be rolled with a chance of fixed 1 in 24,000 inside 踊 Biome only. It can also obtained by rolling under the effects from the Miracle Rose. It's chance of obtainment is fixed at 1 in 50.",
     "flags": [
       "limited"
     ],
-    "_metadata_source": "fandom",
+    "_metadata_source": "fandom_article",
     "_fandom_title": "Odo",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OdoCollection.gif",
-    "_metadata_quality": "legacy_biome_unverified"
+    "_metadata_quality": "verified_article_fields",
+    "name": "Odo",
+    "is_exclusive": true,
+    "exclusive_biomes": [
+      "踊"
+    ],
+    "obtainment_type": "limited",
+    "appearance": "The player stands on a boxing arena stage with colored glasses and wields a boxing glove on each hand. Behind the stage are 6 small screens followed by stadium lights that light up in sync with the music beats, and a mostly transparent white circle which do the same, but change size. The aura's title consists of a Chinese symbol which translates to \"Odori\" with the text \"Odo\" underneath, and to the right of the symbol involves an explosion emoji, a grinning emoji with a censor bar covering the eyes, and an eye with a red circular frame and an exclamation mark for an iris. During the intense section of the aura's theme (Odo), the player is tilted down and pointing their fist out and has shifted to the side and is now facing to their right, with recolored boxing gloves and a wind effect spreading from the tip. The circle in the very back produces white lines that move to the sides and fade after a second. By the end of it, the black mist turn red and the player is seen holding their arm up and facing down, this part specifically lasts around one second.",
+    "lore": "Loneliness, insecurity, gloom. Just one punch and KO. That's it.",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OdoCutscene.mp4",
+    "video_file": "OdoCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E8%B8%8A.mp3",
+    "music_file": "Ado - 踊.mp3",
+    "image_collection_file": "OdoCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OdoIngame.gif",
+    "image_ingame_file": "OdoIngame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OdoCollection.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OdoIngame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/OdoIcon.png",
+        "caption": "Icon view in ado event shop."
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Odo"
   },
   "Usseewa": {
     "rarity": 43000,
-    "native_rarity": null,
+    "native_rarity": 43000,
     "luck_exempt": true,
     "exclusive_biome": [
       "うっせぇわ",
@@ -29865,20 +30106,59 @@
       1
     ],
     "limited": true,
-    "obtainment": "Limited (1/43,000 (Only in うっせぇわ unaffected by luck) 1/100 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "obtainment": "1 in 43,000 during うっせぇわ, or 1 in 100 from a Miracle Rose. Luck does not change either chance.",
     "rarity_name": "Event",
-    "description": "",
+    "description": "Usseewa (Usseewa) is a Event tier aura that was added in the Ado's TAKEOVER update. It can be rolled with a fixed chance of 1 in 43,000 inside うっせぇわ biome only. It can also obtained by rolling under the effects from the Miracle Rose, where its chance of obtainment is fixed at 1 in 100.",
     "flags": [
       "limited"
     ],
-    "_metadata_source": "fandom",
+    "_metadata_source": "fandom_article",
     "_fandom_title": "Usseewa",
     "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaC.gif.gif",
-    "_metadata_quality": "legacy_biome_unverified"
+    "_metadata_quality": "verified_article_fields",
+    "name": "Usseewa",
+    "is_exclusive": true,
+    "exclusive_biomes": [
+      "うっせぇわ"
+    ],
+    "obtainment_type": "limited",
+    "appearance": "When equipped, Usseewa creates a lot of red and blue beamns around the player, making them constantly change colors, alongside 4 boards which also change colors from red to blue every few seconds. 2 of those boards have the text \"Ado\", and the other 2 havin a music disc on it. A huge, white skull with red eyes appears behind the player, floating up and down. The player stays in the center, having their left arm placed on their face, and looking up. Beneath the player, there's a red, saw-like object that the player stands on. Lastly, the aura has lyrics appearing all around it.",
+    "lore": "What is freedom? What does it mean to live without being held down? Modern life is stuck in a mold, forever dull and ordinary. That's the reality. you have to keep living, even while it suffocates you. But sometimes, it's okay to scream at the world, right? People might call me loud, but \"no problem.\"",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaCutscene.mp4",
+    "video_file": "UsseewaCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E3%81%86%E3%81%A3%E3%81%9B%E3%81%87%E3%82%8F.mp3",
+    "music_file": "Ado - うっせぇわ.mp3",
+    "image_collection_file": "UsseewaC.gif.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaI.gif",
+    "image_ingame_file": "UsseewaI.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaC.gif.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaI.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaWalk.gif",
+        "caption": "Walk animation."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaIdle2.gif",
+        "caption": "Rare idle."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/UsseewaIcon.png",
+        "caption": "Icon view in ado event shop."
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Usseewa"
   },
   "Vivarium": {
     "rarity": 20500,
-    "native_rarity": null,
+    "native_rarity": 20500,
     "luck_exempt": true,
     "exclusive_biome": [
       "ビバリウム",
@@ -29889,15 +30169,276 @@
       1
     ],
     "limited": true,
-    "obtainment": "Limited (1/20,500 (Only in ビバリウムロ unaffected by luck) 1/50 (From Miracle Rose unaffected by luck) (Limited) Ado's Takeover)",
+    "obtainment": "1 in 20,500 during ビバリウム, or 1 in 50 from a Miracle Rose. Luck does not change either chance.",
     "rarity_name": "Event",
-    "description": "",
+    "description": "Vivarium ( ) is a Event tier aura that was added in the Ado's TAKEOVER update. It can be rolled with a chance of fixed 1 in 20,500 inside ビバリウム Biome only. It can also obtained by rolling under the effects from the Miracle Rose. It's chance of obtainment is fixed at 1 in 50.",
     "flags": [
       "limited"
     ],
-    "_metadata_source": "fandom",
+    "_metadata_source": "fandom_article",
     "_fandom_title": "Vivarium",
-    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Vivariummcollection.gif",
-    "_metadata_quality": "legacy_biome_unverified"
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/vivariummcollection.gif",
+    "_metadata_quality": "verified_article_fields",
+    "name": "Vivarium",
+    "is_exclusive": true,
+    "exclusive_biomes": [
+      "ビバリウム"
+    ],
+    "obtainment_type": "limited",
+    "appearance": "Vivarium is shrouded in all different shades of blue, with everything in and around the aura being dark or light blue in color. A bright white light shines at the top of the aura, sending beams of wispy light flowing down onto the rest of the aura. The text “Ado” is faintly visible right below the light, and right below that Vivarium’s title is visible. The player floats on their back at the bottom of the aura, extending one arm up towards the light. Ringing the sides of the aura are two coat racks, floating calmly, filled with blue sweatshirts and jackets. Around the player floats three small books, one open; a small potted plant; a computer monitor, with the Sol’s RNG logo visible, turned on; a small table/desk made of wood; and a microphone stand, a microphone at the top. The ground around the aura is coated in foliage, mostly made of leaves and other menial greenery, all in the same shades of blue. Many small blue flowers are also part of the foliage. Floating upwards all around the aura are small blue particles and bubbles. Around the aura, timing with the music, the singer’s lyrics pop up in blue text. Around the entire aura, a dome is faintly visible, resembling a glass case that the entire aura inhabits. During Vivarium’s chorus, the entire aura flickers, the monitor and the light at the top of the aura shedding bright light onto the other objects as they spasm. The lyric text flickers white and blue rapidly, similarly to Illusionary’s text pop ups.",
+    "lore": "At some point, I stopped knowing anything at all. Maybe it started when I first set out on this path, or maybe from the moment I was born. In a dark room, nurturing my dream, I blamed and doubted myself over and over. Every time I fell apart under all that anxiety and restlessness, what I wanted, even more than fame, was just someone to tell me everything would be okay. Now, I have to keep singing for the future I dreamed of. Today, I'm not alone. You're still crying in the closet...",
+    "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/VivariumCutscene.mp4",
+    "video_file": "VivariumCutscene.mp4",
+    "video_kind": "opening",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ado_-_%E3%83%93%E3%83%90%E3%83%AA%E3%82%A6%E3%83%A0.mp3",
+    "music_file": "Ado - ビバリウム.mp3",
+    "image_collection_file": "vivariummcollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/vivariummplayer.gif",
+    "image_ingame_file": "vivariummplayer.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/vivariummcollection.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/vivariummplayer.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/VivariumIcon.png",
+        "caption": "Icon view in ado event shop."
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Vivarium"
+  },
+  "Content_Creator": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": false,
+    "obtainment": "Content Creator exclusive.",
+    "rarity_name": "Unobtainable",
+    "description": "Content Creator was added in Eon 1-2 and can be obtained by reaching 5000 subscribers on YouTube as a Sol's RNG Content Creator.",
+    "flags": [
+      "unobtainable"
+    ],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Content Creator",
+    "obtainment_type": "unobtainable",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCReworkColl.gif",
+    "name": "Content Creator",
+    "appearance": "The Content Creator aura has a theme similar to Ruby and Rage : Brawler. The player's feet are surrounded by a red and reddish-pink flame-like fog similar to Soul Hunter. In addition, a red dim and very thin square is below the player. The player is entranced within a red spotlight expanding outwards around the rim of the thin square, the beams reaching above the players height before fading. Small red particles emit from the bottom before slowly fading. Lastly, a deep red fog effect engulfs the player. The title of the aura resting above the player also gains a unique, bright reddish-pink glow like the rest of the aura.",
+    "ability": "The player flashes red and jolts backward before smashing their fist right below where they are standing, the explosion causing a small rise in the ground similar to Chromatic : Genesis, a crack left in the ground being quite large and similar to the trail Sidereum leaves behind. To add, reddish-pink particles flash upward from the smash, with a small red slash from the fist, and a reddish-pink fog. The ability has no cooldown, but is also very short. The ability is called \"CONTENT CREATORS BOOM BOOM DOWNSLAM.\"",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCsong.mp3",
+    "music_file": "CCsong.mp3",
+    "image_collection_file": "CCReworkColl.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCInGame.gif",
+    "image_ingame_file": "CCInGame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCReworkColl.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCInGame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Content_Creator_Collection_.png",
+        "caption": "Collection (Old)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Content_Creator_GIF.gif",
+        "caption": "In-game (Old)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Content_Creator_Collection_.png",
+        "caption": "Collection (Previous)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Content_Creator_GIF.gif",
+        "caption": "In-game (Previous)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Content_Creator_In_Storage.png",
+        "caption": "viewed in storage"
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Content_Creator",
+    "_metadata_quality": "verified_article_fields"
+  },
+  "Content_Creator_Platinum": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": false,
+    "obtainment": "Verified Content Creator exclusive.",
+    "rarity_name": "Unobtainable",
+    "description": "Content Creator : Platinum was added in Eon 1-2 and is only obtainable via being a verified content creator in Sol's RNG, which is only for Sol's RNG content creators with more than 100,000 subscribers.",
+    "flags": [
+      "unobtainable"
+    ],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Content Creator : Platinum",
+    "obtainment_type": "unobtainable",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCPReworkCollection.gif",
+    "name": "Content Creator : Platinum",
+    "appearance": "Content Creator : Platinum has a theme seemingly similar to Arcane. It has a light-blueish fog around the player's feet, similar to Soul Hunter, but it's blue. In addition, a light-blue dim and very thin square is below the player. The player is entranced within a blue spotlight expanding outwards around the rim of the thin square, the beams going above the players height before fading. Although, this aura seems more bigger than it's original version. It has one orb above the player and the other one is rotating around the player. It emits square and a thumbs up debris, referencing to the youtube buttons. The aura's title also has a light-blue glow like the rest of the aura.",
+    "ability": "Upon using the ability, a bunch of light-blue colored orbs appear from a square then explodes. These orbs deal ten damage each. This ability is very similar to Luminosity's prism ability. Although, the only difference is this one uses orbs instead of prisms. The ability is called \"CONTENT CREATORS BOOM BOOM ATTACK\".",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCplatsong.mp3",
+    "music_file": "CCplatsong.mp3",
+    "image_collection_file": "CCPReworkCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCpInGame.gif",
+    "image_ingame_file": "CCpInGame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCPReworkCollection.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CCpInGame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ccplatincollection.gif",
+        "caption": "Collection (Previous)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/ccplatingame.gif",
+        "caption": "In-game (Previous)"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Ccplatinuminstorage.png",
+        "caption": "viewed in storage"
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Content_Creator_:_Platinum",
+    "_metadata_quality": "verified_article_fields"
+  },
+  "Alchemist": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": false,
+    "obtainment": "Tester exclusive.",
+    "rarity_name": "Unobtainable",
+    "description": "Alchemist was an aura added in the August 2, 2025 Update together with Flow and Stellar and can be obtained by becoming a tester for Sol's RNG.",
+    "flags": [
+      "unobtainable"
+    ],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Alchemist",
+    "obtainment_type": "unobtainable",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlchemistCollection.gif",
+    "name": "Alchemist",
+    "appearance": "Alchemist's most notable part is the blue holographic interface, similar to Aegis's ones, that the player interacts to while flying. The holographic interface has a picture of the outline of a bug, with two smaller interfaces to the sides with texts that say \"ASSIMILATE\" and \"INSPECT\". The player's left arm, the one that also interacts with the main holographic interface, has a cyan cog at the end, that puts a holographic technological wave around the player's arm. The floor of the aura also resembles Aegis's one, a circular, spinning blue floor that gives off a futuristic feeling. The debris that come out of the ground are cyan geomatrical shapes, like cubes, pyramids, squares but also cogs that slowly fade out as they rise up. Behind the player, there's a table and what seems to resemble a lighthouse with a blue virtual light that rotates quickly. Behind the aura title, there is also the image of The Sommelier achievement.",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlchemistSoundtrack.mp3",
+    "music_file": "AlchemistSoundtrack.mp3",
+    "image_collection_file": "AlchemistCollection.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlchemistGame.gif",
+    "image_ingame_file": "AlchemistGame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlchemistCollection.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlchemistGame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlchemistStorage.png",
+        "caption": "An image of in an player’s storage."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AlchemistStorage2.png",
+        "caption": "An image of in an player’s storage."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AstraldStuff.png",
+        "caption": "thumb|A picture of in the profile space."
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Astraldstuff2.jpeg",
+        "caption": "thumb|A picture of ’s title close up."
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Alchemist",
+    "_metadata_quality": "verified_article_fields"
+  },
+  "Morning_Star": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": false,
+    "obtainment": "Aura VFX Contributor exclusive.",
+    "rarity_name": "Unobtainable",
+    "description": "Morning Star is an aura exclusive to aura creators or as a reward for doing \"community activities\" (see Gallery) and cannot be obtained from rolling.",
+    "flags": [
+      "unobtainable"
+    ],
+    "_metadata_source": "fandom_article",
+    "_fandom_title": "Morning Star",
+    "obtainment_type": "unobtainable",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MorningStarCollectionGif.gif",
+    "name": "Morning Star",
+    "appearance": "When equipped, Morning Star takes appearance of a violet schemed aura, with various purple and violet colored particles appearing around the aura. The player appears to be levitating slightly above the ground, with their right arm moving from up to down. At the aura's bottom, a big purple-ish cut-like star appears. Behind the player, a similar star appears, however it now floats along the player, with two rings rotating around it. Finally, from the aura's bottom, an aurora-like purple effect appears and slowly rises up to the aura's top.",
+    "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/S_BS8N_-_Aurora.mp3",
+    "music_file": "S BS8N - Aurora.mp3",
+    "image_collection_file": "MorningStarCollectionGif.gif",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Morningstar_ingame.gif",
+    "image_ingame_file": "Morningstar ingame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MorningStarCollectionGif.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Morningstar_ingame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MorningstarSubmission.gif",
+        "caption": "Submission"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MorningStarCollection.png",
+        "caption": "Collection"
+      }
+    ],
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Morning_Star",
+    "_metadata_quality": "verified_article_fields"
   }
 }

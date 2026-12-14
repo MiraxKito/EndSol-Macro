@@ -85,4 +85,4 @@ The archive is also runnable as source. On Windows, install the dependencies fir
 python main.py
 ```
 
-The source mode uses the same AppData folders and the same generated icon. The one-file EXE is only the packaged distribution; it is not required for development or testing.
+The source mode uses the same AppData folders and the same generated icon. EndSol does not download the panel if the local build is missing. Build it again with `build_frontend.bat`. For local Vite development only, use `ENDSOL_DEV_FRONTEND=1` and start Vite on `127.0.0.1:5173`. The one-file EXE is only the packaged distribution; it is not required for development or testing.

@@ -4,7 +4,7 @@
 
 # EndSol Macro
 
-**A Windows companion for Sol's RNG on Roblox.**
+**A companion for Sol's RNG on Roblox, with Windows and Linux builds.**
 
 Track biomes and auras, send Discord alerts, or set up routines for fishing, quests and crafting.
 
@@ -23,13 +23,19 @@ EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by x
 3. In **Other Features**, set **Make Roblox instance on fullscreen** to match how you want the game to run. In **Macro Calibrations**, apply the corresponding **1920×1080 at 100% Windows scaling** preset: **Fullscreen**, or **Windowed** for a maximized window with the taskbar visible. For a different setup, calibrate the features you plan to use.
 4. Enable one feature first so you can check its route and buttons before adding more. Press **F1** to start and **F2** to stop. Discord webhooks and a private server link are optional unless the feature you're setting up needs them.
 
-**Updating to 1.1.8?** Your saved points and regions stay as they are. Missing or empty entries get the built-in defaults. You only need to apply a preset when you want to replace your current calibrations.
+**Updating from 1.1.8?** Your saved points and regions stay as they are. Missing or empty entries get the built-in defaults. You only need to apply a preset when you want to replace your current calibrations.
+
+### Linux
+
+Download **EndSol-Macro-Linux.tar.gz** and its SHA‑256 file from the same release. The Linux build uses the same panel and catalog. Use an X11 session for actions such as fishing, quests, crafting and merchants. On Wayland, you can still open the panel, Sol’s Book and Sol’s Sim; live game input, screen capture, and visual calibration need X11.
+
+Linux uses one running game session. The Windows account launcher, multiple-instance mode, clip hotkeys, and EXE updater are not included. See the [Linux setup and checks](ports/linux/README.md) before turning on game actions.
 
 ## What it does
 
 | Feature | What to expect |
 | --- | --- |
-| **Biome and aura tracking** | Tracks events and can post configurable Discord alerts, with rarity thresholds, mentions and a daily stats summary. |
+| **Biome and aura tracking** | Set rarity thresholds and Discord destinations. In **Auras**, mute mentions for specific names or leave them out of reports entirely. |
 | **Fishing** | Runs a configured route to the fishing spot, handles the fishing loop and can visit Captain Flarg to sell. Reverse Fishing can start the session at the shop. Check your fishing and shop calibrations before enabling sales. |
 | **Quests and minigames** | Processes Quest Board entries by preference and has separate routines for daily check-in and Memory Match. |
 | **Merchants and items** | Set up merchant checks, potion or buff use, and other item actions from the panel. Enable only the actions you want. |
@@ -38,13 +44,17 @@ EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by x
 | **Multiple Roblox windows** | Full automation runs on **one selected main window**. Other windows can report biome, aura and disconnect events. Accounts linked through the built-in launcher can keep separate monitoring settings, event counts and recent history. Open **Multiple-Instances** and enable multi-instance mode to use it. Other windows do not get independent fishing or crafting routines. |
 | **Discord remote controls** | Optional owner-only controls for checking status and toggling features from Discord. Use `/set` to list supported settings and adjust their values. For queued actions, the bot updates its original private reply when the macro reports the result. |
 
-The panel includes live logs, a feature status page and themes. If you use the built-in account launcher, add an account from the panel with all Roblox Player windows closed, then join from a browser already signed into that account. The selected main window is still the target for full automation.
+**Status** shows what is running or waiting. Expand system details only when you need them, or open the log file from the panel. Themes live in **Panel Customization**. If you use the built-in account launcher, add an account from the panel with all Roblox Player windows closed, then join from a browser already signed into that account. The selected main window is still the target for full automation.
+
+### Scheduled rejoin
+
+In **Other Features → Game & Controls**, set Roblox to rejoin every 30 minutes to 12 hours, or once a day at a time you choose. A daily schedule follows the clock on the device running EndSol. Keep the macro running and configure a server to rejoin; the macro waits for a safe break rather than closing Roblox in the middle of an action.
 
 ### Sol's Book and Sol's Sim
 
-**Sol's Book** is an in-panel reference for auras, biomes, items, gauntlets, achievements and NPCs, with recipes, effects and media where available.
+**Sol's Book** is an in-panel reference for auras, biomes, items, gauntlets, achievements and NPCs. The main lists put what you can obtain now first, then past content, with admin entries separate. Recipes, effects and media are shown where the source provides them.
 
-**Sol's Sim** is a separate rolling sandbox in the panel. Roll auras, try gauntlets and experiment with luck or biomes in Sandbox mode. Nothing earned in the simulator transfers to Roblox.
+**Sol's Sim** is separate from the live game. Roll auras and try gear in Honest, or change luck and biomes in Sandbox. Started rolls can keep going while you use another panel tab. Nothing you earn here transfers to Roblox.
 
 <details>
 <summary>Sol's Book and Sol's Sim screenshots</summary>

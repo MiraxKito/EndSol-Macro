@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useConfig } from "../contexts/ConfigContext";
 import { isTrackedBiome } from "../data/biomes";
+import { isLinuxDesktop } from "../utils/desktop";
+import { useT } from "../i18n";
 
 // Mirrors QUEST_TYPES in biome_tracker/mixin_quest_board.py
 // NOTE: "Player Hunt" is intentionally absent — the macro always dismisses it
@@ -74,8 +76,9 @@ const GAME_BIOMES = [
   "THE CITADEL OF ORDERS",
 ] as const;
 
-export default function MiscPage() {
+export default function MiscPage({ active = true }: { active?: boolean } = {}) {
   const { config, saveCalibration, saveConfig, error, biomeCatalog } = useConfig();
+  const t = useT();
   const gameBiomes = [...new Set([...GAME_BIOMES, ...Object.keys(biomeCatalog)])].filter(isTrackedBiome);
   const [ocrStatus, setOcrStatus] = useState<{
     installed: boolean;
@@ -85,11 +88,13 @@ export default function MiscPage() {
   const [mmMsg, setMmMsg] = useState("");
   const [mmOk, setMmOk] = useState(false);
   useEffect(() => {
+    if (!active) return;
     let alive = true;
     let retryTimer: number | undefined;
+    let retries = 0;
     const checkOcr = async () => {
       if (!window.pywebview?.api?.check_winocr_status) {
-        retryTimer = window.setTimeout(checkOcr, 150);
+        if (++retries <= 12) retryTimer = window.setTimeout(checkOcr, 500);
         return;
       }
       try {
@@ -125,7 +130,7 @@ export default function MiscPage() {
       alive = false;
       if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, []);
+  }, [active]);
 
   if (error) {
     return (
@@ -258,7 +263,7 @@ export default function MiscPage() {
           }}
         />
         <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
-          WinOCR Status:
+          {isLinuxDesktop ? "Tesseract OCR:" : t("WinOCR Status:")}
         </span>
         <span
           style={{
@@ -286,8 +291,7 @@ export default function MiscPage() {
           )}
         {ocrStatus && !ocrStatus.installed && (
           <span style={{ color: "var(--text-muted)", fontSize: "11px" }}>
-            — OCR failsafe will not work (if WinOCR haven't installed, ask macro
-            helper to assist you about this!)
+            {isLinuxDesktop ? t("Install Tesseract with English language data to enable OCR.") : t("OCR is unavailable. Check your Windows English language pack.")}
           </span>
         )}
       </div>
@@ -496,7 +500,7 @@ export default function MiscPage() {
           checked={config.auto_reconnect || false}
           onChange={(value) => updateConfig("auto_reconnect", value)}
         />
-        {config.auto_reconnect && (
+        {(config.auto_reconnect || config.scheduled_rejoin_enabled) && (
           <>
             <div
               className="form-hint"
@@ -515,6 +519,7 @@ export default function MiscPage() {
               <button
                 className="btn btn-accent"
                 style={{ fontSize: "11px", padding: "6px 12px" }}
+                id="reconnect-calibration"
                 onClick={startReconnectCalibration}
               >
                 Join Button in Sol&apos;s RNG Calibration
@@ -942,11 +947,12 @@ export default function MiscPage() {
         <div className="card-header">
           <div className="card-icon">🎬</div>
           <div>
-            <h3>Biome Recording</h3>
-            <p>Auto clip and screenshot rare biome detections</p>
+            <h3>{isLinuxDesktop ? t("Rare Biomes Screenshot") : t("Biome Recording")}</h3>
+            {!isLinuxDesktop && <p>Auto clip and screenshot rare biome detections</p>}
           </div>
         </div>
 
+        {!isLinuxDesktop && <>
         <ToggleSwitch
           label="Glitched/Dreamspace/Cyberspace Biome clip keybind"
           description="Require 1 of 2 recorders: Medal, Xbox Gaming Bar"
@@ -996,6 +1002,7 @@ export default function MiscPage() {
             </div>
           </div>
         )}
+        </>}
 
         <ToggleSwitch
           label="Rare Biomes Screenshot"

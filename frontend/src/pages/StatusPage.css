@@ -1,0 +1,125 @@
+.session-view {
+    --session-rule: 1px solid var(--border-hover);
+    color: var(--text-primary);
+}
+.session-view .card {
+    padding: 14px 16px;
+    margin-bottom: 12px;
+}
+.session-view .btn {
+    min-height: 30px;
+    padding: 5px 11px;
+    font-size: .82rem;
+}
+.session-strip, .session-heading, .session-filters, .session-note > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+}
+.session-rejoin {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin: -4px 0 12px;
+    font-size: .88rem;
+}
+.session-rejoin strong { flex: 1; color: var(--accent-text); }
+.session-strip > div {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 105px;
+}
+.session-strip span, .session-heading span, .session-fold summary span,
+.session-fold dt, .session-fold p {
+    color: var(--text-secondary);
+    font-size: .83rem;
+    font-weight: 400;
+}
+.session-view strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.session-view strong[data-state] { display: inline-flex; gap: 7px; align-items: center; }
+.session-view strong[data-state]::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--text-muted);
+}
+.session-view strong[data-state="active"]::before { background: var(--success); }
+.session-view strong[data-state="waiting"]::before { background: var(--warning); }
+.session-view strong[data-state="error"]::before { background: var(--danger); }
+.session-note {
+    background: var(--bg-card);
+    border-inline-start: 2px solid var(--warning);
+    padding: 10px 14px;
+    font-size: .88rem;
+    line-height: 1.4;
+    margin: 0 0 12px;
+}
+.session-note > div + div { border-top: var(--session-rule); margin-top: 6px; padding-top: 6px; }
+.session-note > div > span, .session-heading > :first-child { flex: 1; }
+.session-heading h3 { font-size: 1rem; margin: 0 0 2px; }
+.session-log {
+    margin-top: 10px;
+    border: 1px solid var(--border);
+    max-height: clamp(165px, 30vh, 360px);
+    min-height: 62px;
+    background: var(--bg-input);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 10px 12px;
+    font: .81rem/1.6 "Cascadia Mono", Consolas, monospace;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--text-secondary);
+    user-select: text;
+}
+.session-log div[data-level="error"] { color: color-mix(in srgb, var(--danger), var(--text-primary) 40%); }
+.session-log div[data-level="warning"] { color: var(--warning); }
+.session-log div[data-level="event"] { color: var(--accent-text); }
+.session-view .session-fold { padding: 0; }
+.session-fold[open] { padding: 0 16px 14px; }
+.session-fold summary {
+    cursor: pointer;
+    padding: 14px 16px;
+    font-weight: 600;
+    font-size: .95rem;
+}
+.session-fold[open] summary { margin: 0 -16px; }
+.session-fold summary::marker { color: var(--accent-text); }
+.session-fold summary span { margin-inline-start: 7px; }
+.session-filters { gap: 6px; }
+.session-filters button[aria-pressed=true] {
+    background: var(--accent-glow);
+    color: var(--accent-text);
+    border-color: var(--accent);
+}
+.session-filters input { flex: 1 0 150px; min-width: 0; font-size: .84rem; height: 32px; }
+.session-modules {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+    column-gap: 22px;
+    margin-top: 10px;
+}
+.session-modules > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 9px 0;
+    gap: 8px;
+    font-size: .85rem;
+    border-top: var(--session-rule);
+}
+.session-modules strong { font-size: .79rem; color: var(--text-secondary); }
+.session-readout {
+    display: grid;
+    grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+    row-gap: 0;
+    padding: 0;
+    margin: 10px 0;
+    font-size: .84rem;
+    user-select: text;
+}
+.session-readout > * { padding: 8px 12px 8px 0; border-top: var(--session-rule); overflow-wrap: anywhere; margin: 0; }

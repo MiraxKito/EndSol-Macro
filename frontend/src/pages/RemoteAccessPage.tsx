@@ -3,6 +3,7 @@ import { useT } from "../i18n";
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { looksLikeWebhookUrl, getWebhookWarning } from "../utils/webhookGuard";
+import { isLinuxDesktop } from "../utils/desktop";
 
 /** same list as REMOTE_TOGGLE_FEATURES in mixin_remote.py */
 const TOGGLE_FEATURES: [string, string][] = [
@@ -10,10 +11,11 @@ const TOGGLE_FEATURES: [string, string][] = [
     ["idle", "Idle mode"],
     ["potion", "Potion crafting"],
     ["reconnect", "Auto reconnect"],
+    ["scheduled_rejoin", "Scheduled rejoin"],
     ["aura", "Aura detection"],
     ["record", "Aura recording"],
     ["obby", "Obby path"],
-        ["autopop_glitched", "Auto-pop in Glitched"],
+    ["autopop_glitched", "Auto-pop in Glitched"],
     ["autopop_cyberspace", "Auto-pop in Cyberspace"],
     ["autopop_dreamspace", "Auto-pop in Dreamspace"],
     ["buff_glitched", "Luck buffs in Glitched"],
@@ -29,62 +31,100 @@ const TOGGLE_FEATURES: [string, string][] = [
     ["low_graphics", "Minimum Roblox graphics on reconnect"],
 ];
 
-export default function RemoteAccessPage() {
+type BotStatus = { running: boolean; connecting?: boolean; servers?: number; status?: string };
+type Credentials = { token: string; owner: string };
+
+export default function RemoteAccessPage({ active = true }: { active?: boolean }) {
     const { config, saveConfig, error } = useConfig();
     const t = useT();
     const [showHelp, setShowHelp] = useState(false);
+    const [draft, setDraft] = useState<Credentials | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [status, setStatus] = useState<BotStatus | null>(null);
+    const [message, setMessage] = useState("");
     const remoteEnabled = !!config?.remote_access_enabled;
-    const [botRunning, setBotRunning] = useState<boolean | null>(null);
-    const [botMsg, setBotMsg] = useState("");
 
-    // Live bot status: the bot used to die silently on transient network
-    // errors, so the panel now shows whether the gateway is actually online.
     useEffect(() => {
-        if (!remoteEnabled) { setBotRunning(null); return; }
+        if (!active || !remoteEnabled || busy) return;
         let alive = true;
-        const poll = () => {
-            window.pywebview?.api?.get_remote_bot_status?.().then((s: any) => {
-                if (alive && s) setBotRunning(!!s.running);
-            }).catch(() => {});
+        let timer: number | undefined;
+        const poll = async () => {
+            try {
+                const state = await window.pywebview?.api.get_remote_bot_status?.();
+                if (alive) setStatus(state ?? null);
+            } catch {
+                if (alive) setStatus(null);
+            } finally {
+                if (alive) timer = window.setTimeout(poll, 5000);
+            }
         };
-        poll();
-        const id = setInterval(poll, 5000);
-        return () => { alive = false; clearInterval(id); };
-    }, [remoteEnabled]);
+        void poll();
+        return () => { alive = false; window.clearTimeout(timer); };
+    }, [active, remoteEnabled, busy]);
 
-    const handleRestartBot = async () => {
-        setBotMsg(t("Restarting the bot…"));
+    if (error) return <div role="alert" style={{ padding: 20 }}>{error}</div>;
+    if (!config) return <div style={{ padding: 20 }}>{t("Loading...")}</div>;
+
+    const saved = {
+        token: String(config.remote_bot_token ?? "").trim(),
+        owner: String(config.remote_allowed_user_id ?? "").trim(),
+    };
+    const credentials = draft ?? saved;
+    const valid = (value: Credentials) => /^[1-9][0-9]{0,19}$/.test(value.owner)
+        && !!value.token && !/\s|:\/\//.test(value.token);
+    const edit = (field: keyof Credentials, value: string) => {
+        if (looksLikeWebhookUrl(value)) {
+            setMessage(getWebhookWarning(value, field === "owner" ? "Allowed User ID" : "Discord Bot Token") ?? "");
+            return;
+        }
+        setMessage("");
+        setDraft({ ...credentials, [field]: value.trim() });
+    };
+    const enable = async (enabled: boolean) => {
+        if (busy) return;
+        setBusy(true);
+        setStatus(null);
+        setMessage("");
+        setDraft(null);
         try {
-            const res = await window.pywebview?.api?.restart_remote_bot?.();
-            setBotMsg(res?.success
-                ? (res.running ? t("Bot restarted — connecting to Discord…") : t("Bot thread did not survive startup — check the logs"))
-                : (res?.reason || t("Restart failed")));
-        } catch (e) {
-            setBotMsg(t("Restart failed"));
+            await saveConfig({ ...config, remote_access_enabled: enabled });
+            if (!enabled || valid(saved)) {
+                const result = await window.pywebview?.api.set_remote_access?.(enabled);
+                if (!result?.success) setMessage(t(result?.reason || "Could not change remote access."));
+            }
+        } catch {
+            setMessage(t("Could not change remote access."));
+        } finally {
+            setBusy(false);
         }
     };
-
-    if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
-    if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
-
-    const updateConfig = (key: string, value: any) => {
-        saveConfig({ ...config, [key]: value });
-    };
-
-    const handleBotTokenChange = (val: string) => {
-        if (looksLikeWebhookUrl(val)) {
-            alert(getWebhookWarning(val, "Discord Bot Token"));
-            return;
+    const connect = async () => {
+        if (busy || !valid(credentials)) return;
+        setBusy(true);
+        setStatus(null);
+        setMessage("");
+        try {
+            if (draft) {
+                await saveConfig({ ...config, remote_bot_token: draft.token, remote_allowed_user_id: draft.owner });
+                setDraft(null);
+            }
+            const result = await window.pywebview?.api.restart_remote_bot?.();
+            if (!result?.success) setMessage(t(String(result?.reason || "Restart failed")));
+        } catch {
+            setMessage(t("Restart failed"));
+        } finally {
+            setBusy(false);
         }
-        updateConfig("remote_bot_token", val);
     };
-
-    const handleUserIdChange = (val: string) => {
-        if (looksLikeWebhookUrl(val)) {
-            alert(getWebhookWarning(val, "Allowed User ID"));
-            return;
-        }
-        updateConfig("remote_allowed_user_id", val);
+    const state = busy || status?.connecting ? t("Connecting…")
+        : status?.running ? t("Bot status: online")
+        : status ? t("Bot status: offline") : t("Bot status: unknown");
+    const notes: Record<string, string> = {
+        login_error: "Login failed. Check your bot token.",
+        shared: "This bot has other commands. Use a separate Discord application for EndSol.",
+        no_guild: "Invite your bot to a server with the bot and applications.commands scopes.",
+        sync_error: "Could not register commands. Check your invite permissions and restart the bot.",
+        syncing: "Registering commands…",
     };
 
     return (
@@ -114,60 +154,43 @@ export default function RemoteAccessPage() {
 
                 <ToggleSwitch
                     label={t("Enable Remote Access Control")}
-                    description={t("Turns the Discord bot online/offline immediately (bot must be started with the macro running).")}
-                    checked={config.remote_access_enabled || false}
-                    onChange={async (val) => {
-                        updateConfig("remote_access_enabled", val);
-                        try {
-                            await window.pywebview?.api?.set_remote_access?.(val);
-                        } catch (e) {
-                            console.error("set_remote_access failed:", e);
-                        }
-                    }}
+                    description={t("Only your Discord user ID can control this macro. Replies are private.")}
+                    checked={remoteEnabled}
+                    disabled={busy}
+                    onChange={enable}
                 />
-
-                {config.remote_access_enabled && (
-                    <div style={{ marginTop: "12px", display: "flex", flexDirection: "column", gap: "12px" }}>
-                        <div className="form-group">
-                            <label className="form-label">{t("Discord Bot Token:")}</label>
-                            <input
-                                className="form-input"
-                                type="password"
-                                value={config.remote_bot_token || ""}
-                                onChange={(e) => handleBotTokenChange(e.target.value)}
-                                placeholder={t("Enter your Discord bot token")}
-                                style={{ width: "100%", maxWidth: "440px" }}
-                            />
-                        </div>
-
-                        <div className="form-group">
-                            <label className="form-label">{t("Allowed User ID:")}</label>
-                            <input
-                                className="form-input"
-                                value={config.remote_allowed_user_id || ""}
-                                onChange={(e) => handleUserIdChange(e.target.value)}
-                                placeholder="123456789012345678"
-                                style={{ width: "220px" }}
-                            />
-                        </div>
-
-                        <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '0.9rem', color: botRunning === null ? 'var(--text-muted)' : botRunning ? '#4ade80' : '#f87171' }}>
-                                {botRunning === null ? t("Bot status: unknown") : botRunning ? t("Bot status: online") : t("Bot status: offline")}
-                            </span>
-                            <button
-                                className="btn"
-                                onClick={handleRestartBot}
-                                style={{ padding: '6px 14px', cursor: 'pointer' }}
-                                title={t("Stops the bot and starts a fresh Discord session")}
-                            >
-                                {t("Restart bot")}
-                            </button>
-                            {botMsg && <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{botMsg}</span>}
-                        </div>
-
+                {remoteEnabled && <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
+                    <div className="form-group">
+                        <label htmlFor="remote-token" className="form-label">{t("Discord Bot Token:")}</label>
+                        <input id="remote-token" type="password" autoComplete="new-password" spellCheck={false}
+                            className="form-input" disabled={busy} value={credentials.token}
+                            onChange={event => edit("token", event.target.value)}
+                            placeholder={t("Enter your Discord bot token")} style={{ width: "100%", maxWidth: 440 }} />
                     </div>
-                )}
+                    <div className="form-group">
+                        <label htmlFor="remote-owner" className="form-label">{t("Allowed User ID:")}</label>
+                        <input id="remote-owner" inputMode="numeric" autoComplete="off" className="form-input"
+                            disabled={busy} value={credentials.owner} onChange={event => edit("owner", event.target.value)}
+                            placeholder="123456789012345678" style={{ width: "100%", maxWidth: 240 }} />
+                        <small style={{ color: "var(--text-secondary)" }}>{t(!valid(credentials)
+                            ? "Enter a bot token and your Discord user ID first."
+                            : draft ? "Changes take effect only after you save and connect."
+                            : "Use your own user ID, not a role or server ID.")}</small>
+                    </div>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                        <button className="btn btn-accent" disabled={busy || !valid(credentials)} onClick={connect}>
+                            {t(draft ? "Save and connect" : status?.running ? "Restart bot" : "Connect bot")}
+                        </button>
+                        {draft && <button className="btn btn-secondary" disabled={busy}
+                            onClick={() => { setDraft(null); setMessage(""); }}>{t("Cancel")}</button>}
+                        <span role="status" style={{ color: status?.running ? "var(--accent-text)" : "var(--text-secondary)" }}>
+                            {state}{!!status?.running && !!status.servers && <> · {t("Servers:")} {status.servers}</>}
+                        </span>
+                    </div>
+                    {status?.status && notes[status.status] &&
+                        <small style={{ color: "var(--text-secondary)" }}>{t(notes[status.status])}</small>}
+                </div>}
+                {message && <div role="alert" className="info-banner">{message}</div>}
             </div>
 
             {showHelp && (
@@ -184,7 +207,7 @@ export default function RemoteAccessPage() {
                             <li>Open the <b>Discord Developer Portal</b> → New Application → tab <b>Bot</b> → copy the token and paste it into <b>Bot Token</b> below.</li>
                             <li>In Discord enable <b>Settings → Advanced → Developer Mode</b>, right-click your own name → <b>Copy User ID</b> → paste into <b>Allowed User ID</b> (only this user can send commands).</li>
                             <li>Invite the bot to your server: Developer Portal → <b>OAuth2 → URL Generator</b> → check scopes <b>bot</b> + <b>applications.commands</b> → open the generated URL.</li>
-                            <li>Turn on <b>Enable Remote Access Control</b>. The bot comes online together with the macro.</li>
+                            <li>{t("Use a separate application. Turn on Remote Access, enter the token and owner ID, then select Save and connect.")}</li>
                         </ol>
 
                         <p style={{ fontWeight: 700, margin: "14px 0 6px" }}>{t("Commands (slash commands in Discord)")}</p>
@@ -201,15 +224,16 @@ export default function RemoteAccessPage() {
                                     ["/screenshot_all", "Capture all Roblox windows in Multiple-Instances mode"],
                                     ["/reroll_quest", "Reroll a daily quest"],
                                     ["/rejoin", "Request a server rejoin through Auto Reconnect"],
+                                    ["/shutdown_pc [cancel]", "Shut down this Windows PC after 20 seconds, or cancel the request"],
                                     ["/toggle <feature> [on|off]", "Turn a feature on or off (fishing, idle, potion, aura, ...)"],
-                                    ["/set [setting] [value]", "List, read or change supported numeric settings (Jake interval, idle timeout, fishing path multiplier)"],
+                                    ["/set [setting] [value]", "Change Jake, idle or rejoin intervals, or fishing path speed. Run /set to see the limits."],
                                     ["/logs [lines]", "Send the last 30 log lines by default"],
                                     ["/biome", "Current biome, last aura and biome counts"],
                                     ["/stats", "Today's macro stats"],
                                     ["/restart_macro", "Stop and start the macro again"],
-                                    ["/close_roblox_and_stop_macro", "Kill Roblox and stop the macro"],
+                                    ["/close_roblox_and_stop_macro", "Close Roblox and stop the macro"],
                                     ["/help", "This list in Discord"],
-                                ].map(([cmd, desc]) => (
+                                ].filter(([cmd]) => !isLinuxDesktop || (cmd !== "/screenshot_all" && !cmd.startsWith("/shutdown_pc"))).map(([cmd, desc]) => (
                                     <tr key={cmd}>
                                         <td style={{ padding: "3px 8px 3px 0", whiteSpace: "nowrap", color: "#7db4ff", fontFamily: "monospace" }}>{cmd}</td>
                                         <td style={{ padding: "3px 0", color: "var(--text-muted, #aaa)" }}>{t(desc)}</td>
@@ -219,7 +243,7 @@ export default function RemoteAccessPage() {
                         </table>
 
                         <p style={{ color: "var(--text-muted, #999)", fontSize: 12, marginTop: 12 }}>
-                            {t("Commands only work from the Allowed User ID. During fishing, actions wait until the catch result is closed or the sale finishes. Fullscreen screenshots keep you at the fishing spot.")}
+                            {t("Only your Discord user ID can send commands. While fishing, actions wait for a catch or sale to finish. A full screenshot keeps you at the fishing spot.")}
                         </p>
 
                         <div style={{ marginTop: 14, padding: "12px 14px", background: "rgba(255,255,255,0.03)", borderRadius: 8, border: "1px solid rgba(255,255,255,0.07)" }}>

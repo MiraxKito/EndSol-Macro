@@ -14,15 +14,62 @@ import os
 import subprocess
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 
-from .base_support import current_ver, discord_timestamp, safe_post
+from .base_support import biome_display_name, current_ver, discord_timestamp, safe_post
 from .config import APPDATA_BASE
 
-_DAILY_KEYS = ("auras", "biomes", "mm_pairs", "fish")
+_DAILY_KEYS = ("auras", "biomes", "merchants", "mm_pairs", "fish")
+_DETECTIONS = {"biomes": "biome_times", "merchants": "merchant_times"}
+_DAILY_LOCK = threading.RLock()
 _DAILY_KEEP_DAYS = 14  # prune old day buckets so the JSON store stays small
 _RARE_AURA_THRESHOLD = 100_000  # Legendary and above
+
+
+def detection_rows(entries, key, *, now=None):
+    """One UTC day for /stats and daily reports, or a rolling day at stop."""
+    counts = Counter()
+    for entry in entries:
+        groups = entry.get(_DETECTIONS[key]) if isinstance(entry, dict) else None
+        if not isinstance(groups, dict):
+            continue
+        for name, times in groups.items():
+            if not name or not isinstance(times, list):
+                continue
+            hits = sum(
+                1 for stamp in times if type(stamp) in (int, float)
+                and (now is None or now - 86400 < stamp <= now)
+            )
+            if hits:
+                label = biome_display_name(name) if key == "biomes" else name
+                counts[label] += hits
+    ranked = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    return [f"{label} × {count}" for label, count in ranked], sum(counts.values())
+
+
+def _detection_fields(entries, *, now=None):
+    fields = []
+    for key in _DETECTIONS:
+        rows, total = detection_rows(entries, key, now=now)
+        label = key.title()
+        if now is not None:
+            label += " · last 24h"
+        else:
+            missing = int(entries[0].get(key, 0) or 0) - total
+            if missing > 0:
+                rows.append(f"Before name tracking × {missing}")
+                total += missing
+        # Keep each Discord field below 1,024 characters without splitting names.
+        text = ""
+        for i, row in enumerate(rows):
+            if len(text) + len(row) > 995:
+                text += f"\n+ {len(rows) - i} more"
+                break
+            text += ("\n" if text else "") + row
+        fields.append({"name": f"{label} ({total})", "value": text or "None recorded", "inline": True})
+    return fields
 
 
 class ExtrasMixin:
@@ -30,9 +77,8 @@ class ExtrasMixin:
     # Daily stats are stored OUTSIDE the config, in
     # %LOCALAPPDATA%/EndSolMacro/daily_stats.json, so the totals survive
     # restarts instead of describing only the current session. The stats
-    # day follows the game's daily reset: 00:00 UTC → 00:00 UTC
-    # (00:00:05 UTC is the first second that belongs to the new day).
-    # User-facing timestamps are shown in the PC's local timezone.
+    # day follows the game's daily reset at 00:00 UTC. Keep detection times
+    # for today and yesterday so stopping at any hour covers a full 24 hours.
 
     def _daily_stats_path(self):
         return APPDATA_BASE / "daily_stats.json"
@@ -43,7 +89,8 @@ class ExtrasMixin:
 
     def _daily_load(self):
         try:
-            payload = json.loads(self._daily_stats_path().read_text(encoding="utf-8"))
+            with _DAILY_LOCK:
+                payload = json.loads(self._daily_stats_path().read_text(encoding="utf-8"))
             if isinstance(payload, dict) and isinstance(payload.get("days"), dict):
                 return payload
         except Exception:
@@ -57,7 +104,7 @@ class ExtrasMixin:
             payload["version"] = 1
             payload["updated_at"] = datetime.now(timezone.utc).isoformat()
             tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps(payload, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
             os.replace(str(tmp), str(path))
         except Exception:
             pass
@@ -77,26 +124,43 @@ class ExtrasMixin:
 
     def _daily_prune(self, payload):
         days = payload.get("days")
-        if isinstance(days, dict) and len(days) > _DAILY_KEEP_DAYS:
-            for old in sorted(days)[: len(days) - _DAILY_KEEP_DAYS]:
-                days.pop(old, None)
+        if not isinstance(days, dict):
+            return
+        for old in sorted(days)[:-_DAILY_KEEP_DAYS]:
+            days.pop(old, None)
+        yesterday = self._daily_day_key(datetime.now(timezone.utc) - timedelta(days=1))
+        for day, entry in days.items():
+            if day < yesterday and isinstance(entry, dict):
+                for field in _DETECTIONS.values():
+                    entry.pop(field, None)
 
-    def _daily_add(self, key, n=1):
+    def _recent_detection_fields(self):
+        now = datetime.now(timezone.utc)
+        days = self._daily_load()["days"]
+        entries = [days.get(self._daily_day_key(now - timedelta(days=i))) for i in (0, 1)]
+        return _detection_fields(entries, now=now.timestamp())
+
+    def _daily_add(self, key, n=1, *, name=None, at=None):
         try:
             n = int(n)
             if key not in _DAILY_KEYS or n <= 0:
                 return
-            payload = self._daily_load()
-            entry = self._daily_entry(payload, self._daily_day_key())
-            entry[key] = int(entry.get(key, 0) or 0) + n
-            self._daily_prune(payload)
-            self._daily_save(payload)
+            when = (at or datetime.now(timezone.utc)).astimezone(timezone.utc)
+            with _DAILY_LOCK:
+                payload = self._daily_load()
+                entry = self._daily_entry(payload, self._daily_day_key(when))
+                entry[key] = int(entry.get(key, 0) or 0) + n
+                if name and key in _DETECTIONS:
+                    groups = entry.setdefault(_DETECTIONS[key], {})
+                    groups.setdefault(name, []).extend([when.timestamp()] * n)
+                self._daily_prune(payload)
+                self._daily_save(payload)
         except Exception:
             pass
 
-    def _daily_bump(self, key, n=1):
+    def _daily_bump(self, key, n=1, *, name=None, at=None):
         """Record one event into the persistent daily stats store."""
-        self._daily_add(key, n)
+        self._daily_add(key, n, name=name, at=at)
 
     def _flush_daily_fish(self):
         """Move the fishing session counter delta into the daily store."""
@@ -122,11 +186,12 @@ class ExtrasMixin:
             delta = int(now - stamp)
             if delta <= 0:
                 return
-            payload = self._daily_load()
-            entry = self._daily_entry(payload, self._daily_day_key())
-            entry["playtime_seconds"] = int(entry.get("playtime_seconds", 0) or 0) + delta
-            self._daily_prune(payload)
-            self._daily_save(payload)
+            with _DAILY_LOCK:
+                payload = self._daily_load()
+                entry = self._daily_entry(payload, self._daily_day_key())
+                entry["playtime_seconds"] = int(entry.get("playtime_seconds", 0) or 0) + delta
+                self._daily_prune(payload)
+                self._daily_save(payload)
         except Exception:
             pass
 
@@ -182,7 +247,6 @@ class ExtrasMixin:
         lines = [
             f"**Stats day:** {day_key}",
             f"**Auras found:** {stats.get('auras', 0)}",
-            f"**Biomes detected:** {stats.get('biomes', 0)}",
             f"**Memory Match pairs:** {stats.get('mm_pairs', 0)}",
             f"**Fish caught:** {stats.get('fish', 0)}",
             f"**Macro runtime:** {hours}h {minutes}m",
@@ -195,6 +259,7 @@ class ExtrasMixin:
             lines.insert(1, f"**Player:** {uname} (main window)")
         embed = {
             "title": "EndSol Macro — daily summary",
+            "fields": _detection_fields([entry]),
             "description": "\n".join(lines),
             "color": 0x7C5BF5,
             "footer": {"text": f"EndSol Macro {current_ver} · main window only"},
@@ -209,7 +274,7 @@ class ExtrasMixin:
         sent = 0
         for url in urls:
             try:
-                resp = safe_post(url, json={"embeds": [embed]}, timeout=10)
+                resp = safe_post(url, json={"embeds": [embed], "allowed_mentions": {"parse": []}}, timeout=10)
                 if resp is not None and getattr(resp, "status_code", 0) in (200, 204):
                     sent += 1
             except Exception as e:

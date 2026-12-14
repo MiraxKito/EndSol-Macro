@@ -1,3 +1,5 @@
+import { isLinuxDesktop } from "../utils/desktop.ts";
+
 export type SettingsResult = {
   title: string;
   tab: string;
@@ -17,6 +19,7 @@ const settingsIndex: SettingsResult[] = [
   { title: "Macro Calibrations", tab: "calibrations", keywords: "calibrate presets positions screen window fullscreen resolution dpi import export crop pixel OCR region grid roblox chat Here tab merchant second item slot fishing close catch result X калибровка монитор разрешение пресет чат вкладка мерчант второй слот рыбалка закрыть окно улова" },
   { title: "Remote Control", tab: "remoteaccess", keywords: "discord bot token permissions commands remote access screenshot screenshots equip aura check merchant reroll удалённое управление бот скриншот" },
   { title: "Fishing", tab: "fishing", keywords: "fish rod merchant teleporter auto-buy purchase chat webhook fishing OCR fish sells fish count Flarg rejoin failsafe missed routes fishing spot aura equip BR SC memory match quest board fish shops рыбалка продажа улов фейлсейф перезаход закупка мерчант чат вебхук" },
+  { title: "Fish in place", tab: "fishing", target: "fish-in-place", keywords: "on spot only cast catch manual no routes no selling second monitor рыбалка на месте без маршрута продажи второй монитор" },
   { title: "Reverse Fishing", tab: "fishing", target: "reverse-fishing", keywords: "sell fish first start with selling начинать с продажи рыбалка" },
   { title: "Merchant", tab: "merchant", keywords: "merchant shop buy teleporter OCR Jester exchange Mari Rin merchant in limbo portable crack quantity max мерчант торговец обмен лимбо" },
   { title: "Auto Pop Buff", tab: "autopopbuff", keywords: "auto pop potions biome order amount fortune haste luck heavenly oblivion runes custom item автозелья бафф биом порядок" },
@@ -26,6 +29,7 @@ const settingsIndex: SettingsResult[] = [
   { title: "Potion Crafting", tab: "potioncraft", keywords: "craft potions brew Stella cauldron simple recording recipes full partial scheduled occupancy interval switching crafting delays add cancel cooldown крафт зелья рецепт паузы задержка" },
   { title: "Auto Jake Craft", tab: "jakecraft", keywords: "workshop forge gear glove aura item recipe scheduled full busy add everything craft jake джейк кузница крафт ауры перчатка рецепт" },
   { title: "Other Features", tab: "otherfeatures", keywords: "system settings language config profiles reset character limbo anti-afk idle auto start auto update wiki data hardware GPU acceleration fullscreen AZERTY daily stats webhook appdata clear logs язык профиль обновление фуллскрин" },
+  { title: "Scheduled Rejoin", tab: "otherfeatures", target: "scheduled-rejoin", keywords: "timed rejoin interval daily restart private server join Roblox local device time перезаход по расписанию интервал времени время устройства каждый день сброс" },
   { title: "Panel GPU acceleration", tab: "otherfeatures", target: "panel-gpu-acceleration", keywords: "hardware software rendering graphics windows dedicated integrated видеокарта аппаратное ускорение графика процессор дискретная" },
   { title: "Panel effect quality", tab: "otherfeatures", target: "panel-effect-quality", keywords: "performance lag fps low end graphics animation waves static light gpu cpu качество эффектов анимация производительность лаги видеокарта слабый слабых" },
   { title: "Sol's Book media cache limit", tab: "otherfeatures", target: "sol-book-cache-limit", keywords: "cache size storage limit media images audio video MB GB Sols Book размер кэша лимит кеш место память медиа настройка" },
@@ -34,7 +38,7 @@ const settingsIndex: SettingsResult[] = [
   { title: "Panel Customization", tab: "panelcustomization", keywords: "my palette font tabs theme CSS background gradients color labels appearance панель цвета палитра шрифт оформление" },
   { title: "Macro Theme", tab: "theme", keywords: "event themes seasonal overlay theme presets midnight solar switch appearance тема сезонная ивентовая тематика пресеты" },
   { title: "Sol's Book", tab: "solbook", keywords: "sols book wiki NPC aura item biome achievements gauntlets gallery preview GIF music cutscene opening aftermath download вики галерея музыка ауры" },
-  { title: "Sol’s Sim", tab: "solsim", keywords: "sols sim simulator sandbox honest roll speed auto roll radiant forest tomorrow remember seven radiant moons clock daytime nighttime luck collection reset simulation симулятор время часы ночь ночи день дня луны лес" },
+  { title: "Sol’s Sim", tab: "solsim", keywords: "sols sim simulator sandbox honest roll speed auto roll radiant forest tomorrow remember seven radiant moons clock daytime nighttime luck collection reset effects target odds goals journal talisman gauntlet background auto roll limit rune simulation симулятор время часы ночь ночи день дня луны лес песочница цели шансы журнал снаряжение талисман руна в фоне лимит роллов" },
   { title: "Instructions", tab: "instructions", keywords: "guide setup tutorial how to start инструкция помощь настройка" },
   { title: "Credits", tab: "credits", keywords: "credits contributors developer about автор разработчик" },
   { title: "Donations <3", tab: "donations", keywords: "support donate boosts boosty robux Roblox profile gift donations поддержка рубли донат робуксы профиль" },
@@ -48,6 +52,7 @@ export function searchSettings(query: string, translate: (label: string) => stri
   if (!phrase) return [];
   const words = phrase.split(" ");
   return settingsIndex.flatMap(result => {
+    if (isLinuxDesktop && (result.tab === "multiinstances" || result.target === "panel-gpu-acceleration")) return [];
     const title = normalize(result.title);
     const localized = normalize(translate(result.title));
     const labels = `${title} ${localized}`;

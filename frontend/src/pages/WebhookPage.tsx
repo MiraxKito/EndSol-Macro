@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import { isTrackedBiome } from "../data/biomes";
-import { getWebhookWarning, looksLikeWebhookUrl, moveWebhookJoinRestriction, updateWebhookJoinRestriction } from "../utils/webhookGuard";
+import { isDiscordWebhookUrl, getWebhookWarning, looksLikeWebhookUrl, moveWebhookJoinRestriction, updateWebhookJoinRestriction } from "../utils/webhookGuard";
 import { useT } from "../i18n";
 
 const ROBLOX_USERNAME_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -41,45 +41,72 @@ const FALLBACK_BIOME_COLORS: Record<string, string> = {
     "THE CITADEL OF ORDERS": "#c0a030",
 };
 
-// The forced-@everyone trio only. SINGULARITY and THE RADIANT FOREST are rare
-// biomes too, but they stay in the configurable Biome Configuration list with
-// their own Message/None setting and custom ping — exactly how Singularity
-// has always worked.
 const RARE_BIOMES = new Set(["GLITCHED", "DREAMSPACE", "CYBERSPACE"]);
 const ADMIN_BIOMES = new Set(["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]);
-const SPECIAL_MESSAGE_BIOMES = new Set([...RARE_BIOMES, ...ADMIN_BIOMES]);
-const FORCED_EVERYONE_BIOMES = new Set(["GLITCHED", "DREAMSPACE", "CYBERSPACE"]);
 
-type BiomePingEntry = { id: string; type: "userid" | "roleid" };
+type BiomePingEntry = { id: string; type?: string } | string;
 
-export default function WebhookPage() {
-    const { config, saveConfig, error, biomeColors, biomeCatalog } = useConfig();
+function displayedMentions(entry?: BiomePingEntry) {
+    if (typeof entry === "string") return entry;
+    const value = String(entry?.id ?? "");
+    // Old dropdowns treated every bare ID as a role. Keep explicit mentions intact.
+    if (String(entry?.type).trim().toLowerCase() !== "roleid") return value;
+    return value.replace(/(^|[,\s])(\d{1,20})(?=$|[,\s])/g, "$1&$2");
+}
+
+export default function WebhookPage({ active = true }: { active?: boolean } = {}) {
+    const { config, saveConfig, error, biomeColors, biomeCatalog, waitForSaves } = useConfig();
     const t = useT();
     const [testing, setTesting] = useState(false);
+    const [delivery, setDelivery] = useState("");
+    const testId = useRef(0);
     const [urlDraft, setUrlDraft] = useState<{ rows: string[]; saved: string[] } | null>(null);
     const [visible, setVisible] = useState<Record<number, boolean>>({});
     const [usernameCheck, setUsernameCheck] = useState<{ state: "idle" | "checking" | "ok" | "warn" | "fail"; message: string }>({ state: "idle", message: "" });
 
     const currentUsername = String(config?.roblox_username || "").trim();
     const usernameFormatMsg = usernameFormatError(currentUsername);
+    const checkId = useRef(0);
+    useEffect(() => {
+        checkId.current++;
+        setUsernameCheck({ state: "idle", message: "" });
+    }, [currentUsername]);
+    useEffect(() => { if (!active) setVisible({}); }, [active]);
+    const recipientKey = JSON.stringify([config?.webhook_url, config?.webhook_disabled_urls]);
+    useEffect(() => {
+        testId.current++;
+        setDelivery("");
+    }, [recipientKey]);
+    useEffect(() => {
+        const clear = () => { setVisible({}); setUrlDraft(null); setDelivery(""); testId.current++; };
+        window.addEventListener("endsol:replace-profile", clear);
+        return () => window.removeEventListener("endsol:replace-profile", clear);
+    }, []);
 
     // Online existence check runs ONLY when the field loses focus (format
     // validation itself is instant and request-free). The backend adds a
     // 5-minute cache + a 2 s process-wide gap, so no typing session can
     // spam the Roblox users API.
-    const checkUsernameOnline = (raw: string) => {
-        if (!raw || usernameFormatError(raw)) { setUsernameCheck({ state: "idle", message: "" }); return; }
+    const checkUsernameOnline = async (raw: string) => {
+        const id = ++checkId.current;
+        if (!raw || usernameFormatError(raw)) {
+            setUsernameCheck({ state: "idle", message: "" });
+            return;
+        }
         setUsernameCheck({ state: "checking", message: "Checking the username on Roblox…" });
-        window.pywebview?.api?.validate_roblox_username?.(raw).then((res: any) => {
+        try {
+            const res = await window.pywebview?.api?.validate_roblox_username?.(raw);
+            if (id !== checkId.current) return;
             if (Array.isArray(res) && res[0] === true && res[1] === "ok") {
                 setUsernameCheck({ state: "ok", message: "✓ Username confirmed on Roblox." });
-            } else if (Array.isArray(res) && res[0] === true && res[1] === "warn") {
-                setUsernameCheck({ state: "warn", message: String(res[2] || "Could not verify online.") });
+            } else if (Array.isArray(res) && !res[0]) {
+                setUsernameCheck({ state: "fail", message: String(res[2] || "Username not found on Roblox.") });
             } else {
-                const msg = Array.isArray(res) ? String(res[2] || "Username not found on Roblox.") : String(res?.error || "Validation failed.");
-                setUsernameCheck({ state: "fail", message: msg });
+                setUsernameCheck({ state: "warn", message: String(res?.[2] || "Could not verify online.") });
             }
-        }).catch(() => setUsernameCheck({ state: "warn", message: "Could not verify online (panel bridge not ready)." }));
+        } catch {
+            if (id === checkId.current) setUsernameCheck({ state: "warn", message: "Could not verify online." });
+        }
     };
 
     if (error) return (
@@ -101,6 +128,7 @@ export default function WebhookPage() {
     const restrictedUrls: string[] = Array.isArray(config.webhook_rare_join_only_urls) ? config.webhook_rare_join_only_urls : [];
     const disabledUrls: string[] = Array.isArray(config.webhook_disabled_urls) ? config.webhook_disabled_urls : [];
     const dedicatedUrl = String(config.multi_instance_webhook_url || "");
+    const hasDestination = urls.some(url => isDiscordWebhookUrl(url) && !disabledUrls.includes(url.trim()));
     const biomes = config.biome_notifier || {};
     const biomePings: Record<string, BiomePingEntry> = config.biome_pings || {};
 
@@ -175,21 +203,13 @@ export default function WebhookPage() {
         saveConfig({ ...config, biome_notifier: newNotifier });
     };
 
-    const updateBiomePing = (biome: string, field: "id" | "type", value: string) => {
-        const current = biomePings[biome] || { id: "", type: "userid" };
-        if (field === "id") {
-            const normalized = value.trim().toLowerCase();
-            if ((normalized === "everyone" || normalized === "here") && !FORCED_EVERYONE_BIOMES.has(biome)) {
-                alert(
-                    `⚠️ Warning: @${normalized} is reserved for GLITCHED, DREAMSPACE, and CYBERSPACE.\n\n` +
-                    `This ping will be silently ignored for ${biome}. Use a User ID or Role ID instead.`
-                );
-                return;
-            }
+    const updateBiomePing = (biome: string, value: string) => {
+        if (looksLikeWebhookUrl(value)) {
+            alert(t("Paste Discord IDs here, not a webhook URL."));
+            return;
         }
-
-        const updated = { ...biomePings, [biome]: { ...current, [field]: value } };
-        saveConfig({ ...config, biome_pings: updated });
+        const updated = { ...biomePings, [biome]: { id: value, type: "userid" } };
+        void saveConfig({ ...config, biome_pings: updated }).catch(() => undefined);
     };
 
     const handleRobloxUsernameChange = (val: string) => {
@@ -209,31 +229,38 @@ export default function WebhookPage() {
     };
 
     const handleTestWebhooks = async () => {
-        if (testing) return;
+        if (testing || !hasDestination) return;
+        const id = ++testId.current;
         setTesting(true);
+        setDelivery("");
         try {
-            if (window.pywebview && window.pywebview.api) {
-                await window.pywebview.api.send_webhook_status("Webhook Sent Successfully!", 5814783);
-            }
-        } catch (e) {
-            alert("Failed to send test: " + e);
-        } finally {
-            setTesting(false);
-        }
+            if (!await waitForSaves() || id !== testId.current) return;
+            const result = await window.pywebview?.api?.send_webhook_status("EndSol webhook test", 5814783);
+            if (id !== testId.current) return;
+            setDelivery(result?.total > 0
+                ? t("Delivered") + ": " + result.sent + " / " + result.total
+                : t("Could not confirm delivery. Check the log."));
+        } catch {
+            if (id === testId.current) setDelivery(t("Could not confirm delivery. Check the log."));
+        } finally { setTesting(false); }
     };
 
     const renderBiomeRow = (biome: string) => {
-        const pingEntry = biomePings[biome] || { id: "", type: "userid" };
-        const isSpecial = SPECIAL_MESSAGE_BIOMES.has(biome);
-        const isForcedEveryone = FORCED_EVERYONE_BIOMES.has(biome);
+        const names = displayedMentions(biomePings[biome]);
+        const invalid = names.split(/[,\s]+/).some(token => token && !/^(?:&?\d{1,20}|<@[&!]?\d{1,20}>)$/.test(token));
+        const isSpecial = ADMIN_BIOMES.has(biome);
+        const defaultOn = ["rare", "admin"].includes(biomeCatalog[biome]?.category) ||
+            ["SINGULARITY", "THE RADIANT FOREST"].includes(biome);
+        const notify = String(biomes[biome] ?? (defaultOn ? "Message" : "None")).toLowerCase() !== "none";
         const color = getBiomeColor(biome);
+        const name = biomeCatalog[biome]?.display_name || biome;
 
         return (
             <div
                 key={biome}
                 style={{
                     display: "grid",
-                    gridTemplateColumns: "130px 1fr",
+                    gridTemplateColumns: "minmax(100px, 30%) minmax(0, 1fr)",
                     gap: "10px",
                     alignItems: "center",
                     padding: "10px 12px",
@@ -255,13 +282,11 @@ export default function WebhookPage() {
                         style={{
                             fontWeight: 600,
                             fontSize: "13px",
-                            color,
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
+                            color: "var(--text-primary)",
+                            overflowWrap: "anywhere",
                         }}
                     >
-                        {biomeCatalog[biome]?.display_name || biome}
+                        {name}
                     </span>
                 </div>
 
@@ -270,8 +295,9 @@ export default function WebhookPage() {
                     {!isSpecial && (
                         <select
                             className="form-input"
-                            style={{ width: "100px", fontSize: "12px", padding: "4px 6px" }}
-                            value={biomes[biome] || "Message"}
+                            aria-label={name + ": " + t("Notifications")}
+                            style={{ width: "125px", fontSize: "12px", padding: "5px 6px" }}
+                            value={notify ? "Message" : "None"}
                             onChange={(e) => updateBiomeSetting(biome, e.target.value)}
                         >
                             <option value="Message">Message</option>
@@ -279,37 +305,19 @@ export default function WebhookPage() {
                         </select>
                     )}
 
-                    {isForcedEveryone ? (
-                        <div style={{ flex: 1, color: "var(--text-muted)", fontSize: "12px", fontStyle: "italic", paddingLeft: "4px" }}>
-                            Forced Webhook + <span style={{ color: "#ef4444", fontWeight: 600 }}>@everyone</span>
-                        </div>
-                    ) : (
-                        <>
-                            <input
-                                className="form-input"
-                                style={{
-                                    flex: 1,
-                                    minWidth: "120px",
-                                    fontSize: "12px",
-                                    padding: "4px 8px",
-                                }}
-                                placeholder={t("Discord IDs, comma-separated")}
-                                title={t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}
-                                value={String(pingEntry.id || "")}
-                                onChange={(e) => updateBiomePing(biome, "id", e.target.value)}
-                            />
-
-                            <select
-                                className="form-input"
-                                style={{ width: "90px", fontSize: "12px", padding: "4px 6px" }}
-                                value={pingEntry.type}
-                                onChange={(e) => updateBiomePing(biome, "type", e.target.value as "userid" | "roleid")}
-                            >
-                                <option value="userid">User ID</option>
-                                <option value="roleid">Role ID</option>
-                            </select>
-                        </>
-                    )}
+                    {(isSpecial || notify) && <div style={{ flex: "1 1 155px", minWidth: 0 }}>
+                        <input
+                            className="form-input" aria-label={name + ": " + t("Discord ping IDs")}
+                            aria-invalid={invalid} aria-describedby="biome-mention-hint"
+                            placeholder={t("User ID, &Role ID")}
+                            style={{ width: "100%", fontSize: "12px", padding: "6px 8px" }}
+                            value={names}
+                            onChange={e => updateBiomePing(biome, e.target.value)}
+                        />
+                        {invalid && <div className="form-hint" style={{ color: "var(--warning)" }}>
+                            {t("Unrecognized IDs are skipped. Use digits for a user or & followed by digits for a role.")}
+                        </div>}
+                    </div>}
                 </div>
             </div>
         );
@@ -327,11 +335,12 @@ export default function WebhookPage() {
                     <div className="card-icon">👤</div>
                     <div>
                         <h3>Your Roblox username</h3>
-                        <p>input your Roblox username (case-insensitive) for higher logs accuracy reading</p>
+                        <p>{t("Use your account username, not your display name.")}</p>
                     </div>
                 </div>
                 <input
                     className="form-input"
+                    id="roblox-username"
                     placeholder="Enter your Roblox username"
                     style={{ width: "100%", borderColor: usernameFormatMsg ? "#ef4444" : undefined }}
                     value={config.roblox_username || ""}
@@ -377,6 +386,7 @@ export default function WebhookPage() {
                             <button
                                 className="btn-icon"
                                 onClick={() => toggleVisible(i)}
+                                aria-label={t(visible[i] ? "Hide URL" : "Show URL") + " " + (i + 1)}
                                 style={{
                                     marginRight: "8px",
                                     background: "rgba(255,255,255,0.1)",
@@ -397,6 +407,8 @@ export default function WebhookPage() {
                                 type={visible[i] ? "text" : "password"}
                                 className="form-input"
                                 placeholder={`Webhook URL ${i + 1}`}
+                                autoComplete="off"
+                                aria-invalid={Boolean(url.trim()) && !isDiscordWebhookUrl(url)}
                                 value={url}
                                 onChange={(e) => updateUrl(i, e.target.value)}
                             />
@@ -404,7 +416,10 @@ export default function WebhookPage() {
                                 ×
                             </button>
                             <div className="webhook-options">
-                                <label className="webhook-join-option">
+                                {!!url.trim() && !isDiscordWebhookUrl(url) && <span role="alert" style={{ color: "var(--warning)", flexBasis: "100%" }}>
+                                    {t("Not a Discord webhook URL. EndSol skips this address.")}
+                                </span>}
+                                {!!url.trim() && !disabledUrls.includes(url.trim()) && <label className="webhook-join-option">
                                     <input
                                         type="checkbox"
                                         aria-label={`${t("Join Server only for rare biomes")} (${t("Webhook URL")} ${i + 1})`}
@@ -413,8 +428,8 @@ export default function WebhookPage() {
                                         onChange={(e) => updateUrls(urls, updateWebhookJoinRestriction(restrictedUrls, url, e.target.checked))}
                                     />
                                     {t("Join Server only for rare biomes")}
-                                </label>
-                                <label className="webhook-join-option">
+                                </label>}
+                                {!!url.trim() && <label className="webhook-join-option">
                                     <input
                                         type="checkbox"
                                         aria-label={`${t("Enabled")} (${t("Webhook URL")} ${i + 1})`}
@@ -423,7 +438,7 @@ export default function WebhookPage() {
                                         onChange={(e) => updateUrls(urls, restrictedUrls, updateWebhookJoinRestriction(disabledUrls, url, !e.target.checked))}
                                     />
                                     {t("Enabled")}
-                                </label>
+                                </label>}
                             </div>
                         </div>
                     ))}
@@ -436,12 +451,14 @@ export default function WebhookPage() {
                     <button
                         className="btn btn-accent"
                         onClick={handleTestWebhooks}
-                        disabled={testing}
-                        style={{ opacity: testing ? 0.7 : 1 }}
+                        disabled={testing || !hasDestination}
+                        title={!hasDestination ? t("Enable a valid Discord webhook first.") : undefined}
+                        style={{ opacity: testing || !hasDestination ? 0.6 : 1 }}
                     >
                         {testing ? "Sending..." : "Test Webhooks"}
                     </button>
                 </div>
+                {delivery && <p role="status" className="form-hint">{delivery}</p>}
             </div>
 
             <div className="card">
@@ -449,11 +466,12 @@ export default function WebhookPage() {
                     <div className="card-icon">🔗</div>
                     <div>
                         <h3>Private Server Link</h3>
-                        <p>Your Roblox private server link when there's rare biomes</p>
+                        <p>{t("Used for reconnects and shared in Discord when your webhook settings allow it.")}</p>
                     </div>
                 </div>
                 <input
                     className="form-input"
+                    id="private-server-link"
                     placeholder="https://www.roblox.com/games/..."
                     style={{ width: "100%" }}
                     value={config.private_server_link || ""}
@@ -471,19 +489,12 @@ export default function WebhookPage() {
                     </div>
                 </div>
 
-                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "10px", padding: "0 12px" }}>
-                    Each biome can ping a specific User ID or Role ID. <span style={{ color: "#ef4444" }}>@everyone / @here are NOT allowed</span> for non-rare biomes.
-                </div>
-
-                <div style={{
-                    color: "#ef4444",
-                    fontSize: "13px",
-                    marginBottom: "16px",
-                    textAlign: "center",
-                    fontWeight: 600
-                }}>
-                    Built-in @everyone is reserved for GLITCHED, DREAMSPACE, and CYBERSPACE. Admin biomes use the ping setting you choose.
-                </div>
+                <p id="biome-mention-hint" style={{ fontSize: "13px", color: "var(--text-secondary)", marginBottom: "12px", lineHeight: 1.55 }}>
+                    {t("Use ID for a user and &ID for a role. Separate entries with commas, e.g. 12345, &67890. Leave blank for a message without a ping.")}
+                </p>
+                <p className="form-hint">
+                    {t("Only GLITCHED, DREAMSPACE and CYBERSPACE use @everyone. Admin biomes use the IDs you enter.")}
+                </p>
 
                 <div>
                     {otherBiomeNames.map(renderBiomeRow)}

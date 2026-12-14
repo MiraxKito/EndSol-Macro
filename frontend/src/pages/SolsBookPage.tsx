@@ -1,4 +1,5 @@
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import "./SolsBook.css";
 import type { ReactNode } from "react";
 import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
@@ -18,13 +19,13 @@ type ImageItem = { url: string; caption?: string };
 type MediaRole = "art" | "ingame" | "collection" | "cutscene" | "opening" | "aftermath" | "music";
 
 const normColor = (value: any) => {
-  const raw = String(value ?? "#8b7cff");
-  return raw.startsWith("0x") ? `#${raw.slice(2)}` : raw.startsWith("#") ? raw : `#${raw}`;
+  const raw = String(value ?? "").replace(/^(?:0x|#)/i, "");
+  return /^[\da-f]{6}$/i.test(raw) ? "#" + raw : "#8b7cff";
 };
 
 const rarityClass = (value: any) => {
   const n = Number(String(value ?? "").replace(/,/g, ""));
-  if (!Number.isFinite(n)) return "UNKNOWN";
+  if (!Number.isFinite(n) || n <= 0) return "UNKNOWN";
   if (n >= 1_000_000_000) return "TRANSCENDENT";
   if (n >= 100_000_000) return "GLORIOUS";
   if (n >= 10_000_000) return "EXALTED";
@@ -99,10 +100,6 @@ const RARITY_ORDER = [
   "Potions", "Runes", "Tools", "Materials", "Chests"
 ];
 
-const LIMBO_EXCLUSIVE_FALLBACK = [
-  "Nothing", "Raven", "Gothic", "Anima", "Empty", "Imaginary",
-  "Juxtaposition", "Elude", "Unknown", "Raven Plague",
-];
 const THE_LIMBO_ENTRY = (exclusiveAuras: string[]): Entry => ({
   name: "THE LIMBO",
   color: "0x5B2AA8",
@@ -141,14 +138,57 @@ const canonicalRarity = (raw: any) => {
 };
 
 const entryRarityType = (info: Entry) =>
-  canonicalRarity(info?.category || info?.rarity_name || (info?.rarity ? rarityClass(info.rarity) : "Other"));
+  canonicalRarity(info?.category || info?.group || info?.rarity_name || (info?.rarity ? rarityClass(info.rarity) : "Other"));
 
-const hashName = (s: string) => {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return Math.abs(h);
+const shelves = [
+  ["biomes", "Biomes"], ["auras", "Auras"], ["items", "Items"],
+  ["gauntlets", "Gauntlets"], ["achievements", "Achievements"], ["npcs", "NPCs"],
+] as const;
+type Shelf = typeof shelves[number][0];
+const groupTitles = { available: "Available now", unavailable: "Unavailable", admin: "Admin only" };
+type Group = keyof typeof groupTitles;
+const groups: Group[] = ["available", "unavailable", "admin"];
+const grouped = (section: string) => ["auras", "items", "biomes"].includes(section);
+
+function groupOf(entry: Entry): Group {
+  if (groups.includes(entry.availability)) return entry.availability;
+  const tags = [entry.category, entry.rarity_name, entry.obtainment_type, ...auraFlags(entry)]
+    .map(tag => String(tag || "").toLowerCase().replace(/[-_]/g, " "));
+  if (tags.some(tag => ["admin", "admin only", "developer", "dev exclusive"].includes(tag))) return "admin";
+  if (entry.limited || tags.some(tag => ["event", "limited", "unobtainable", "removed", "unreleased"].includes(tag))) return "unavailable";
+  return "available";
+}
+
+const rawCatalog = (value: unknown) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const rows = Object.entries(value).filter(([key, info]) =>
+    key.trim() && typeof info === "object" && info !== null && !Array.isArray(info));
+  return rows.length ? Object.fromEntries(rows) as MapData : null;
 };
-const pick = <T,>(variants: T[], seed: string): T => variants[hashName(seed) % variants.length];
+
+const wikiPage = (url: unknown) => {
+  if (typeof url !== "string" || !/^https:\/\/sol-rng\.fandom\.com\/wiki\/[^?#]+/i.test(url)) return "";
+  try {
+    const path = decodeURIComponent(new URL(url).pathname);
+    return /^\/wiki\/(?!Special:)/i.test(path) && !path.includes("..") ? url : "";
+  } catch { return ""; }
+};
+
+const readerSort = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+
+function exclusiveWorlds(entry: Entry) {
+  const first = Array.isArray(entry.exclusive_biome) ? entry.exclusive_biome[0] : entry.exclusive_biome;
+  const rest = Array.isArray(entry.exclusive_biomes) ? entry.exclusive_biomes : [];
+  const worlds = new Set<string>();
+  for (const raw of [first, ...rest]) {
+    if (typeof raw !== "string") continue;
+    for (const name of raw.split(/\s+OR\s+/i).map(prettyName)) {
+      if (name && name.toUpperCase() !== "NONE") worlds.add(name);
+    }
+  }
+  return Array.from(worlds);
+}
 
 const auraObtainment = (e: Entry) => {
   const raw = String(e.obtainment || "").trim();
@@ -162,11 +202,8 @@ const auraObtainment = (e: Entry) => {
   }
   const native = Array.isArray(e.native_biome) ? e.native_biome : [];
   const nativeName = native[0] && native[0] !== "None" ? prettyName(native[0]) : "";
-  const exclusive = Array.isArray(e.exclusive_biome) ? String(e.exclusive_biome[0] || "") : "";
-  const worlds = new Set<string>();
-  if (exclusive && exclusive !== "None") exclusive.split(/\s+OR\s+/i).map(prettyName).forEach(world => worlds.add(world));
-  if (Array.isArray(e.exclusive_biomes)) e.exclusive_biomes.map(prettyName).filter(Boolean).forEach(world => worlds.add(world));
-  const location = Array.from(worlds).join(" or ");
+  const worlds = exclusiveWorlds(e);
+  const location = worlds.join(" or ");
   const generic = !raw || /^(?:(?:any biome|standard roll)(?: \(standard roll\))?\.?|obtainment (?:details unavailable|not verified)\.?)$/i.test(raw);
   if (location) {
     if (/^exclusive to\b/i.test(raw)) {
@@ -177,7 +214,7 @@ const auraObtainment = (e: Entry) => {
       return `${odds ? method.replace(odds, "") : method}.${note}`;
     }
     if (generic) return `Exclusive to ${location}.`;
-    return Array.from(worlds).some(world => raw.toLowerCase().includes(world.toLowerCase()))
+    return worlds.some(world => raw.toLowerCase().includes(world.toLowerCase()))
       ? raw
       : `${raw.replace(/\.$/, "")}. Biome: ${location}.`;
   }
@@ -193,10 +230,6 @@ const auraObtainment = (e: Entry) => {
   return generic ? (e.obtainment_type === "standard" ? "Standard roll." : "") : raw;
 };
 
-const rarityClassFull = (rarityName: string | undefined, value: any) => {
-  if (rarityName && rarityName.trim()) return rarityName.trim();
-  return rarityClass(value);
-};
 
 const fmtNum = (n: any) => {
   const num = Number(String(n ?? "").replace(/,/g, ""));
@@ -210,7 +243,7 @@ const prettyName = (key: any) => String(key ?? "").replace(/_/g, " ").trim();
  *  separate craftable aura "Calamity of the Crimson Moon"). */
 const entryDisplayName = (key: any, info: Entry | null | undefined) => {
   const named = String(info?.display_name || info?.name || "").trim();
-  return named || prettyName(key);
+  return prettyName(named || key);
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -236,7 +269,7 @@ const auraRarityText = (e: Entry) => {
   const global = Number(e.rarity);
   if (e.is_exclusive && !(global > 0)) return "Exclusive";
   if (Number.isFinite(global) && global > 0) return `1 in ${fmtNum(global)}`;
-  return "Unknown";
+  return groupOf(e) === "admin" ? "Admin only" : e.rarity_name === "Unobtainable" ? "No regular roll" : "Not listed";
 };
 
 const searchableText = (name: string, info: Entry) => {
@@ -253,7 +286,8 @@ const searchableText = (name: string, info: Entry) => {
   if (info?.obtainment) bits.push(String(info.obtainment));
   if (info?.category) bits.push(String(info.category));
   if (info?.slot) bits.push(String(info.slot));
-  return bits.join(" ").toLowerCase();
+  if (info?.group) bits.push(String(info.group));
+  return bits.join(" ").toLowerCase().replace(/[_:]+/g, " ").replace(/\s+/g, " ");
 };
 
 export default function SolsBookPage({ active }: { active?: boolean }) {
@@ -265,7 +299,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
   const [auras, setAuras] = useState<MapData>({});
   const [achievements, setAchievements] = useState<MapData>({});
   const [npcs, setNpcs] = useState<MapData>({});
-  const [section, setSection] = useState<"biomes" | "auras" | "items" | "gauntlets" | "achievements" | "npcs">("biomes");
+  const [section, setSection] = useState<Shelf>("biomes");
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -286,49 +320,59 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
     return () => window.clearTimeout(t);
   }, [queryInput]);
 
+  const articleRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (articleRef.current) articleRef.current.scrollTop = 0;
+  }, [selected, section, detailTab]);
+
   const catalogLoaded = useRef(false);
   const catalogPending = useRef(false);
-  const load = async (silent = false) => {
+  const [unavailable, setUnavailable] = useState<Shelf[]>([]);
+  const load = useCallback(async (silent = false) => {
     if (catalogPending.current) return;
     catalogPending.current = true;
     if (!silent) setLoading(true);
     try {
-      const [biomeData, auraData, itemData, gauntletData, achievementData, npcData] = await Promise.all([
-        window.pywebview?.api?.get_full_biome_data?.(),
-        window.pywebview?.api?.get_full_aura_data?.(),
-        (window.pywebview?.api as any)?.get_full_item_data?.(),
-        (window.pywebview?.api as any)?.get_full_gauntlet_data?.(),
-        (window.pywebview?.api as any)?.get_full_achievement_data?.(),
-        (window.pywebview?.api as any)?.get_full_npc_data?.(),
-      ]);
-      if (biomeData && typeof biomeData === "object") {
+      const api = window.pywebview?.api as unknown as Record<string, () => Promise<unknown>> | undefined;
+      const getters = {
+        biomes: "get_full_biome_data", auras: "get_full_aura_data", items: "get_full_item_data",
+        gauntlets: "get_full_gauntlet_data", achievements: "get_full_achievement_data", npcs: "get_full_npc_data",
+      };
+      // Keep the five working shelves if one bridge call fails.
+      const results = await Promise.all(shelves.map(async ([name]) => {
+        try { return rawCatalog(await api?.[getters[name]]?.()); } catch { return null; }
+      }));
+      const [biomeData, auraData, itemData, gauntletData, achievementData, npcData] = results;
+      if (biomeData) {
         const limboAuras = Object.entries(auraData || {})
-          .filter(([, v]) => /limbo/i.test(String((v as any)?.obtainment || ""))
-            || /limbo/i.test(JSON.stringify((v as any)?.exclusive_biomes || "")))
-          .map(([n]) => prettyName(n));
-        setBiomes({ ...biomeData, "THE LIMBO": THE_LIMBO_ENTRY(limboAuras.length ? limboAuras : LIMBO_EXCLUSIVE_FALLBACK) });
+          .filter(([, info]) => groupOf(info) === "available" &&
+            exclusiveWorlds(info).some(name => /^(?:the )?limbo$/i.test(name)))
+          .map(([n, info]) => entryDisplayName(n, info));
+        setBiomes({ ...biomeData, "THE LIMBO": THE_LIMBO_ENTRY(limboAuras) });
       }
-      if (auraData && typeof auraData === "object") setAuras(auraData);
-      if (itemData && typeof itemData === "object") setItems(itemData);
-      if (gauntletData && typeof gauntletData === "object") setGauntlets(gauntletData);
-      if (achievementData && typeof achievementData === "object") setAchievements(achievementData);
-      if (npcData && typeof npcData === "object") setNpcs(npcData);
-      catalogLoaded.current = true;
-    } catch {
-      // The next visit can retry, without throwing an unhandled bridge error.
+      if (auraData) setAuras(auraData);
+      if (itemData) setItems(itemData);
+      if (gauntletData) setGauntlets(gauntletData);
+      if (achievementData) setAchievements(achievementData);
+      if (npcData) setNpcs(npcData);
+      setUnavailable(shelves.flatMap(([name], i) => results[i] ? [] : [name]));
+      if (results.some(Boolean)) catalogLoaded.current = true;
     } finally {
       catalogPending.current = false;
-      if (!silent) setLoading(false);
+      setLoading(false);
     }
-  };
+  }, []);
 
-  // The host mounts hidden tabs at startup. Fetch the archive on entry,
-  // then refresh on return without leaving a second request in flight.
   useEffect(() => {
-    if (active !== false) void load(catalogLoaded.current);
-  }, [active]);
+    if (active === false) return;
+    const open = () => { void load(catalogLoaded.current); };
+    open();
+    window.addEventListener("pywebviewready", open);
+    return () => window.removeEventListener("pywebviewready", open);
+  }, [active, load]);
 
-  const data = section === "biomes" ? biomes : section === "items" ? items : section === "gauntlets" ? gauntlets : section === "achievements" ? achievements : section === "npcs" ? npcs : auras;
+  const catalogs = { biomes, auras, items, gauntlets, achievements, npcs };
+  const data = catalogs[section];
   const categories = useMemo(() => {
     const set = new Map<string, string>();
     Object.values(data).forEach(item => {
@@ -350,11 +394,14 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
   }, [data]);
 
   // Build search strings once per catalog, not on every keystroke.
-  const sortedEntries = useMemo(() => Object.entries(data).sort(([a], [b]) => a.localeCompare(b)), [data]);
+  const sortedEntries = useMemo(() => Object.entries(data).sort(([a, x], [b, y]) => {
+    const order = grouped(section) ? groups.indexOf(groupOf(x)) - groups.indexOf(groupOf(y)) : 0;
+    return order || readerSort.compare(entryDisplayName(a, x), entryDisplayName(b, y));
+  }), [data, section]);
   const searchIndex = useMemo(() => new Map(sortedEntries.map(([name, info]) =>
     [name, { text: searchableText(name, info), category: entryRarityType(info) }])), [sortedEntries]);
   const entries = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.toLowerCase().replace(/[_:]+/g, " ").replace(/\s+/g, " ").trim();
     return sortedEntries.filter(([name]) => {
       const row = searchIndex.get(name)!;
       return (!q || row.text.includes(q)) && (category === "all" || row.category === category);
@@ -444,228 +491,158 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
   useEffect(() => { setDetailTab("info"); }, [selected, section]);
 
   useEffect(() => {
-    if (section !== "auras" || !selected || !window.pywebview?.api?.get_aura_detail) return;
+    setDetailLoading(false);
+    if (active === false || !selected || !entryBase) return;
+    const api = window.pywebview?.api;
+    const fetch = section === "auras" ? api?.get_aura_detail
+      : section === "biomes" && selected !== "THE LIMBO" ? api?.get_biome_detail : undefined;
+    if (!fetch) return;
+    const setOverrides = section === "auras" ? setAuraDetailOverrides : setBiomeDetailOverrides;
     let alive = true;
     setDetailLoading(true);
-    void window.pywebview.api.get_aura_detail(selected).then((detail: Record<string, any>) => {
-      if (!alive || !detail || detail.error) return;
-      setAuraDetailOverrides(current => ({ ...current, [selected]: { ...current[selected], ...detail } }));
-    }).catch(() => {}).finally(() => { if (alive) setDetailLoading(false); });
-    return () => { alive = false; };
-  }, [section, selected]);
+    const timer = window.setTimeout(() => {
+      void Promise.resolve().then(() => fetch.call(api, selected)).then(detail => {
+        if (!alive || !detail || typeof detail !== "object" || detail.error) return;
+        setOverrides(current => ({ ...current, [selected]: detail }));
+      }).catch(() => { /* Keep the local entry. */ })
+        .finally(() => { if (alive) setDetailLoading(false); });
+    }, section === "auras" ? 0 : 90);
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [active, section, selected, entryBase]);
 
-  useEffect(() => {
-    if (section !== "biomes" || !selected || !window.pywebview?.api?.get_biome_detail) return;
-    let alive = true;
-    void window.pywebview.api.get_biome_detail(selected).then((detail: Record<string, any>) => {
-      if (!alive || !detail || detail.error) return;
-      setBiomeDetailOverrides(current => ({ ...current, [selected]: { ...current[selected], ...detail } }));
-    }).catch(() => {});
-    return () => { alive = false; };
-  }, [section, selected]);
+  const sub = shelves.find(([id]) => id === section)![1];
+  const icon = entry?.thumbnail_url || (section === "auras" ? "" : entry?.image_url);
+  const title = entryDisplayName(selected, entry);
+  const clips = Array.isArray(entry?.aftermath_videos)
+    ? entry.aftermath_videos.filter((clip: any) => clip?.url && clip.url !== auraVideoUrl) : [];
+  const mediaCount = section === "auras"
+    ? auraImages.length + Number(!!auraVideoUrl) + Number(!!auraMusicUrl) + clips.length
+    : biomeImages.length + Number(!!biomeVideoUrl) + Number(!!biomeMusicUrl);
+  const recipe = entry?.raw_info?.recipe || entry?.recipe;
+  const obtainment = String(entry?.how_to_get || entry?.raw_info?.source || "")
+    .replace(recipe ? /\s*\|\s*Recipe:\s*.+$/i : /$^/, "").trim();
+  // Gallery details can be older than the last catalog refresh.
+  const nativeAuras = Array.isArray(entryBase?.native_auras) ? entryBase.native_auras : [];
+  const overview = selected === "GLITCHED" && nativeAuras.length !== 4 && typeof entry?.description === "string"
+    ? entry.description.replace("This biome features four unique auras that cannot be obtained in any other biome.", "").trim()
+    : entry?.description;
+  const setShelf = (id: Shelf) => {
+    if (section === id) return;
+    setSection(id);
+    setCategory("all");
+    setQueryInput("");
+    setQuery("");
+    setSelected(null);
+  };
 
-  return <div className="page-container fade-in" data-no-i18n style={{ minHeight: "100%" }}>
-    <div className="page-header" style={{ marginBottom: 18 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-start" }}>
-        <div>
-          <h2 style={{ letterSpacing: "0.04em" }}>✦ Sol’s Book</h2>
-          <p>Every biome, aura and relic of Sol’s RNG.</p>
-        </div>
-        <button className="btn" onClick={() => void load()} disabled={loading}>{loading ? "Updating…" : "↻ Refresh"}</button>
-      </div>
+  return <div className="page-container fade-in book-reader" data-no-i18n>
+    <div className="page-header book-heading">
+      <h2>Sol’s Book</h2>
+      <button className="btn" onClick={() => void load()} disabled={loading}>{loading ? "Updating…" : "Refresh"}</button>
     </div>
 
     <div className="book-tome">
       <div className="book-tome__page">
-      <div className="book-panel book-titlepage" style={{ padding: "22px 26px", background: "linear-gradient(180deg, rgba(30, 27, 46, 0.7) 0%, rgba(18, 16, 28, 0.9) 100%)" }}>
-        <div style={{ color: "#a78bfa", fontSize: 11, letterSpacing: ".18em", textTransform: "uppercase", fontWeight: 600 }}>The EndSol Reference Archive</div>
-        <h3 style={{ fontSize: 24, margin: "6px 0 4px", fontWeight: 700 }}>The Almanac of Chance</h3>
-        <div style={{ color: "#94a3b8", maxWidth: 760, lineHeight: 1.6, fontSize: 13 }}>
-          Biomes, auras, items and gauntlets — everything the RNG has rolled into the world.
-        </div>
-        
-        <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
-          <div className="book-chip" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", padding: "5px 12px", borderRadius: "4px", fontSize: 12 }}>
-            <b style={{ color: "#a78bfa" }}>{Object.keys(biomes).length}</b> biomes
-          </div>
-          <div className="book-chip" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", padding: "5px 12px", borderRadius: "4px", fontSize: 12 }}>
-            <b style={{ color: "#38bdf8" }}>{Object.keys(auras).length}</b> auras
-          </div>
-          <div className="book-chip" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", padding: "5px 12px", borderRadius: "4px", fontSize: 12 }}>
-            <b style={{ color: "#fbbf24" }}>{Object.keys(items).length}</b> items
-          </div>
-          <div className="book-chip" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", padding: "5px 12px", borderRadius: "4px", fontSize: 12 }}>
-            <b style={{ color: "#ec4899" }}>{Object.keys(gauntlets).length}</b> gauntlets
-          </div>
-          <div className="book-chip" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)", padding: "5px 12px", borderRadius: "4px", fontSize: 12 }}>
-            <b style={{ color: "#fbbf24" }}>{Object.keys(achievements).length}</b> achievements
-          </div>
-          <div className="book-chip" style={{ background: "rgba(34, 197, 94, 0.1)", border: "1px solid rgba(34, 197, 94, 0.2)", color: "#86efac", padding: "5px 12px", borderRadius: "4px", fontSize: 12 }}>
-            ✓ Verified data
-          </div>
-        </div>
-      </div>
-
-      <div style={{ padding: "12px 18px", borderTop: "1px solid rgba(255,255,255,.08)", borderBottom: "1px solid rgba(255,255,255,.08)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", background: "rgba(15, 13, 24, 0.5)" }}>
-        <button className={`btn ${section === "biomes" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("biomes"); setCategory("all"); }}>☁ Biomes</button>
-        <button className={`btn ${section === "auras" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("auras"); setCategory("all"); }}>✧ Auras</button>
-        <button className={`btn ${section === "items" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("items"); setCategory("all"); }}>🎒 Items</button>
-        <button className={`btn ${section === "gauntlets" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("gauntlets"); setCategory("all"); }}>🥊 Gauntlets</button>
-        <button className={`btn ${section === "achievements" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("achievements"); setCategory("all"); }}>🏆 Achievements</button>
-        <button className={`btn ${section === "npcs" ? "btn-accent" : ""}`} style={{ borderRadius: "4px", padding: "6px 14px", fontWeight: 600 }} onClick={() => { setSection("npcs"); setCategory("all"); }}>👤 NPCs</button>
-
-        <input className="form-input" style={{ minWidth: 200, flex: 1, maxWidth: 340, borderRadius: "4px" }} value={queryInput} onChange={e => setQueryInput(e.target.value)} placeholder={section === "auras" ? "Search auras…" : section === "biomes" ? "Search biomes…" : section === "items" ? "Search items…" : section === "achievements" ? "Search achievements…" : section === "npcs" ? "Search NPCs…" : "Search gauntlets…"} />
-        <select className="form-input" style={{ maxWidth: 190, borderRadius: "4px" }} value={category} onChange={e => setCategory(e.target.value)}>
+      <nav className="book-shelves" aria-label="Book sections">
+        {shelves.map(([id, label]) => (
+          <button type="button" key={id} onClick={() => setShelf(id)} aria-pressed={section === id}>
+            {label}<span>{Object.keys(catalogs[id]).length || "·"}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="book-tools">
+        <input type="search" className="form-input" value={queryInput} onChange={e => setQueryInput(e.target.value)}
+          aria-label={"Search " + sub} placeholder={"Search " + (section === "npcs" ? sub : sub.toLowerCase()) + "…"} />
+        <select className="form-input" aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
           <option value="all">All categories</option>
           {categories.map(value => <option key={value} value={value}>{value}</option>)}
         </select>
+        <span aria-live="polite">{entries.length} of {Object.keys(data).length}</span>
       </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(230px, .9fr) minmax(0, 1.6fr)", minHeight: 480 }}>
-        {/* Left List — virtualized: only visible rows exist in the DOM */}
-        <BookList entries={entries} section={section} selected={selected} onSelect={selectEntry} loading={loading} />
-
-        {/* Right Detail Pane */}
-        <div style={{ padding: "24px clamp(16px, 3vw, 36px)", background: "rgba(15, 13, 24, 0.4)" }}>
-          {!entry && <div className="form-hint">Select an entry from the archive.</div>}
+      {unavailable.includes(section) && !loading && <div role="status" className="book-warning">
+        {Object.keys(data).length ? "Couldn’t refresh this section. Showing the last saved entries." : "This section didn’t load."}
+        <button type="button" className="btn" onClick={() => void load()}>Try again</button>
+      </div>}
+      <div className="book-layout">
+        <BookList key={JSON.stringify([section, query, category])} entries={entries} section={section}
+          selected={selected} onSelect={selectEntry} loading={loading} />
+        <div className="book-article" ref={articleRef}>
+          {!entry && !loading && !unavailable.includes(section) && <div className="form-hint">Try a shorter name or choose another category.</div>}
           {active !== false && entry && <>
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 16, borderBottom: `1px solid rgba(255,255,255,0.08)`, paddingBottom: 18, marginBottom: 18 }}>
-              <div className="book-panel" style={{ width: 64, height: 64, display: "grid", placeItems: "center", fontSize: 28, flex: "0 0 auto", overflow: "hidden" }}>
-                {entry.thumbnail_url ? (
-                  <CachedThumb requireStill={lightMedia} staticOnly={lightMedia} url={String(entry.thumbnail_url || entry.image_url || "")} alt={String(selected)} style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4 }}
-                    placeholder={<span style={{ fontSize: 28 }}>{section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : section === "npcs" ? "👤" : "✧"}</span>} />
-                ) : (
-                  section === "biomes" ? "☁" : section === "items" ? "🎒" : section === "gauntlets" ? "🥊" : section === "achievements" ? "🏆" : section === "npcs" ? "👤" : "✧"
-                )}
-              </div>
-              <div style={{ flex: 1 }}>
-                <div className={rarityTextClass(entryRarityType(entry))} style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: ".16em", ...(rarityTextClass(entryRarityType(entry)) ? {} : { color: accent }) }}>
-                  {section === "gauntlets" ? (entry.slot || entry.hand || "Gauntlet") : section === "items" ? (entry.category || "Item") : section === "achievements" ? (entry.category || "Achievement") : section === "npcs" ? (entry.group || "NPC") : entryRarityType(entry)}
+            <header className="book-entry-heading">
+              {icon && <div className="book-panel book-entry-art">
+                <CachedThumb requireStill staticOnly url={String(icon)} alt={title}
+                  style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4 }}
+                  placeholder={<span>{title.charAt(0)}</span>} />
+              </div>}
+              <div>
+                <div className="book-meta">
+                  <span className={rarityTextClass(entryRarityType(entry))}>{entryRarityType(entry)}</span>
+                  {grouped(section) && <span data-book-group={groupOf(entry)}>{groupTitles[groupOf(entry)]}</span>}
+                  {section === "auras" && isCraftableAura(entry) && <span>Crafting</span>}
+                  {section === "auras" && isPotionAura(entry) && <span>Potion</span>}
+                  {section === "gauntlets" && entry.limited && <span>Limited</span>}
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <h3 style={{ margin: "4px 0 4px", fontSize: 23, fontWeight: 700, color: "#fff" }}>{entryDisplayName(selected, entry)}</h3>
-                  {section === "auras" && isEventAura(entry) && <span className="book-badge" style={{ color: "#21FF11" }}>Event</span>}
-                  {section === "auras" && isCraftableAura(entry) && <span className="book-badge" style={{ color: "#F7F917" }}>Crafting</span>}
-                  {section === "auras" && isPotionAura(entry) && <span className="book-badge" style={{ color: "#F554EF" }}>Potion</span>}
-                  {section === "gauntlets" && (entry.slot || entry.hand) && <span className="book-badge" style={{ color: "#a78bfa" }}>{entry.slot || entry.hand}</span>}
-                  {section === "gauntlets" && entry.limited && <span className="book-badge" style={{ color: "#21FF11" }}>Event / Limited</span>}
-                  {section === "items" && entry.category && <span className="book-badge" style={{ color: "#38bdf8" }}>{entry.category}</span>}
-                </div>
-                <div style={{ color: "#94a3b8", fontSize: 12 }}>{sourceLabel(entry._metadata_source || entry.metadata_source)}{detailLoading ? " · loading…" : ""}</div>
+                <h3>{title}</h3>
+                <div className="book-source">{sourceLabel(entry._metadata_source || entry.metadata_source)}{detailLoading ? " · loading…" : ""}</div>
               </div>
-            </div>
-
+            </header>
             {(section === "auras" || section === "biomes") && (
-              <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-                <button className={`btn ${detailTab === "info" ? "btn-accent" : ""}`} style={{ padding: "6px 16px", borderRadius: "4px" }} onClick={() => setDetailTab("info")}>ℹ Info</button>
-                <button className={`btn ${detailTab === "media" ? "btn-accent" : ""}`} style={{ padding: "6px 16px", borderRadius: "4px" }} onClick={() => setDetailTab("media")}>🎞 Media{(() => { const n = section === "auras" ? auraImages.length + (auraVideoUrl ? 1 : 0) + (auraMusicUrl ? 1 : 0) : biomeImages.length + (biomeMusicUrl ? 1 : 0); return n ? ` (${n})` : ""; })()}</button>
+              <div className="book-switch">
+                <button className={detailTab === "info" ? "btn btn-accent" : "btn"} aria-pressed={detailTab === "info"} onClick={() => setDetailTab("info")}>Info</button>
+                <button className={detailTab === "media" ? "btn btn-accent" : "btn"} aria-pressed={detailTab === "media"} onClick={() => setDetailTab("media")}>Media{mediaCount > 0 ? " (" + mediaCount + ")" : ""}</button>
               </div>
             )}
 
             {detailTab === "media" && section === "auras" ? (
-              <AuraMediaViewer lightweight={lightMedia} images={auraImages} videoUrl={auraVideoUrl} videoKind={auraVideoKind} aftermathVideos={Array.isArray(entry?.aftermath_videos) ? entry.aftermath_videos : []} cutsceneNote={auraCutsceneNote} musicUrl={auraMusicUrl} musicFile={auraMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="aura" />
+              <AuraMediaViewer lightweight={lightMedia} images={auraImages} videoUrl={auraVideoUrl} videoKind={auraVideoKind} aftermathVideos={clips} cutsceneNote={auraCutsceneNote} musicUrl={auraMusicUrl} musicFile={auraMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="aura" />
             ) : detailTab === "media" && section === "biomes" ? (
               <AuraMediaViewer lightweight={lightMedia} images={biomeImages} videoUrl={biomeVideoUrl} videoKind={biomeVideoKind} cutsceneNote={biomeCutsceneNote} musicUrl={biomeMusicUrl} musicFile={biomeMusicFile} name={entryDisplayName(selected, entry)} accent={accent} source="biome" />
-            ) : section === "gauntlets" ? <>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
-                <Fact label="Gear Slot" value={entry.slot || entry.hand || "Right Hand"} />
-                <Fact label="Type" value={entry.limited ? "Event / Limited" : "Craftable"} />
-                <Fact label="Source" value={entry.raw_info?.source || entry.how_to_get?.split("|")[0]?.trim() || "Jake's Workshop"} />
-              </div>
-              {entry.usage && (
-                <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>⚡ Boosts & Effects</h4>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: "#f8fafc", lineHeight: 1.5 }}>{entry.usage}</div>
-                </div>
-              )}
-              {entry.raw_info?.recipe && (
-                <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>🔨 Crafting Recipe</h4>
-                  <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{entry.raw_info.recipe}</div>
-                </div>
-              )}
-              <div className="book-card" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>📖 Overview</h4>
-                <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{entry.description || "No overview available."}</div>
-              </div>
-            </> : section === "items" ? <>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 16 }}>
-                <Fact label="Category" value={entry.category || "Item"} />
-                <Fact label="Type" value="Consumable / Material" />
-              </div>
-              {entry.usage && (
-                <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>⚡ Effect / Usage</h4>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: "#f8fafc", lineHeight: 1.5 }}>{entry.usage}</div>
-                </div>
-              )}
-              {entry.effects && entry.effects !== entry.usage && (
-                <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>✨ Effect</h4>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: "#f8fafc", lineHeight: 1.5 }}>{entry.effects}</div>
-                </div>
-              )}
-              {entry.drops && (
-                <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>📦 Drops / Contents</h4>
-                  <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>
-                    {String(entry.drops).split("; ").map((line: string, i: number) => (
-                      <div key={i}>{line}</div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {entry.how_to_get && (
-                <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>🗺 Obtainment / Crafting</h4>
-                  <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{entry.how_to_get}</div>
-                </div>
-              )}
-              {(Array.isArray((entry as any).recipe_lines) && (entry as any).recipe_lines.length > 0) || (entry as any).recipe ? (
-                <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                  <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>🛠 Crafting recipe</h4>
-                  {Array.isArray((entry as any).recipe_lines) && (entry as any).recipe_lines.length > 0 ? (
-                    <ul style={{ margin: 0, paddingLeft: 18, listStyle: "disc", fontSize: 13, color: "#cbd5e1", lineHeight: 1.8 }}>
-                      {(entry as any).recipe_lines.map((line: string, i: number) => <li key={i}>{line}</li>)}
-                    </ul>
-                  ) : (
-                    <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{String((entry as any).recipe)}</div>
-                  )}
-                </div>
-              ) : null}
-              <div className="book-card" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>📝 Description</h4>
-                <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{entry.description || "The reference carries no flavour text for this item — the mechanics above are everything verified."}</div>
-              </div>
+            ) : section === "gauntlets" || section === "items" ? <>
+              {section === "gauntlets" && (entry.slot || entry.hand) && <Fact label="Gear slot" value={entry.slot || entry.hand} />}
+              {entry.usage && <Section title={section === "gauntlets" ? "Boosts" : "Usage"}>{entry.usage}</Section>}
+              {entry.effects && entry.effects !== entry.usage && <Section title="Effect">{entry.effects}</Section>}
+              {entry.drops && <Section title="Contents">
+                {String(entry.drops).split("; ").map((line, i) => <div key={i}>{line}</div>)}
+              </Section>}
+              {obtainment && obtainment !== recipe && <Section title="How to get it">{obtainment}</Section>}
+              {(recipe || !!entry.recipe_lines?.length) && <Section title="Crafting recipe">
+                {Array.isArray(entry.recipe_lines) && entry.recipe_lines.length
+                  ? <ul>{entry.recipe_lines.map((line: string, i: number) => <li key={i}>{line}</li>)}</ul>
+                  : String(recipe)}
+              </Section>}
+              {entry.description && entry.description !== entry.usage && entry.description !== obtainment &&
+                <Section title="Description">{entry.description}</Section>}
             </> : section === "biomes" ? <>
               {biomeImages.length > 0 && <BiomePreview item={biomeImages[0]} lightweight={lightMedia} />}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
-                <Fact label="Rarity / spawn" value={entry.spawn_chance || "Unknown"} />
-                <Fact label="Duration" value={entry.duration || "Unknown"} />
-                <Fact label="Biome Message" value={entry.chat_message || "Doesn't post a chat message on spawn"} />
+              <div className="book-facts">
+                {entry.spawn_chance && <Fact label="Spawn" value={entry.spawn_chance} />}
+                {entry.duration && <Fact label="Duration" value={entry.duration} />}
+                {entry.chat_message && <Fact label="Chat message" value={entry.chat_message} />}
               </div>
-              <Section title="Chronicle"><p style={{ lineHeight: 1.7, color: "var(--text-secondary)", fontSize: 13 }}>{entry.description || entry.how_to_get || pick([
-                "No story has been written for this biome yet — the spawn odds and the chat line above are everything there is.",
-                "No lore so far. What is known: how it spawns, how long it stays, and what it says when it arrives.",
-                "Beyond the mechanics above, nothing has been written down yet.",
-              ], String(entry.name || entry.spawn_chance || "biome"))}</p></Section>
-              {/* Full media (GIFs, videos, music) lives in the Media tab; the Info
-                  page carries only the one hero banner above — inline GIF galleries
-                  here used to fail loading and kept the page heavy. */}
-              {entry.music_url && <Section title="🎵 Theme music"><AudioPlayer lightweight={lightMedia} url={String(entry.music_url)} accent={accent} source="biome" sourceName={String(entry.name || selected || "")} /></Section>}
-              {entry.exclusive_auras && <Section title="Exclusive auras"><p style={{ color: "var(--text-secondary)", fontSize: 13 }}>{Array.isArray(entry.exclusive_auras) ? entry.exclusive_auras.join(", ") : String(entry.exclusive_auras)}</p></Section>}
+              {overview && <Section title="Overview">{overview}</Section>}
+              {entry.how_to_get && entry.how_to_get !== entry.description && <Section title="How to enter">{entry.how_to_get}</Section>}
+              {nativeAuras.length > 0 && <Section title={`Biome rolls (${nativeAuras.length} available)`}>
+                <div className="book-rolls">
+                {nativeAuras.map((a: Entry, i: number) => <div key={i}>
+                  <span>{prettyName(a.name)}</span>
+                  <span>{a.native_rarity ? "1 in " + fmtNum(a.native_rarity) : ""}
+                    {a.exclusive_only ? " · Exclusive" : a.breakthrough_rarity ? " · 1 in " + fmtNum(a.breakthrough_rarity) + " elsewhere" : ""}
+                  </span>
+                </div>)}
+                </div>
+              </Section>}
+              {Array.isArray(entry.exclusive_auras) && entry.exclusive_auras.length > 0 &&
+                <Section title="Exclusive auras">{entry.exclusive_auras.map(prettyName).join(", ")}</Section>}
+              {biomeMusicUrl && <Section title="Theme music"><AudioPlayer lightweight={lightMedia} url={biomeMusicUrl} accent={accent} source="biome" sourceName={title} /></Section>}
             </> : section === "npcs" ? <>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
-                <Fact label="Group" value={entry.group || "NPC"} />
-                <Fact label="Sections" value={entry.sections?.length ? String(entry.sections.length) : "Overview"} />
-              </div>
               {entry.image_url && (
                 <div className="book-panel" style={{ display: "grid", placeItems: "center", padding: 12, marginBottom: 12 }}>
-                  <CachedThumb requireStill={lightMedia} staticOnly={lightMedia} url={String(entry.image_url)} alt={String(entry.name || selected)} style={{ maxWidth: 220, maxHeight: 220, objectFit: "contain" }} />
+                  <CachedThumb requireStill={lightMedia} staticOnly={lightMedia} url={String(entry.image_url)} alt={String(entry.name || selected)} style={{ maxWidth: "min(100%, 220px)", maxHeight: 220, objectFit: "contain" }} />
                 </div>
               )}
               {entry.summary && <Section title="Overview"><p style={{ whiteSpace: "pre-wrap", lineHeight: 1.7, color: "var(--text-secondary)", fontSize: 13 }}>{entry.summary}</p></Section>}
-              {(entry.sections || []).map((sec: any, i: number) => (
+              {(Array.isArray(entry.sections) ? entry.sections : []).map((sec: any, i: number) => (
                 <Section key={i} title={String(sec?.title || "Section")}>
                   {Array.isArray(sec?.blocks) && sec.blocks.length ? sec.blocks.map((b: any, j: number) => {
                     if (b?.type === "table") {
@@ -700,23 +677,11 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                   )}
                 </Section>
               ))}
-              {entry.page && <Section title="Source"><a href={String(entry.page)} target="_blank" rel="noreferrer" style={{ color: "var(--accent)", fontSize: 13 }}>Fandom page</a></Section>}
+              {wikiPage(entry.page) && <Section title="Source"><a href={wikiPage(entry.page)} target="_blank" rel="noopener noreferrer" style={{ color: "var(--accent)", fontSize: 13 }}>Fandom page</a></Section>}
             </> : section === "achievements" ? <>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
-                <Fact label="Category" value={entry.category || "Achievement"} />
-                <Fact label="Reward" value={entry.reward || "None"} />
-              </div>
-              <div className="book-card" style={{ marginBottom: 12, background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>✅ How to obtain</h4>
-                <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{entry.obtainment || "No obtainment details available."}</div>
-              </div>
-              <div className="book-card" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 6, padding: "12px 16px" }}>
-                <h4 style={{ margin: "0 0 6px", fontSize: 11, color: "#a78bfa", textTransform: "uppercase", letterSpacing: "0.08em" }}>📖 Description</h4>
-                <div style={{ fontSize: 13, color: "#cbd5e1", lineHeight: 1.6 }}>{entry.description || pick([
-                  "No description has been written for this achievement yet.",
-                  "The reference data lists the reward but no flavour text — it will show up here once documented.",
-                ], String(entry.category || entry.reward || "achievement"))}</div>
-              </div>
+              {entry.reward && <Fact label="Reward" value={entry.reward} />}
+              {entry.obtainment && <Section title="How to unlock">{entry.obtainment}</Section>}
+              {entry.description && entry.description !== entry.obtainment && <Section title="Description">{entry.description}</Section>}
             </> : <>
               {auraImages.length > 0 && <HeroMedia item={auraImages[0]} lightweight={lightMedia} />}
               {entry.lore && (
@@ -728,17 +693,17 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                   “{String(entry.lore)}”
                 </div>
               )}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: 10, marginBottom: 18 }}>
-                <Fact label="Rarity class" value={rarityClassFull(entry.rarity_name, entry.rarity)} />
+              <div className="book-facts">
                 <Fact label="Rarity" value={auraRarityText(entry)} />
+                {entry.luck_exempt && <Fact label="Luck" value="Fixed chance" />}
               </div>
               {auraHowToGet && (
-                <Section title="How to get it">
+                <Section title={groupOf(entry) === "unavailable" ? "Past availability" : "How to get it"}>
                   <p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{auraHowToGet}</p>
                 </Section>
               )}
               {(entry.description || entry.notes) && (
-                <Section title="Archive notes"><p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{String(entry.description || entry.notes)}</p></Section>
+                <Section title="Profile"><p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{String(entry.description || entry.notes)}</p></Section>
               )}
               {entry.appearance && (
                 <Section title="Appearance">
@@ -747,10 +712,9 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
               )}
               {entry.ability && (
                 <Section title="Abilities">
-                  <p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{String(entry.ability)}</p>
+                  <p style={{ color: "var(--text-secondary)", whiteSpace: "pre-line", lineHeight: 1.7, fontSize: 13 }}>{String(entry.ability)}</p>
                 </Section>
               )}
-              {(auraImages.length > 0 || auraVideoUrl) && <div className="form-hint" style={{ marginTop: 10 }}>🖼 {auraImages.length + (auraVideoUrl ? 1 : 0)} media file(s) available — open the <b>Media</b> tab to view them without slowing the book down.</div>}
             </>}
           </>}
         </div>
@@ -789,7 +753,36 @@ const ROLE_LABELS: Record<MediaRole, string> = {
   music: "Theme music",
 };
 
+function trustedMedia(url: string) {
+  try {
+    const link = new URL(url);
+    if (link.username || link.password || url.length > 4096) return false;
+    if (/[\x00-\x1f\\]/.test(url) || /%2e%2e|%25(?:2e|2f|5c)|\/\.\.?\//i.test(url)) return false;
+    const path = decodeURIComponent(link.pathname);
+    if (/[\\\x00-\x1f]/.test(path) || path.split("/").includes("..")) return false;
+    if (!/\.(?:gif|png|jpe?g|webp|bmp|avif|mp4|webm|mov|ogv|ogg|oga|mp3|wav)(?:\/revision\/(?:latest|\d+)(?:\/(?:scale-to-width-down|scale-to-width|scale-to-height-down)\/\d+)?)?$/i.test(path)) return false;
+    if (link.origin === location.origin && link.hostname === "127.0.0.1") return true;
+    if (link.protocol !== "https:" || link.port) return false;
+    if (link.hostname === "sol-rng.fandom.com") return path.startsWith("/wiki/Special:FilePath/");
+    if (link.hostname === "static.wikia.nocookie.net") return path.startsWith("/sol-rng/images/");
+    return link.hostname === "cdn.jsdelivr.net" && path.startsWith("/gh/MiraxKito/EndSol-Macro@main/assets/biome_icons/");
+  } catch { return false; }
+}
+
+function cachedSource(url: string) {
+  if (trustedMedia(url)) return true;
+  try {
+    const link = new URL(url);
+    if (link.username || link.password || link.search || link.hash) return false;
+    const localHTTP = link.protocol === "http:" && link.hostname === "127.0.0.1" && !!link.port && link.pathname.startsWith("/media/");
+    const localFile = location.protocol === "file:" && link.protocol === "file:" && !link.host && link.pathname.includes("/media_cache/");
+    if (!localHTTP && !localFile) return false;
+    return /\/[a-f0-9]{40}(?:_t\d+)?\.(?:gif|png|jpe?g|webp|bmp|avif|mp4|webm|mov|ogv|ogg|oga|mp3|wav)$/i.test(link.pathname);
+  } catch { return false; }
+}
+
 async function saveMedia(url: string, setStatus: (s: string) => void) {
+  if (!trustedMedia(url)) { setStatus("File unavailable"); return; }
   setStatus("Saving…");
   try {
     const res = await window.pywebview?.api?.download_media?.(url, mediaFileName(url));
@@ -810,6 +803,10 @@ function useCachedMedia(remoteUrl?: string, thumbnail = false, size = 288, requi
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!remoteUrl) return;
+    if (!trustedMedia(remoteUrl)) {
+      setLoad({ key, src: "", state: "failed", error: "Unsupported media address" });
+      return;
+    }
     let alive = true;
     setLoad({ key, src: "", state: "loading" });
     let request = mediaRequests.get(key);
@@ -821,7 +818,7 @@ function useCachedMedia(remoteUrl?: string, thumbnail = false, size = 288, requi
     }
     void request.then(result => {
       if (!alive) return;
-      if (result.success && result.local_url && (!requireStill || result.static_preview === true)) {
+      if (result.success && result.local_url && cachedSource(result.local_url) && (!requireStill || result.static_preview === true)) {
         setLoad({ key, src: result.local_url, state: "ready" });
       } else {
         setLoad({ key, src: "", state: "failed", error: result.error });
@@ -839,22 +836,20 @@ function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false,
   url?: string; alt?: string; style?: React.CSSProperties; onClick?: () => void;
   placeholder?: React.ReactNode; thumbnail?: boolean; staticOnly?: boolean; previewSize?: number; requireStill?: boolean;
 }) {
-  const { src, state, error, retry } = useCachedMedia(url, thumbnail, previewSize, requireStill);
+  const { src, state, error, retry } = useCachedMedia(url, thumbnail, previewSize, requireStill || staticOnly);
   const [failedSource, setFailedSource] = useState("");
-  const [directFailed, setDirectFailed] = useState(false);
-  useEffect(() => { setFailedSource(""); setDirectFailed(false); }, [url]);
+  useEffect(() => { setFailedSource(""); }, [url]);
   const loading = state === "loading";
-  const useDirect = !staticOnly && (state === "failed" || (!!src && failedSource === src));
-  const effective = useDirect ? url : src !== failedSource ? src : "";
-  const failed = directFailed || state === "failed" || (!!src && failedSource === src);
-  if (!url || !effective || directFailed) {
+  const effective = src !== failedSource ? src : "";
+  const failed = state === "failed" || (!!src && failedSource === src);
+  if (!url || !effective) {
     if (placeholder) return <span title={loading ? "Loading image…" : failed ? error || "Image unavailable" : undefined}>{placeholder}</span>;
     return <div style={{ ...style, display: "grid", placeItems: "center", minHeight: 48, textAlign: "center", color: "var(--text-secondary)" }}
       role={loading ? "status" : undefined}>
       {loading ? "Loading image…" : failed && !thumbnail ? (
         <div>
           <div>{error || "Image unavailable"}</div>
-          <button className="btn" onClick={e => { e.stopPropagation(); setFailedSource(""); setDirectFailed(false); retry(); }}>Retry</button>
+          <button className="btn" onClick={e => { e.stopPropagation(); setFailedSource(""); retry(); }}>Retry</button>
         </div>
       ) : <span title={error || (failed ? "Image unavailable" : undefined)}>✧</span>}
     </div>;
@@ -862,7 +857,7 @@ function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false,
   return <img
     src={effective} alt={alt} onClick={onClick} loading={thumbnail ? "lazy" : "eager"}
     decoding="async" draggable={false} referrerPolicy="no-referrer"
-    onError={() => { if (useDirect) setDirectFailed(true); else setFailedSource(effective); }}
+    onError={() => setFailedSource(effective)}
     style={{ display: "block", ...style }}
   />;
 }
@@ -898,7 +893,7 @@ const AUDIO_VOL_CSS = `
 .audio-vol::-moz-range-thumb{width:10px;height:12px;border-radius:2px;background:var(--audio-accent,#a78bfa);border:none;cursor:pointer}
 `;
 
-function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }: {
+function AudioPlayer({ url, fileLabel, accent, source, sourceName }: {
   lightweight: boolean;
   url: string;
   fileLabel?: string;
@@ -907,10 +902,11 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
   sourceName?: string;
 }) {
   const [requestedTrack, setRequestedTrack] = useState("");
-  const needsLoad = lightweight && requestedTrack !== url;
-  const { src, state, error } = useCachedMedia(needsLoad ? undefined : url);
-  const [audioFallback, setAudioFallback] = useState(false);
-  const audioSrc = needsLoad ? "" : audioFallback || state === "failed" ? url : src;
+  const needsLoad = requestedTrack !== url;
+  const { src, state, error, retry } = useCachedMedia(needsLoad ? undefined : url);
+  const [audioFailed, setAudioFailed] = useState(false);
+  const playOnceReady = useRef(false);
+  const audioSrc = audioFailed ? "" : src;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadedSrc = useRef<string>("");
   const prevUrl = useRef<string>("");
@@ -941,7 +937,8 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
       el.load();
       loadedSrc.current = "";
     }
-    setAudioFallback(false);
+    setAudioFailed(false);
+    playOnceReady.current = false;
     setPlaying(false);
     setCurrent(0);
     setDuration(0);
@@ -964,7 +961,8 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
     const sameTrack = prevUrl.current === url;
     prevUrl.current = url;
     loadedSrc.current = audioSrc;
-    const wasPlaying = sameTrack && !el.paused;
+    const wasPlaying = (sameTrack && !el.paused) || playOnceReady.current;
+    playOnceReady.current = false;
     const at = wasPlaying ? (el.currentTime || 0) : 0;
     try {
       el.src = audioSrc;
@@ -976,6 +974,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
       void el.play().catch(() => {});
     };
     el.addEventListener("loadedmetadata", resume, { once: true });
+    return () => el.removeEventListener("loadedmetadata", resume);
   }, [audioSrc, url]);
 
   const fmtTime = (t: number) => {
@@ -985,7 +984,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
     return `${m}:${String(s).padStart(2, "0")}`;
   };
   const toggle = () => {
-    if (needsLoad) { setRequestedTrack(url); return; }
+    if (needsLoad) { playOnceReady.current = true; setRequestedTrack(url); return; }
     const el = audioRef.current;
     if (!el) return;
     if (el.paused) void el.play().catch(() => {});
@@ -1016,12 +1015,13 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
     if (audioRef.current) audioRef.current.volume = volume;
   }, [volume]);
 
+  if (!trustedMedia(url)) return null;
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, fontSize: 12, color: "var(--text-secondary)" }}>
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "55%" }}>🎵 {title}</span>
-        <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, opacity: .75 }}>
-          {state === "loading" ? "Fetching…" : state === "ready" ? "✓ Cached" : state === "failed" ? "Streaming" : ""}
+      <div className="book-audio-row" style={{ justifyContent: "space-between", marginBottom: 8, fontSize: 12, color: "var(--text-secondary)" }}>
+        <span style={{ overflowWrap: "anywhere", minWidth: 0 }}>{title}</span>
+        <span className="book-audio-row" style={{ fontSize: 11 }}>
+          {state === "loading" ? "Loading…" : ""}
           {saveState ? <span>{saveState}</span> : null}
           {!player.isFavorite(trackId, url) && <button
             className="btn"
@@ -1033,10 +1033,10 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
           >
             ＋
           </button>}
-          <button className="btn" style={{ padding: "3px 10px", fontSize: 12, borderRadius: "4px" }} onClick={() => void saveMedia(url, setSaveState)} title="Save music to disk">💾</button>
+          <button className="btn" style={{ padding: "3px 10px", fontSize: 12, borderRadius: "4px" }} onClick={() => void saveMedia(url, setSaveState)} title="Save music to disk">Save</button>
         </span>
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div className="book-audio-row">
         <button
           className="btn btn-accent"
           onClick={toggle}
@@ -1057,9 +1057,9 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
             color: loop ? (accent || "#a78bfa") : undefined,
           }}
         >
-          🔁
+          ↻
         </button>
-        <div onClick={seek} title="Seek" style={{ flex: 1, height: 8, borderRadius: 4, background: "rgba(255,255,255,.10)", border: "1px solid rgba(255,255,255,.12)", cursor: "pointer", position: "relative", overflow: "hidden" }}>
+        <div onClick={seek} title="Seek" style={{ flex: "1 1 88px", height: 8, borderRadius: 4, background: "rgba(255,255,255,.10)", border: "1px solid rgba(255,255,255,.12)", cursor: "pointer", position: "relative", overflow: "hidden" }}>
           <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: `${progress}%`, background: accent || "#a78bfa", transition: "width .12s linear" }} />
         </div>
         <div style={{ fontSize: 11, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums", minWidth: 78, textAlign: "right", flex: "0 0 auto" }}>
@@ -1067,8 +1067,9 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 5, flex: "0 0 auto" }} title="Volume">
           <style>{AUDIO_VOL_CSS}</style>
-          <span style={{ fontSize: 12 }}>{volume === 0 ? "🔇" : "🔊"}</span>
+          <span style={{ fontSize: 11 }}>Vol.</span>
           <input
+            aria-label="Volume"
             className="audio-vol"
             type="range" min={0} max={100} step={1}
             value={Math.round(volume * 100)}
@@ -1084,7 +1085,7 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
       <audio
         ref={audioRef}
         preload="metadata"
-        onError={() => { if (src) setAudioFallback(true); }}
+        onError={() => { if (src) { setPlaying(false); setAudioFailed(true); releaseAudio(ownerId); } }}
         onPlay={() => { setPlaying(true); claimAudio(ownerId); }}
         onPause={() => { setPlaying(false); releaseAudio(ownerId); }}
         onEnded={() => { setPlaying(false); setCurrent(0); releaseAudio(ownerId); }}
@@ -1096,8 +1097,10 @@ function AudioPlayer({ url, fileLabel, accent, source, sourceName, lightweight }
         onDurationChange={(e) => setDuration(e.currentTarget.duration || 0)}
         style={{ display: "none" }}
       />
-      {state === "loading" && <div className="form-hint" role="status">Loading audio…</div>}
-      {state === "failed" && error && <div className="form-hint">{error}</div>}
+      {(state === "failed" || audioFailed) && <div className="form-hint" role="status">
+        {error || "Couldn’t play this track."} <button type="button" className="btn"
+          onClick={() => { loadedSrc.current = ""; setAudioFailed(false); playOnceReady.current = true; retry(); }}>Retry</button>
+      </div>}
     </div>
   );
 }
@@ -1171,7 +1174,7 @@ function BiomePreview({ item, lightweight }: { item: ImageItem; lightweight: boo
 
 function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVideos = [], cutsceneNote, musicUrl, musicFile, name, accent, source }: { lightweight: boolean; images: ImageItem[]; videoUrl?: string; videoKind?: string; aftermathVideos?: { url: string; file?: string }[]; cutsceneNote?: string; musicUrl?: string; musicFile?: string; name: string; accent: string; source?: string }) {
   type MediaItem = { kind: "image" | "video"; url: string; remoteUrl?: string; role: MediaRole; caption: string };
-  const [videoFallback, setVideoFallback] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
     const pauseOnHide = () => { if (document.hidden) videoRef.current?.pause(); };
@@ -1215,7 +1218,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
   const listKey = items.map(item => item.url).join("|");
   const [saveState, setSaveState] = useState("");
 
-  useEffect(() => { setIdx(0); setZoom(1); setPan({ x: 0, y: 0 }); setIsFull(false); setVideoFallback(false); }, [listKey]);
+  useEffect(() => { setIdx(0); setZoom(1); setPan({ x: 0, y: 0 }); setIsFull(false); setVideoFailed(false); }, [listKey]);
 
   // Keyboard: ←/→ cycle the media, Esc closes fullscreen. Keys typed into
   // form fields (the search box, selects) are never stolen.
@@ -1225,7 +1228,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
       const tag = target?.tagName;
       const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!target?.isContentEditable;
       if (e.key === "Escape") { setIsFull(false); return; }
-      if (typing || items.length < 2) return;
+      if (typing || tag === "VIDEO" || tag === "AUDIO" || items.length < 2) return;
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
         setIdx(i => e.key === "ArrowLeft" ? (i - 1 + items.length) % items.length : (i + 1) % items.length);
@@ -1250,22 +1253,22 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
   const videoCached = useCachedMedia(originalRequested ? activeVideoUrl || undefined : undefined);
   useEffect(() => () => releaseAudio(VIDEO_OWNER), []);
   useEffect(() => { releaseAudio(VIDEO_OWNER); }, [activeVideoUrl, originalRequested]);
-  useEffect(() => { setVideoFallback(false); }, [activeVideoUrl]);
-  const videoSrc = videoFallback || videoCached.state === "failed" ? activeVideoUrl : videoCached.src;
+  useEffect(() => { setVideoFailed(false); }, [activeVideoUrl]);
+  const videoSrc = videoFailed ? "" : videoCached.src;
 
   if (!items.length && !musicUrl) {
     return <div className="form-hint" style={{ padding: 18 }}>No media available for this entry.</div>;
   }
 
   const onWheel = (e: React.WheelEvent) => {
-    if (active?.kind !== "image") return;
+    if (active?.kind !== "image" || !isFull) return;
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.15 : 0.87;
     setZoom(z => Math.max(0.5, Math.min(4, Number((z * factor).toFixed(2)))));
   };
 
   const onDragStart = (e: React.MouseEvent) => {
-    if (active?.kind !== "image" || zoom <= 1) return;
+    if (active?.kind !== "image" || zoom <= 1 || (e.target as Element).closest("button")) return;
     setIsDragging(true);
     dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
   };
@@ -1304,7 +1307,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
       ref={(el) => { videoRef.current = el; }}
       onPlay={() => { claimAudio(VIDEO_OWNER); }}
       onPause={() => { releaseAudio(VIDEO_OWNER); }}
-      onError={() => { if (!videoFallback && videoCached.src) setVideoFallback(true); }}
+      onError={() => { if (videoCached.src) { setVideoFailed(true); releaseAudio(VIDEO_OWNER); } }}
       style={{ width: "100%", height: "100%", objectFit: "contain", background: "rgba(0,0,0,.4)" }}
     />
   ) : (
@@ -1327,7 +1330,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
 
   const controlsRow = (fullscreen: boolean) => (
     <div style={{
-      position: "absolute", top: 10, right: 10, display: "flex", gap: 6, zIndex: 10,
+      position: "absolute", top: 10, right: 10, maxWidth: "calc(100% - 20px)", flexWrap: "wrap", display: "flex", gap: 6, zIndex: 10,
       background: "#151123", padding: "4px 6px", borderRadius: 4,
     }}>
       {active?.kind === "image" && stillImage && <button className="btn" type="button"
@@ -1337,7 +1340,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
         <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{Math.round(zoom * 100)}%</button>
         <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => setZoom(z => Math.min(4, Number((z + 0.25).toFixed(2))))}>+</button>
       </>}
-      {active && <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => void saveMedia(active.remoteUrl || active.url, setSaveState)} title="Save file to disk">💾</button>}
+      {active && <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => void saveMedia(active.remoteUrl || active.url, setSaveState)} title="Save file to disk">Save</button>}
       <button className="btn" style={{ padding: "2px 8px", fontSize: 12 }} onClick={() => setIsFull(!fullscreen)} title={fullscreen ? "Exit fullscreen" : "Fullscreen"}>
         {fullscreen ? "✕" : "⛶"}
       </button>
@@ -1350,9 +1353,8 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
       alignItems: "center", background: "#151123", padding: "4px 10px", borderRadius: 4, fontSize: 12,
        color: "var(--text-secondary)", pointerEvents: "auto",
     }}>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>
         <b style={{ color: accent }}>{ROLE_LABELS[active.role]}</b>
-        {active.caption && active.caption !== ROLE_LABELS[active.role] ? ` · ${active.caption}` : ""}
         {` · ${idx + 1} of ${items.length}`}
       </span>
       {items.length > 1 && (
@@ -1368,7 +1370,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
     <div>
       {items.length > 0 && (
         <div style={{ height: 340 }}>
-          <div className="book-panel book-media-stage" data-fullscreen={isFull || undefined}
+          <div className="book-panel book-media-stage" data-video={active.kind === "video" || undefined} data-fullscreen={isFull || undefined}
             style={{ cursor: active.kind === "image" && zoom > 1 ? "grab" : "default" }}
             onWheel={onWheel} onMouseDown={onDragStart} onMouseMove={onDragMove} onMouseUp={endDrag} onMouseLeave={endDrag}>
             {mediaEl()}
@@ -1378,15 +1380,13 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
         </div>
       )}
 
-      {activeVideoUrl && (
-        <div style={{ marginTop: 6, fontSize: 12, color: "var(--text-secondary)" }}>
-          {videoCached.state === "loading" ? "⏳ Preparing the video (cached for reliable playback)…"
-            : videoCached.state === "ready" ? "✓ Playing from the local cache — works offline"
-            : videoCached.state === "failed" ? videoCached.error || "Could not cache the video"
-            : ""}
-          {saveState ? ` · ${saveState}` : ""}
-        </div>
-      )}
+      {active?.caption && active.caption !== ROLE_LABELS[active.role] && <div className="form-hint">{active.caption}</div>}
+      {activeVideoUrl && videoCached.state === "loading" && <div role="status" className="form-hint">Loading video…</div>}
+      {activeVideoUrl && (videoCached.state === "failed" || videoFailed) && <div className="form-hint">
+        {videoCached.error || "Couldn’t play this video."} <button type="button" className="btn"
+          onClick={() => { setVideoFailed(false); videoCached.retry(); }}>Retry</button>
+      </div>}
+      {saveState && <div className="form-hint" role="status">{saveState}</div>}
 
       {cutsceneNote && (
         <div style={{ marginTop: 6, fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
@@ -1419,7 +1419,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
               {item.kind === "video" && (
                 <span style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", fontSize: 20, color: "#fff", background: "rgba(0,0,0,.35)" }}>▶</span>
               )}
-              <span style={{ position: "absolute", bottom: 0, left: 0, right: 0, fontSize: 9.5, padding: "2px 5px", background: "rgba(10,8,20,.72)", color: "#cbd5e1", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", lineHeight: 1.5 }}>
+              <span style={{ display: "block", fontSize: 11, padding: "5px", color: "#cbd5e1", whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.4 }}>
                 {item.caption}
               </span>
             </button>
@@ -1431,86 +1431,118 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
   );
 }
 
-// ── Virtualized entry list ────────────────────────────────────────────
-// Sol's Book renders up to 479 aura entries. Rendering them all as live DOM
-// rows (plus re-rendering on every keystroke/scroll) is a real FPS cost on
-// software-composited WebView2 — so the list is windowed: only the visible
-// rows (+ overscan) exist in the DOM, and each row is memoized so scrolling
-// never rebuilds already-rendered entries.
-const LIST_ROW_HEIGHT = 42; // 38px row (border-box) + 4px margin-bottom
-const LIST_VIEWPORT = 620;  // matches the container's maxHeight
-const LIST_OVERSCAN = 6;
+type ListRow =
+  | { kind: "heading"; group: Group; count: number }
+  | { kind: "entry"; name: string; info: Entry };
 
 const BookRow = memo(function BookRow({ name, info, active, section, onSelect }: {
   name: string; info: Entry; active: boolean; section: string; onSelect: (name: string) => void;
 }) {
   const color = entryAccent(info, section);
-  const isEvent = (section === "auras" && isEventAura(info)) || (section === "gauntlets" && !!info.limited);
-  const itemStyle = active
-    ? ({ "--item-color": color, "--item-bg": `${color}1a`, "--item-border": `${color}66`, borderRadius: "4px", height: "100%" } as React.CSSProperties)
-    : isEvent
-    ? ({ border: "1px dashed rgba(34,197,94,.4)", borderRadius: "4px", height: "100%" } as React.CSSProperties)
-    : ({ borderRadius: "4px", height: "100%" } as React.CSSProperties);
-  return (
-    <button onClick={() => onSelect(name)} className={`book-item${active ? " book-item--active" : ""}`} style={itemStyle}>
-      <span style={{ width: 8, height: 8, borderRadius: "50%", background: color, boxShadow: `0 0 8px ${color}`, flex: "0 0 auto" }} />
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 13 }}>{entryDisplayName(name, info)}</span>
-    </button>
-  );
+  const style = {
+    "--item-color": color, "--item-bg": color + "1a", "--item-border": color + "66",
+  } as React.CSSProperties;
+  return <button type="button" onClick={() => onSelect(name)} aria-current={active}
+    className={active ? "book-item book-item--active" : "book-item"} style={style}>
+    <span aria-hidden="true" />
+    <span>{entryDisplayName(name, info)}</span>
+  </button>;
 });
 
 function BookList({ entries, section, selected, onSelect, loading }: {
   entries: [string, Entry][]; section: string; selected: string | null; onSelect: (name: string) => void; loading?: boolean;
 }) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const [firstRow, setFirstRow] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const measurements = useRef(new Map<string, number>());
+  const [revision, measure] = useState(0);
+  const [scroll, setScroll] = useState(0);
   const scrollRaf = useRef(0);
 
+  const { rows, jumps } = useMemo(() => {
+    const rows: ListRow[] = [];
+    const jumps: { group: Group; index: number; name: string; count: number }[] = [];
+    if (!grouped(section)) {
+      for (const [name, info] of entries) rows.push({ kind: "entry", name, info });
+    } else {
+      for (const group of groups) {
+        const members = entries.filter(([, info]) => groupOf(info) === group);
+        if (!members.length) continue;
+        jumps.push({ group, index: rows.length, name: members[0][0], count: members.length });
+        rows.push({ kind: "heading", group, count: members.length });
+        for (const [name, info] of members) rows.push({ kind: "entry", name, info });
+      }
+    }
+    return { rows, jumps };
+  }, [entries, section]);
+  // Row heights depend on the name and the current panel width. Measure
+  // only rows on screen, and use an estimate for the rest of the index.
+  const offsets = useMemo(() => {
+    const positions = [0];
+    for (const row of rows) {
+      const height = row.kind === "entry" ? measurements.current.get(row.name) ?? 42 : 38;
+      positions.push(positions[positions.length - 1] + height);
+    }
+    return positions;
+  }, [rows, revision]);
+  const start = Math.max(0, offsets.findIndex(p => p >= scroll) - 6);
+  const end = Math.min(rows.length, start + 34);
   const onScroll = useCallback(() => {
     if (scrollRaf.current) return;
     scrollRaf.current = window.requestAnimationFrame(() => {
       scrollRaf.current = 0;
-      setFirstRow(Math.floor((scrollRef.current?.scrollTop ?? 0) / LIST_ROW_HEIGHT));
+      setScroll(scrollRef.current?.scrollTop ?? 0);
     });
   }, []);
   useEffect(() => () => { if (scrollRaf.current) window.cancelAnimationFrame(scrollRaf.current); }, []);
+  useLayoutEffect(() => {
+    const parent = scrollRef.current;
+    if (!parent || !window.ResizeObserver) return;
+    const observer = new ResizeObserver(changes => {
+      let changed = false;
+      for (const change of changes) {
+        const name = (change.target as HTMLElement).dataset.entry;
+        const height = change.borderBoxSize?.[0]?.blockSize ?? change.target.getBoundingClientRect().height;
+        if (!name || height <= 0 || measurements.current.get(name) === height) continue;
+        measurements.current.set(name, height);
+        changed = true;
+      }
+      if (changed) measure(n => n + 1);
+    });
+    parent.querySelectorAll("[data-entry]").forEach(node => observer.observe(node));
+    return () => observer.disconnect();
+  }, [rows, start, end]);
 
-  // A new filtered dataset (section / search / category change) resets the
-  // scroll position so the window math starts from the top.
-  useEffect(() => {
-    setFirstRow(0);
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
-  }, [section, entries]);
-
-  const total = entries.length;
-  const startIdx = Math.max(0, firstRow - LIST_OVERSCAN);
-  const endIdx = Math.min(total, firstRow + Math.ceil(LIST_VIEWPORT / LIST_ROW_HEIGHT) + LIST_OVERSCAN + 1);
-  const visible = entries.slice(startIdx, endIdx);
-
-  return (
-    <div ref={scrollRef} onScroll={onScroll} style={{ padding: 12, borderRight: "1px solid rgba(255,255,255,.08)", maxHeight: LIST_VIEWPORT, overflow: "auto" }}>
-      {loading && <div className="form-hint" style={{ padding: 18 }}>Opening the archive…</div>}
-      {total === 0 && !loading && <div className="form-hint" style={{ padding: 18 }}>No entries match this search.</div>}
-      {total > 0 && (
-        <>
-          <div style={{ height: startIdx * LIST_ROW_HEIGHT }} aria-hidden="true" />
-          {visible.map(([name, info]) => (
-            <div key={name} style={{ height: LIST_ROW_HEIGHT - 4, marginBottom: 4 }}>
-              <BookRow name={name} info={info} active={name === selected} section={section} onSelect={onSelect} />
-            </div>
-          ))}
-          <div style={{ height: Math.max(0, (total - endIdx)) * LIST_ROW_HEIGHT }} aria-hidden="true" />
-        </>
-      )}
+  return <aside className="book-index">
+    {jumps.length > 1 && <div className="book-jump" aria-label="Jump to availability group">
+      {jumps.map(({ group, name, index, count }) => (
+        <button type="button" key={group} data-book-group={group} title={groupTitles[group] + ": " + count}
+          onClick={() => {
+            if (scrollRef.current) scrollRef.current.scrollTop = offsets[index];
+            setScroll(scrollRef.current?.scrollTop ?? 0);
+            onSelect(name);
+          }}>
+          {group === "available" ? "Current" : group === "admin" ? "Admin" : "Archive"} <span>{count}</span>
+        </button>
+      ))}
+    </div>}
+    <div className="book-catalog" ref={scrollRef} onScroll={onScroll}>
+      {!rows.length && <div className="form-hint">{loading ? "Loading…" : "No matching entries."}</div>}
+      <div style={{ height: offsets[start] || 0 }} aria-hidden="true" />
+      {rows.slice(start, end).map(row => row.kind === "heading"
+        ? <h4 key={"heading:" + row.group} data-book-group={row.group}>{groupTitles[row.group]}<span>{row.count}</span></h4>
+        : <div key={row.name} data-entry={row.name}>
+          <BookRow name={row.name} info={row.info} active={row.name === selected} section={section} onSelect={onSelect} />
+        </div>)}
+      <div style={{ height: Math.max(0, offsets[rows.length] - offsets[end]) }} aria-hidden="true" />
     </div>
-  );
+  </aside>;
 }
 
 function Fact({ label, value }: { label: string; value: any }) {  // No inline background/borderRadius: .book-panel draws the panel's own
   // sharp corners and bracket accents — rounded overrides used to hide them.
   return <div className="book-panel" style={{ padding: "10px 12px" }}>
     <div style={{ color: "#a78bfa", fontSize: 10.5, textTransform: "uppercase", letterSpacing: ".08em", marginBottom: 4, fontWeight: 600 }}>{label}</div>
-    <div style={{ color: "#f8fafc", lineHeight: 1.4, fontSize: 13, fontWeight: 500 }}>{String(value || "Unknown")}</div>
+    <div style={{ color: "#f8fafc", lineHeight: 1.4, fontSize: 13, fontWeight: 500 }}>{String(value ?? "Not listed")}</div>
   </div>;
 }
 

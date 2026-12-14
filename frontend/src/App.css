@@ -408,7 +408,7 @@ body {
   width: 220px;
   min-width: 220px;
   background: var(--bg-sidebar);
-  border-right: 1px solid var(--border);
+  border-right: var(--sidebar-border-width, 1px) solid var(--border);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -605,6 +605,48 @@ body {
     radial-gradient(circle at 76% -8%, var(--ambient-glow, rgba(124, 91, 245, 0.17)), transparent 42%),
     var(--bg-main);
 }
+
+body[data-theme="custom"] {
+  font-family: var(--custom-font-family, "Sarpanch"), "Inter", "Segoe UI", sans-serif;
+  font-weight: var(--custom-font-weight, normal);
+  font-style: var(--custom-font-style, normal);
+}
+body[data-theme="custom"] :is(.sidebar-brand h1, .sidebar-item, .btn, .page-header h2) {
+  font-family: inherit;
+}
+.sidebar-brand, .sidebar-item { overflow-wrap: anywhere; }
+.sidebar-brand > div { min-width: 0; }
+.sidebar-item .icon { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+body[data-theme="custom"] .main-content { isolation: isolate; }
+body[data-theme="custom"] .main-content::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--panel-background, var(--custom-bg-img, none)) center / var(--bg-size, cover) no-repeat;
+  opacity: .46;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-panel-effects="full"][data-background="image"][data-motion="float"] .main-content::before {
+    animation: endsol-bg-float 22s ease-in-out infinite alternate;
+  }
+  [data-panel-effects="full"][data-background="image"][data-motion="pulse"] .main-content::before {
+    animation: endsol-bg-pulse 9s ease-in-out infinite alternate;
+  }
+  [data-panel-effects="full"][data-background="image"][data-motion="slide"] .main-content::before {
+    animation: endsol-bg-slide 32s ease-in-out infinite alternate;
+  }
+}
+@keyframes endsol-bg-float {
+  from { transform: scale(1.05) translateY(-2%); }
+  to { transform: scale(1.05) translateY(2%); }
+}
+@keyframes endsol-bg-slide {
+  from { transform: scale(1.08) translateX(-3%); }
+  to { transform: scale(1.08) translateX(3%); }
+}
+@keyframes endsol-bg-pulse { from { opacity: .32; } to { opacity: .54; } }
 
 /* ━━━ Header Bar ━━━ */
 .header-bar {

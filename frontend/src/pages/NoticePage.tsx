@@ -12,6 +12,28 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card">
+      <div className="card-header"><div><h3>v1.1.9 — Scheduled rejoins, Sol's Sim and alerts</h3></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Scheduled rejoin:</b> pick an interval or a daily time in Other Features &gt; Game &amp; Controls. EndSol waits for a break in the current action.</li>
+        <li><b>Aura exclusions:</b> mute the ping or skip the Discord report for selected auras. Type a name to get suggestions, then separate entries with commas.</li>
+        <li><b>Fishing on the spot:</b> walk to the fishing spot yourself, then let EndSol cast and reel without routes, sales or alerts.</li>
+        <li><b>Discord Remote on Windows:</b> <code>/shutdown_pc</code> requests a normal shutdown with 20 seconds to cancel.</li>
+        <li><b>Sol's Sim:</b> try more gear, potions and runes, set a target, and check the odds. A session can keep rolling while you open another tab.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Fishing:</b> EndSol always attempts to close the catch window before the next cast.</li>
+        <li><b>Reconnect:</b> the macro waits until you're back in the game and keeps the fishing sale threshold you set.</li>
+        <li><b>Daily Check-In:</b> once the reward is collected, EndSol remembers it and does not retry that day.</li>
+        <li><b>Discord controls:</b> queued commands report the result, including when a command could not run.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>✨ Improvements</h4><ul>
+        <li><b>Sol's Book:</b> available entries come first, with older and admin entries in separate groups. Biome Rolls lists auras you can still roll there.</li>
+        <li><b>Session summary:</b> see which biomes and merchants you found and how many times each appeared.</li>
+        <li><b>Panel and webhooks:</b> clearer customization, a separate preview, and fewer settings in the way while the main feature is off.</li>
+        <li><b>Status:</b> see what is running or waiting. Open system details and logs when you need them.</li>
+      </ul></div>
+    </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.8-hotfix — Daily quests and settings</h3></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Daily quests while fishing</b> — Enable Auto claim daily quests and the macro will wait for a catch or sale before collecting rewards, then resume fishing.</li>
@@ -207,7 +229,7 @@ export default function NoticePage() {
         <li><b>Background stability:</b> a quick Stop→Start no longer duplicates background loops (Anti-AFK could fire several times), and Memory Match / Quest Board wait for other actions instead of clashing with them.</li>
         <li><b>Remote Control</b> denies every bot command until the owner's Discord ID is configured, and the local API is hardened against outside access.</li>
         <li><b>Images load reliably:</b> sim banners and Sol's Book media go through the local cache — no more missing pictures.</li>
-        <li><b>Aura webhook thresholds</b> are respected by more aura types; only biome-exclusive, crafted and potion auras always notify.</li>
+        <li><b>Aura webhook thresholds</b> are respected by more aura types.</li>
       </ul></div>
     </div>
     <div className="card"><div className="card-header"><div><h3>v1.1.0 — Sol's Sim & Sol's Book media</h3><p>New sandbox minigame and a nicer media experience in the built-in wiki</p></div></div>
@@ -301,8 +323,6 @@ export default function NoticePage() {
         <li><b>Memory Match</b> matching made reliable on semi-transparent tiles: background-normalized signatures, smarter candidate choice, and multi-attempt quantity OCR.</li>
       </ul></div>
     </div>
-    <div className="card"><div className="card-header"><div><h3>Supported features</h3><p>EndSol Macro functionality outside Multiple-Instances mode</p></div></div>
-      <div className="changelog-item"><ul><li>Biome and aura detection</li><li>Discord webhook notifications</li><li>Fishing automation and potion crafting</li><li>Auto-pop buff system per biome</li><li>Resolution/DPI-aware calibration</li><li>Remote control and screen capture</li></ul></div>
-    </div>
+
   </>;
 }

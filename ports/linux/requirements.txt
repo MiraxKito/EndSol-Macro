@@ -1,0 +1,10 @@
+discord.py>=2.4,<3
+mss==10.1.0
+numpy>=2.0,<2.3
+opencv-python-headless==4.13.0.92
+Pillow>=11.3,<13
+psutil>=7,<8
+python-xlib==0.33
+pywebview>=6.1,<7
+requests>=2.32.5,<3
+ttkbootstrap==1.10.1

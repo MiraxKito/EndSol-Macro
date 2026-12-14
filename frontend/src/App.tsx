@@ -12,6 +12,8 @@ import HeaderBar from "./components/HeaderBar";
 import DeveloperNotice from "./components/DeveloperNotice";
 import NoticePage from "./pages/NoticePage";
 import WebhookPage from "./pages/WebhookPage";
+import { isLinuxDesktop } from "./utils/desktop";
+import { usePanelTheme } from "./hooks/usePanelTheme";
 import CalibrationPage from "./pages/CalibrationPage";
 import MiscPage from "./pages/MiscPage";
 import FishingPage from "./pages/FishingPage";
@@ -39,11 +41,13 @@ import RecorderWindow from "./pages/RecorderWindow";
 import BiomeConfirmWindow from "./pages/BiomeConfirmWindow";
 import MultiInstancePage from "./pages/MultiInstancePage";
 import InstructionsPage from "./pages/InstructionsPage";
-import { I18nDom } from "./i18n";
+import { I18nDom, useT } from "./i18n";
+import { useMacroControls } from "./hooks/useMacroControls";
 
 // --- Safe Mode (Browser failsafe via HTTP) ---
 const isSafeMode = new URLSearchParams(window.location.search).get("safe_mode");
 if (isSafeMode && !(window as any).pywebview) {
+  const panelToken = new URLSearchParams(window.location.hash.slice(1)).get("panel") || "";
   console.log(`[SafeMode] Initializing HTTP bridge...`);
   (window as any).isSafeMode = true;
 
@@ -54,7 +58,7 @@ if (isSafeMode && !(window as any).pywebview) {
           try {
             const response = await fetch(`/api/${method}`, {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", "X-EndSol-Panel": panelToken },
               body: JSON.stringify(args)
             });
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -70,8 +74,7 @@ if (isSafeMode && !(window as any).pywebview) {
   };
 }
 
-// `active` lets heavy pages (Sol's Sim) stop their timers while hidden:
-// PageHost keeps every page mounted but display:none.
+// Hidden pages stay mounted. Sol's Sim keeps the clock running without drawing.
 const pages: Record<string, React.ComponentType<{ active?: boolean }>> = {
   notice: NoticePage,
   webhook: WebhookPage,
@@ -91,7 +94,7 @@ const pages: Record<string, React.ComponentType<{ active?: boolean }>> = {
   solsim: SolSimPage,
   status: StatusPage,
   otherfeatures: OtherFeaturesPage,
-  multiinstances: MultiInstancePage,
+  ...(!isLinuxDesktop && { multiinstances: MultiInstancePage }),
   customization: CustomizationPage,
   panelcustomization: PanelCustomizationPage,
   instructions: InstructionsPage,
@@ -110,7 +113,8 @@ const PageHost = memo(function PageHost({ component: PageComponent, active }: { 
 
 function App() {
   const [activeTab, setActiveTab] = useState("notice");
-  const { config, saveConfig, isMacroRunning, setMacroRunning } = useConfig();
+  const { config, saveConfig } = useConfig();
+  const t = useT();
   // Every tab switch also nudges the shared data refresh: pages stay mounted,
   // so without this they would keep showing whatever they loaded at startup.
   const handleTabChange = useCallback((tab: string) => {
@@ -123,11 +127,8 @@ function App() {
   // existed, while the backend was still initialising.
   const [appReady, setAppReady] = useState(new URLSearchParams(window.location.search).get("safe_mode") !== null);
   const [gpuAllowed, setGpuAllowed] = useState<boolean | null>(null);
-  const [offlinePaused, setOfflinePaused] = useState(false);
-  const [theme, setTheme] = useState("midnight");
-  // A theme click must survive the next config refresh: the backend write is
-  // async, and a refresh landing first used to snap the picker back.
-  const themeChangeAtRef = useRef(0);
+  const theme = String(config?.selected_theme || "midnight");
+  const customTheme = usePanelTheme(theme, config?.custom_theme_data);
   const [isGlitching, setIsGlitching] = useState(false);
   const [macroVersion, setMacroVersion] = useState("v?.?.?");
   const [updateInfo, setUpdateInfo] = useState<{ version: string; url: string } | null>(null);
@@ -135,119 +136,10 @@ function App() {
   const autoUpdateTriggerRef = useRef<string | null>(null);
   const startupUpdateCheckRequestedRef = useRef(false);
   // Auto-update follows the "Auto Update (Startup)" toggle in Other Features.
-  const isAutoUpdateEnabled = config ? config.auto_update_enabled === true : false;
+  const isAutoUpdateEnabled = !isLinuxDesktop && config?.auto_update_enabled === true;
 
 
-  const startMacro = async () => {
-    if (!isApiReady || !appReady || !config || isMacroRunning) return;
-    // Client-side pre-check: the macro cannot start without a valid player
-    // username (log reading, stats and MI resolution depend on it). The
-    // backend enforces the same rule.
-    const uname = String(config.roblox_username || "").trim();
-    if (!uname || !/^[A-Za-z0-9_]{3,20}$/.test(uname)) {
-      window.alert(
-        !uname
-          ? "The macro cannot start: set your Roblox username on the Webhook page first (log reading, stats and multi-instance resolution rely on it)."
-          : `'${uname}' is not a valid Roblox username (3-20 characters: letters, digits, underscore). Fix it on the Webhook page.`
-      );
-      return;
-    }
-    setMacroRunning(true);
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    try {
-      if (window.pywebview && window.pywebview.api) {
-        await window.pywebview.api.set_biome_detection(true);
-      }
-    } catch (e) {
-      console.error("Failed to start macro api:", e);
-    }
-  };
 
-  const stopMacro = async () => {
-    if (!isApiReady || !config || !isMacroRunning) return;
-    setMacroRunning(false);
-    try {
-      if (window.pywebview && window.pywebview.api) {
-        await window.pywebview.api.set_biome_detection(false);
-      }
-    } catch (e) {
-      console.error("Failed to stop macro api:", e);
-    }
-  };
-
-  const toggleMacro = () => {
-    if (isMacroRunning) stopMacro();
-    else startMacro();
-  };
-
-  // track running state inside event callbacks
-  const isRunningRef = useRef(isMacroRunning);
-  const processingRef = useRef(false);
-
-  useEffect(() => {
-    isRunningRef.current = isMacroRunning;
-  }, [isMacroRunning]);
-
-  useEffect(() => {
-    const setupListeners = async () => {
-      try {
-        console.log("Setting up global listeners");
-
-        (window as any).onShortcutEvent = async (key: string) => {
-          if (processingRef.current) return;
-          processingRef.current = true;
-
-          try {
-            if (key === "START") {
-              if (!isRunningRef.current) {
-                console.log("Start Shortcut (Backend) - Starting");
-                setMacroRunning(true);
-              }
-            } else if (key === "STOP") {
-              if (isRunningRef.current) {
-                console.log("Stop Shortcut (Backend) - Stopping");
-                setMacroRunning(false);
-              }
-            }
-          } finally {
-            setTimeout(() => {
-              processingRef.current = false;
-            }, 300);
-          }
-        };
-
-        (window as any).onMacroStatus = (status: string) => {
-          console.log("Macro Status Event:", status);
-          const value = String(status || "");
-          // OFFLINE means "started but parked until the internet returns":
-          // the Stop button must stay available and Start must stay a no-op.
-          if (value === "OFFLINE") {
-            setMacroRunning(true);
-            setOfflinePaused(true);
-          } else if (value === "RUNNING" || value.includes("RUNNING")) {
-            setMacroRunning(true);
-            setOfflinePaused(false);
-          } else {
-            setMacroRunning(false);
-            setOfflinePaused(false);
-          }
-        };
-
-      } catch (err) {
-        console.error("Failed to setup listeners:", err);
-      }
-    };
-
-    setupListeners();
-
-    // Clean up listener on unmount
-    return () => {
-      delete (window as any).onShortcutEvent;
-      delete (window as any).onMacroStatus;
-    };
-  }, []);
 
   useEffect(() => {
     (window as any).onFishingFailsafeWarning = (message: string) => {
@@ -332,6 +224,7 @@ function App() {
     startupUpdateCheckRequestedRef.current = true;
 
     const requestUpdateCheck = async () => {
+      if (isLinuxDesktop) return;
       try {
         if (window.pywebview?.api?.check_for_updates) {
           await window.pywebview.api.check_for_updates();
@@ -405,14 +298,14 @@ function App() {
   useEffect(() => {
     (window as any).onNavigateTab = (tabId: string) => {
       const normalized = String(tabId || "").trim().toLowerCase();
-      if (normalized && pages[normalized]) {
-        setActiveTab(normalized);
+      if (Object.hasOwn(pages, normalized)) {
+        handleTabChange(normalized);
       }
     };
     return () => {
       delete (window as any).onNavigateTab;
     };
-  }, []);
+  }, [handleTabChange]);
 
   // Load macro version from backend (single source in main.py)
   useEffect(() => {
@@ -454,104 +347,10 @@ function App() {
     };
   }, []);
 
-  // Local Listener for when App is Focused
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "F1") {
-        console.log("Frontend Listener: F1 Pressed");
-        startMacro();
-      } else if (e.key === "F2") {
-        console.log("Frontend Listener: F2 Pressed");
-        stopMacro();
-      }
-    };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isMacroRunning]);
 
-  // Sync theme
-  useEffect(() => {
-    if (config && config.selected_theme) {
-      if (Date.now() - themeChangeAtRef.current < 2000) return;
-      setTheme(config.selected_theme);
-    }
-  }, [config]);
-
-  // Apply the built-in theme and every saved Panel Customization surface.
-  const customThemeKeysRef = useRef<string[]>([]);
-  useEffect(() => {
-    document.body.setAttribute("data-theme", theme);
-    const root = document.documentElement;
-    const body = document.body;
-    customThemeKeysRef.current.forEach(key => {
-      root.style.removeProperty(key);
-      body.style.removeProperty(key);
-    });
-    const custom = config?.custom_theme_data as any;
-    // Also drop EVERY saved palette key: the Panel Customization page's live
-    // preview writes inline styles that App never tracked, and inline styles
-    // beat body[data-theme] — that is exactly why presets stayed dead until
-    // "My Palette" re-applied (and tracked) the same keys first.
-    if (custom?.variables && typeof custom.variables === "object") {
-      Object.keys(custom.variables).forEach(key => {
-        root.style.removeProperty(key);
-        body.style.removeProperty(key);
-      });
-    }
-    const nextKeys: string[] = [];
-    // The saved palette belongs to the "My Palette" theme only — injecting it
-    // over every preset made the built-in themes look broken (nothing changed
-    // when switching). Built-in presets now render exactly as designed, and
-    // the custom palette is one click away in the same picker.
-    if (theme === "custom" && custom?.variables && typeof custom.variables === "object") {
-      Object.entries(custom.variables).forEach(([key, value]) => {
-        if (typeof value === "string" && value) {
-          // App.css defines variables on body[data-theme], which wins over
-          // inherited :root values. Set both targets for reliable overrides.
-          root.style.setProperty(key, value);
-          body.style.setProperty(key, value);
-          nextKeys.push(key);
-        }
-      });
-    }
-    customThemeKeysRef.current = nextKeys;
-    const styleId = "endsol-custom-theme-css";
-    document.getElementById(styleId)?.remove();
-    const css = [custom?.custom_css, custom?.raw_custom_css].filter(Boolean).join("\n");
-    if (css) {
-      const style = document.createElement("style");
-      style.id = styleId;
-      style.textContent = css;
-      document.head.appendChild(style);
-    }
-    const fontId = "endsol-custom-theme-font";
-    document.getElementById(fontId)?.remove();
-    if (custom?.raw_font_url) {
-      const link = document.createElement("link");
-      link.id = fontId;
-      link.rel = "stylesheet";
-      link.href = String(custom.raw_font_url);
-      document.head.appendChild(link);
-    }
-    root.style.setProperty("--custom-font-weight", String(custom?.font_weight || "normal"));
-    root.style.setProperty("--custom-font-style", String(custom?.font_style || "normal"));
-  }, [theme, config?.custom_theme_data]);
-
-  // Do not navigate/reload the inline pywebview document here. A full
-  // window.location.reload() can detach the inline HTML document and leave
-  // Edge WebView on a black page. ConfigContext already performs the complete
-  // startup load; theme/CSS application above is the safe second pass.
-
-  const handleThemeChange = (newTheme: string) => {
-    themeChangeAtRef.current = Date.now();
-    setTheme(newTheme);
-    // Apply immediately; the effect below is the second pass (and also
-    // handles the saved custom palette).
-    document.body.setAttribute("data-theme", newTheme);
-    if (config) {
-      saveConfig({ ...config, selected_theme: newTheme });
-    }
+  const handleThemeChange = (next: string) => {
+    if (config && theme !== next) void saveConfig({ ...config, selected_theme: next }).catch(() => undefined);
   };
 
   const eventThemeEnabled = config?.event_theme_enabled !== false;
@@ -582,6 +381,7 @@ function App() {
     return hashParams.get(key);
   };
   const activePageQuery = (window as any).__INJECTED_OVERLAY__ || readAppParam("overlay");
+  const controls = useMacroControls(Boolean(!activePageQuery && isApiReady && appReady && config));
   const windowType = (window as any).__INJECTED_WINDOW_TYPE__ || readAppParam("window");
 
   if (windowType === "recorder") {
@@ -597,35 +397,27 @@ function App() {
     return <CalibrationOverlay mode={mode} />;
   }
 
-  const customTheme = config?.custom_theme_data as any;
-  const customBackground = customTheme?.bg_type === "image" && customTheme?.custom_bg_url
-    ? `url("${String(customTheme.custom_bg_url).replace(/"/g, "")}")`
-    : customTheme?.bg_type === "gradient"
-      ? `linear-gradient(135deg, ${customTheme.grad1 || "#7c5bf5"}, ${customTheme.grad2 || "#6344d4"}, ${customTheme.grad3 || "#a78bfa"})`
-      : (config?.custom_background_image ? `url("file://${config.custom_background_image}")` : undefined);
-
   const appContent = (
-    <div className={`window-frame ${animateGlitch ? 'is-glitching' : ''}${adoTheme ? ' ado-theme' : ''}`} data-panel-effects={effectQuality} style={{
-      backgroundImage: customBackground,
-      backgroundSize: "cover",
-      backgroundPosition: "center",
-      backgroundRepeat: "no-repeat"
-    }}>
+    <div className={`window-frame ${animateGlitch ? 'is-glitching' : ''}${adoTheme ? ' ado-theme' : ''}`}
+         data-panel-effects={effectQuality}
+         data-background={theme === "custom" ? customTheme.bg_type : undefined}
+         data-motion={theme === "custom" ? customTheme.variables?.["--bg-animation"] : undefined}>
       <div className="corner-bracket tl" />
       <div className="corner-bracket tr" />
       <div className="corner-bracket bl" />
       <div className="corner-bracket br" />
       <div className="app-layout" style={(!isApiReady || !appReady || !config) ? { pointerEvents: 'none', opacity: 0.62 } : {}}>
-        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} isGlitching={animateGlitch} macroVersion={macroVersion} customTheme={config?.custom_theme_data} adoTheme={adoTheme} />
+        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} isGlitching={animateGlitch} macroVersion={macroVersion} customTheme={customTheme} adoTheme={adoTheme} />
         <div className="main-content" style={{ position: "relative" }}>
           <HeaderBar
-            isRunning={isMacroRunning}
-            onToggle={toggleMacro}
+            isRunning={controls.running}
+            pending={controls.pending}
+            onToggle={controls.toggleMacro}
             theme={theme}
             onThemeChange={handleThemeChange}
             isGlitching={animateGlitch}
             setActiveTab={handleTabChange}
-            offlinePaused={offlinePaused}
+            offlinePaused={controls.offlinePaused}
             eventTheme={eventThemeEnabled}
             adoThemeAvailable={adoThemeAvailable}
             onEventThemeChange={handleEventThemeChange}
@@ -635,7 +427,11 @@ function App() {
               && Object.keys((config.custom_theme_data as any).variables || {}).length
             )}
           />
-          {(activeTab === "notice" && updateInfo && !(config as any)?.update_notifications_disabled) && (
+          {controls.problem && <div role="alert" style={{ display: "flex", padding: "8px 13px", gap: 12, alignItems: "center", background: "var(--bg-card)", borderBottom: "1px solid var(--warning)" }}>
+            <span style={{ flex: 1, overflowWrap: "anywhere" }}>{t(controls.problem)}</span>
+            <button type="button" className="btn btn-secondary" onClick={controls.clearProblem}>{t("Dismiss")}</button>
+          </div>}
+          {(!isLinuxDesktop && activeTab === "notice" && updateInfo && !(config as any)?.update_notifications_disabled) && (
             <UpdateBanner
               version={updateInfo.version}
               downloadUrl={updateInfo.url}

@@ -50,46 +50,49 @@ export default function JakeCraftPage({ active = true }: { active?: boolean }) {
             <div className="card">
                 <ToggleSwitch label={t("Enable Auto Jake Craft")} checked={enabled}
                     onChange={value => update({ enable_jake_craft: value })} />
-                <div className="form-group">
-                    <label className="form-label" htmlFor="jake-mode">{t("Crafting mode")}</label>
-                    <select className="form-input" id="jake-mode" value={mode}
-                        onChange={event => update({ jake_craft_mode: event.target.value })}>
-                        <option value="scheduled">{t("Scheduled")}</option>
-                        <option value="full">{t("Full busy")}</option>
-                    </select>
-                    <div className="form-hint">{mode === "full"
-                        ? t("Stand near Jake with his workshop closed. Full busy resumes at the workshop after reconnecting and pauses merchant trips.")
-                        : t("Adds ingredients once per interval and returns to spawn. During fishing it waits for a closed catch result or a completed sale.")}</div>
-                    {conflicting && <div className="form-hint">{t("Full busy waits while Fishing Mode or full-time Potion Crafting is enabled.")}</div>}
-                </div>
-                {mode === "scheduled" && <div className="form-group">
-                    <label className="form-label" htmlFor="jake-interval">{t("Crafting interval (minutes)")}</label>
-                    <input className="form-input" id="jake-interval" type="number" min={1} max={1440}
-                        key={config.jake_craft_interval_min}
-                        defaultValue={config.jake_craft_interval_min ?? 60}
-                        onBlur={event => {
-                            const interval = Math.min(1440, Math.max(1, Math.round(event.currentTarget.valueAsNumber || 60)));
-                            event.currentTarget.value = String(interval);
-                            update({ jake_craft_interval_min: interval });
-                        }} />
-                </div>}
-                <div className="form-group">
-                    <label className="form-label" htmlFor="jake-category">{t("Workshop tab")}</label>
-                    <select className="form-input" id="jake-category" value={category}
-                        onChange={event => update({ jake_craft_category: event.target.value, jake_craft_recipe: "" })}>
-                        {categories.map(value => <option key={value} value={value}>{t(labels[value])}</option>)}
-                    </select>
-                </div>
-                <div className="form-group">
-                    <label className="form-label" htmlFor="jake-recipe">{t("Workshop recipe")}</label>
-                    <select className="form-input" id="jake-recipe" value={recipe} disabled={!recipes}
-                        onChange={event => update({ jake_craft_recipe: event.target.value })}>
-                        <option value="">{t("Select a recipe")}</option>
-                        {recipes?.[category].map(name => <option key={name}>{name}</option>)}
-                    </select>
-                    {error && <div className="form-hint" role="alert">{t("Could not load the workshop recipes.")}</div>}
-                </div>
-                {mode === "scheduled" && <p className="form-hint">{t("Auto Jake Craft uses the built-in route unless you enable a custom route for Jake's Workshop.")}</p>}
+                {enabled && <>
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="jake-mode">{t("Crafting mode")}</label>
+                        <select className="form-input" id="jake-mode" value={mode}
+                            onChange={event => update({ jake_craft_mode: event.target.value })}>
+                            <option value="scheduled">{t("Scheduled")}</option>
+                            <option value="full">{t("Full busy")}</option>
+                        </select>
+                        <div className="form-hint">{mode === "full"
+                            ? t("Stand near Jake with his workshop closed. Full busy resumes at the workshop after reconnecting and pauses merchant trips.")
+                            : t("Adds ingredients once per interval and returns to spawn. During fishing it waits for a closed catch result or a completed sale.")}</div>
+                        {conflicting && <div className="form-hint">{t("Full busy waits while Fishing Mode or full-time Potion Crafting is enabled.")}</div>}
+                    </div>
+                    {mode === "scheduled" && <div className="form-group">
+                        <label className="form-label" htmlFor="jake-interval">{t("Crafting interval (minutes)")}</label>
+                        <input className="form-input" id="jake-interval" type="number" min={1} max={1440}
+                            key={config.jake_craft_interval_min}
+                            defaultValue={config.jake_craft_interval_min ?? 60}
+                            onBlur={event => {
+                                const interval = Math.min(1440, Math.max(1, Math.round(event.currentTarget.valueAsNumber || 60)));
+                                event.currentTarget.value = String(interval);
+                                update({ jake_craft_interval_min: interval });
+                            }} />
+                    </div>}
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="jake-category">{t("Workshop tab")}</label>
+                        <select className="form-input" id="jake-category" value={category}
+                            onChange={event => update({ jake_craft_category: event.target.value, jake_craft_recipe: "" })}>
+                            {categories.map(value => <option key={value} value={value}>{t(labels[value])}</option>)}
+                        </select>
+                    </div>
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="jake-recipe">{t("Workshop recipe")}</label>
+                        <select className="form-input" id="jake-recipe" value={recipe} disabled={!recipes}
+                            onChange={event => update({ jake_craft_recipe: event.target.value })}>
+                            <option value="">{t("Select a recipe")}</option>
+                            {recipes?.[category].map(name => <option key={name}>{name}</option>)}
+                        </select>
+                        {error && <div className="form-hint" role="alert">{t("Could not load the workshop recipes.")}</div>}
+                    </div>
+                    {mode === "scheduled" && <p className="form-hint">{t("Auto Jake Craft uses the built-in route unless you enable a custom route for Jake's Workshop.")}</p>}
+                    {recipes && !recipe && <div className="form-hint">{t("Select a recipe before starting the macro.")}</div>}
+                </>}
             </div>
         </div>
     );

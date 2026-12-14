@@ -130,7 +130,7 @@ ITEMS_PAGE = "Items"
 # successful refresh. The marker lives next to the cache file
 # (cache/<kind>_fandom.json.ver) because the datasets themselves are flat
 # name->record dicts that must not carry meta keys.
-SOL_BOOK_DATA_VERSION = 6
+SOL_BOOK_DATA_VERSION = 7
 
 # Discovery: the wiki's own item category lists every item page. Members are
 # resolved through the normal pipeline (no invented data); placeholder and
@@ -162,10 +162,7 @@ def _fandom_get(url, timeout=20):
         except Exception:
             _fg = None
     if _fg is not None:
-        try:
-            return _fg(url, timeout=timeout, headers=_HEADERS)
-        except TypeError:
-            return _fg(url, timeout=timeout)
+        return _fg(url, timeout=timeout, headers=_HEADERS, allow_redirects=False)
     # Minimal process-wide 1.0 s pacing, mirroring base_support's gate.
     import requests
 
@@ -179,7 +176,7 @@ def _fandom_get(url, timeout=20):
     try:
         import requests as _requests
 
-        return _requests.get(url, timeout=timeout, headers=_HEADERS)
+        return _requests.get(url, timeout=timeout, headers=_HEADERS, allow_redirects=False)
     except Exception:
         return None
 
@@ -244,8 +241,8 @@ def fetch_page_status(title, timeout=20):
         return ("unavailable", "")
     parse = raw.get("parse") or {}
     wikitext = (parse.get("wikitext") or {}) if isinstance(parse, dict) else {}
-    text = wikitext.get("*", "") or ""
-    if not str(text).strip():
+    text = wikitext.get("*", "") if isinstance(wikitext, dict) else wikitext
+    if not isinstance(text, str) or not text.strip():
         return ("unavailable", "")
     return ("ok", text)
 
@@ -497,7 +494,7 @@ def _clean_segment(text):
     # nested display brackets: [[Target|[Display]]] -> "[Display]"
     text = re.sub(r"\[\[([^\[\]|]+)\|((\[[^\[\]]*\])+)\]\]", r"\2", text)
     text = re.sub(r"\[\[([^\[\]]+)\]\]", _link_sub, text)
-    # external links stay raw (verified: "[https://... Jujutsu Kaisen]")
+    text = re.sub(r"\[https?://[^\s\]]+(?:\s+([^\]]+))?\]", r"\1", text, flags=re.I)
     text = text.replace("'''", "").replace("''", "")
     text = re.sub(r"\s+data-[a-z-]+=\"[^\"]*\"", "", text)
     text = _html.unescape(text)
@@ -552,7 +549,7 @@ def _canon(name):
     return re.sub(r"[^a-z0-9]", "", str(name or "").lower())
 
 
-_TRIVIAL_TEXTS = {"...", "???", "n/a", "na", "none", "-", "unobtainable", "[description empty]"}
+_TRIVIAL_TEXTS = {"...", "???", "tba", "tbd", "[link here]", "n/a", "na", "none", "-", "unobtainable", "[description empty]"}
 
 
 def _is_trivial_text(value, name=""):
@@ -929,26 +926,34 @@ def _gallery_files(value):
 
 
 def _split_tabber(text):
-    """Split every <tabber> block's content into [(label, body), ...]."""
-    blocks = re.findall(r"<tabber[^>]*>(.*?)</tabber\s*>", text, re.S | re.I)
-    if not blocks:
-        return []
+    """Split outer item tabs only. Subtables such as Native Chances aren't items."""
     tabs = []
-    for raw in blocks:
-        _collect_tabs(raw, tabs)
+    depth = 0
+    start = 0
+    parts = []
+    for token in re.finditer(r"<(/?)tabber\b[^>]*>", text, re.I):
+        if not token[1]:
+            if depth == 0:
+                parts = []
+                start = token.end()
+            elif depth == 1:
+                parts.append(text[start:token.start()])
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 1:
+                start = token.end()
+            elif depth == 0:
+                parts.append(text[start:token.start()])
+                _collect_tabs("\n".join(parts), tabs)
     return tabs
 
 
 def _collect_tabs(body, tabs):
-    # tab separators are exactly "|-|Label=" — a table row "|-..." inside a
-    # tab must NOT be treated as a new tab, so require the following "|"
-    parts = re.split(r"(?m)^\|-(?=\|)", body)
-    for part in parts[1:]:
-        if "=" not in part:
-            continue
-        label, _, content = part.partition("=")
+    for part in re.split(r"(?m)^[ \t]*\|-(?=\|)", body):
+        label, sep, content = part.partition("=")
         label = label.strip().lstrip("|").strip()
-        if label:
+        if sep and label and "\n" not in label and not label.startswith("<"):
             tabs.append((label, content))
 
 
@@ -1483,10 +1488,8 @@ def _potion_record_from_text(name, wikitext):
     # the wiki has no real Category:Chests to derive it from.
     if _is_chest_name(name):
         category = "Chests"
-    if effects and "(" in effects:
-        # parenthesized effect strings are page-layout artifacts
-        # ("Rainbow Ice (Effect)(+100% ...)") — the verified dataset drops them
-        effects = ""
+    if _is_trivial_text(description, name):
+        description = ""
     # Obtainment section: candidate headings are tried in priority order
     # (verified: "How to Obtain" wins over "Recipe" when both exist); a
     # table-only section has empty prose — keep looking instead of stopping
@@ -1532,11 +1535,50 @@ def _potion_record_from_text(name, wikitext):
     return record, thumbnail_files
 
 
+def _item_availability(name, text="", row=None, aggregate=""):
+    # A single page can carry both current and retired recipes. A notice in
+    # the tab next door must not retire the whole family (Heavenly Potions).
+    target = _canon(name)
+    for label, body in _split_tabber(text):
+        if _canon(label) == target:
+            aggregate, text = text, body
+            break
+    if re.search(r"\{\{\s*Aura[ _]Notice\b[^{}]*?\btype\s*=\s*(?:Unobtainable|Removed)\b", text, re.I):
+        return "unavailable"
+    categories = {
+        cat.strip().replace("_", " ").casefold()
+        for cat in re.findall(r"\[\[\s*Category\s*:\s*([^|\]]+)", text, re.I)
+    }
+    if categories & {"unobtainable", "removed", "unreleased"}:
+        return "unavailable"
+    if categories & {"admin", "dev exclusive", "admin items"}:
+        return "admin"
+    if target in {"concertticketado", "vipconcertticketado", "miraclerose"}:
+        return "available"
+    if (row or {}).get("availability") == "unavailable":
+        return "unavailable"
+    if aggregate and not re.search(r"\{\{\s*Aura[ _]Notice\b[^{}]*?\bheader\s*=", aggregate, re.I):
+        categories.update(cat.strip().casefold() for cat in
+                          re.findall(r"\[\[\s*Category\s*:\s*([^|\]]+)", aggregate, re.I))
+    if categories & {"unobtainable", "event items", "event", "removed"}:
+        return "unavailable"
+    if any(re.search(r"\b20\d\d(?: items)?$", cat) for cat in categories):
+        return "unavailable"
+    return (row or {}).get("availability")
+
+
 def _items_table_rows(wikitext):
     rows = {}
     if not wikitext:
         return rows
+    headings = list(_HEADING_RE.finditer(wikitext))
+    heading = ""
+    pos = 0
     for match in _TABLE_BLOCK_RE.finditer(wikitext):
+        while pos < len(headings) and headings[pos].start() < match.start():
+            heading = clean_wikitext(headings[pos].group(2))
+            pos += 1
+        retired = re.search(r"\b(?:Unobtainable|Event|Removed|Unreleased)\b", heading, re.I)
         table = _wiki_table_rows(match.group())
         if not table:
             continue
@@ -1571,6 +1613,7 @@ def _items_table_rows(wikitext):
             category = "Potions" if headers[1] == "potion" else previous.get("category", "")
             rows[key] = {
                 **previous, **fields, "name": name, "category": category,
+                **({"availability": "unavailable" if retired else "available"} if heading else {}),
                 "files": files or previous.get("files", []),
             }
     return rows
@@ -1598,16 +1641,29 @@ def _item_page_statuses(titles, timeout):
             "rvslots": "main", "redirects": "1", "titles": "|".join(batch),
             "format": "json", "formatversion": "2",
         }, timeout=timeout)
-        query = (result or {}).get("query", {})
-        normalized = {entry["from"]: entry["to"] for entry in query.get("normalized", [])}
-        redirected = {entry["from"]: entry["to"] for entry in query.get("redirects", [])}
-        pages = {page["title"]: page for page in query.get("pages", [])}
+        query = (result or {}).get("query") or {}
+        if not isinstance(query, dict):
+            query = {}
+        def redirects(field):
+            return {entry["from"]: entry["to"] for entry in query.get(field) or []
+                    if isinstance(entry, dict) and isinstance(entry.get("from"), str)
+                    and isinstance(entry.get("to"), str)}
+        normalized = redirects("normalized")
+        redirected = redirects("redirects")
+        pages = query.get("pages") or []
+        if isinstance(pages, dict):
+            pages = pages.values()
+        pages = {page["title"]: page for page in pages
+                 if isinstance(page, dict) and isinstance(page.get("title"), str)}
         for title in batch:
             canonical = normalized.get(title, title)
             page = pages.get(redirected.get(canonical, canonical), {})
             revisions = page.get("revisions") or []
-            text = revisions[0].get("slots", {}).get("main", {}).get("content", "") if revisions else ""
-            if text:
+            rev = revisions[0] if isinstance(revisions, list) and revisions and isinstance(revisions[0], dict) else {}
+            slots = rev.get("slots") or {}
+            slot = (slots.get("main") or rev) if isinstance(slots, dict) else {}
+            text = (slot.get("content") or slot.get("*")) if isinstance(slot, dict) else None
+            if isinstance(text, str) and text.strip() and not text.lstrip().lower().startswith("#redirect"):
                 states[title] = ("ok", text)
             else:
                 states[title] = ("missing" if page.get("missing") else "unavailable", "")
@@ -1765,6 +1821,23 @@ def build_items(seed_names, progress=None, timeout=20):
                 log(f"[SolBookData] no confirmed wiki data, dropped: {name}")
             continue
         if rec:
+            target = _canon(name)
+            row = items_rows.get(target) or {}
+            source = next((sources[cand][1] for cand in _page_candidates(name)
+                           if cand in sources and sources[cand][0] == "ok"), "")
+            tab = match_tab(target)
+            if tab:
+                state = _item_availability(name, tab[2], row, indexes[tab[0]][1])
+            else:
+                state = _item_availability(name, source, row)
+            if state:
+                rec["availability"] = state
+            if not rec.get("how_to_get") and not rec.get("recipe") and row.get("how_to_get"):
+                rec["how_to_get"] = row["how_to_get"]
+            if not _record_has_content(rec, name):
+                for field in ("usage", "description"):
+                    if row.get(field):
+                        rec[field] = row[field]
             if (
                 name not in seed_names
                 and not rec.get("usage")
@@ -1854,8 +1927,18 @@ def validate_records(data, kind, seed_count=None):
     else:
         required = _ITEM_REQUIRED_FIELDS
     for key, rec in data.items():
-        if not isinstance(rec, dict):
-            return (False, f"non-dict record: {key}")
+        if not isinstance(key, str) or not key.strip() or not isinstance(rec, dict):
+            return (False, f"invalid record: {key}")
+        if not isinstance(rec.get("name"), str) or not rec["name"].strip():
+            return (False, f"{key}: no readable name")
+        if "availability" in rec and rec["availability"] not in ("available", "unavailable", "admin"):
+            return (False, f"{key}: invalid availability")
+        for field in ("description", "usage", "how_to_get", "summary", "obtainment", "thumbnail_url"):
+            if field in rec and not isinstance(rec[field], str):
+                return (False, f"{key}: invalid {field}")
+        for field in ("sections", "flags", "recipe_lines"):
+            if field in rec and not isinstance(rec[field], list):
+                return (False, f"{key}: invalid {field}")
         for field in required:
             if field not in rec:
                 return (False, f"{key}: missing field {field}")
@@ -1872,7 +1955,7 @@ def validate_records(data, kind, seed_count=None):
                 return (False, f"{key}: no readable text")
     if seed_count:
         n = len(data)
-        if n < seed_count * 0.6:
+        if n < seed_count * 0.95:
             return (False, f"record count {n} far below the verified {seed_count}")
         if n > seed_count * 1.8:
             return (False, f"record count {n} far above the verified {seed_count}")
@@ -1922,16 +2005,21 @@ def refresh_items(current=None, progress=None, timeout=20):
     current = current or {}
     seed_names = list(current.keys())
     data, uncertain, dropped = build_items(seed_names, progress=progress, timeout=timeout)
-    if data is None:
+    if not data:
         return (None, [])
     for name in uncertain:
         if name in current and name not in data:
-            data[name] = current[name]
+            data[name] = dict(current[name])
     # keep curated categories for known records
     for name, rec in data.items():
         old = current.get(name)
-        if isinstance(old, dict) and old.get("category"):
-            rec["category"] = old["category"]
+        if isinstance(old, dict):
+            if old.get("category"):
+                rec["category"] = old["category"]
+            for field in ("availability", "description", "usage", "how_to_get", "effects", "drops",
+                          "recipe_lines", "recipe", "thumbnail_url"):
+                if old.get(field) and not rec.get(field):
+                    rec[field] = old[field]
     ok, reason = validate_records(data, "items", seed_count=len(seed_names) or None)
     if not ok:
         if progress:
@@ -2306,7 +2394,8 @@ _NPC_BARE_LINK_RE = re.compile(r"\[https?://[^\]]+\]")
 def _npc_clean_links(text):
     """[https://… Label] → Label; a bare external link is dropped."""
     value = _NPC_EXT_LINK_RE.sub(r"\2", str(text or ""))
-    return _NPC_BARE_LINK_RE.sub("", value)
+    value = _NPC_BARE_LINK_RE.sub("", value)
+    return _clean_segment(value) if "{{" in value or "[[" in value else value
 _GALLERY_LINE_RE = re.compile(r"(?i)^\s*(?:\[\[\s*)?(?:File|Image)\s*:")
 _TABLE_BLOCK_RE = re.compile(r"(?ms)^[ \t]*\{\|.*?(?:^[ \t]*\|\}|\Z)")
 
@@ -2615,8 +2704,6 @@ def _npc_record(title, wikitext, categories=None):
     summary = " ".join(
         block.get("text", "") for block in lead_blocks if block.get("type") == "p"
     ).strip()
-    if len(summary) > 900:
-        summary = summary[:897].rstrip() + "…"
     # An infobox-only lead can leave just the page name as "summary".
     if (
         _canon(summary) == _canon(title)
@@ -2656,8 +2743,6 @@ def _npc_record(title, wikitext, categories=None):
                     break
             if summary:
                 break
-        if len(summary) > 900:
-            summary = summary[:897].rstrip() + "…"
     files = _npc_image_files(text)
     return {
         "name": title,

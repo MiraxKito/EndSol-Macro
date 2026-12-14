@@ -1,8 +1,12 @@
 import re
 import time
 
-import autoit
-import win32gui
+import sys
+if sys.platform == "linux":
+    from ports.linux.inputs import autoit, win32gui
+else:
+    import autoit
+    import win32gui
 
 from .field_input import select_field_text
 from .calibration_detection import BUTTON_PROBES, button_probe_region, clip_probe_region
@@ -175,6 +179,7 @@ class JakeCraftMixin:
                         or self.config.get("enable_idle_mode")
                         or self.is_fishing_mode_enabled() or self._potion_owns_game()
                         or self._action_scheduler.actions_pending()
+                        or getattr(self, "_scheduled_rejoin_requested", False)
                         or getattr(self, "_remote_rejoin_requested", False)
                         or getattr(self, "_fishing_rejoin_requested", False))
 

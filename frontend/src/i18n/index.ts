@@ -206,6 +206,7 @@ const RU: Record<string, string> = {
     "Remote Access — Help": "Удалённое управление — помощь",
     "Send a screenshot to your webhooks": "Отправить скриншот в настроенные вебхуки",
     "Capture all Roblox windows in Multiple-Instances mode": "Снять все окна Roblox в режиме Multiple-Instances",
+    "Shut down this Windows PC after 20 seconds, or cancel the request": "Выключить этот компьютер с Windows через 20 секунд или отменить запрос",
     "Request a server rejoin through Auto Reconnect": "Запросить перезаход на сервер через Auto Reconnect",
     "Commands only work from the Allowed User ID. During fishing, actions wait until the catch result is closed or the sale finishes. Fullscreen screenshots keep you at the fishing spot.":
         "Команды доступны только указанному Discord ID. Во время рыбалки действия ждут закрытия окна улова или завершения продажи. Обычный скриншот не сбрасывает маршрут рыбалки.",

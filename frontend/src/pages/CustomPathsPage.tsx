@@ -229,7 +229,7 @@ export default function CustomPathsPage() {
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 600 }}>
                         {p.label}
-                        {p.trigger?.enabled && <span style={{ marginLeft: 8, fontSize: 11, color: "#22c55e", border: "1px solid rgba(34,197,94,0.4)", padding: "1px 6px" }}>AUTO</span>}
+                        {free && p.enabled !== false && p.trigger?.enabled && <span style={{ marginLeft: 8, fontSize: 11, color: "#22c55e", border: "1px solid rgba(34,197,94,0.4)", padding: "1px 6px" }}>AUTO</span>}
                       </div>
                       <div style={{ fontSize: 12, opacity: 0.6 }}>
                         {p.event_count} events · {p.speed_multiplier}x speed
@@ -270,7 +270,7 @@ export default function CustomPathsPage() {
                       Delete
                     </button>
                   </div>
-                  {free && (
+                  {free && p.enabled !== false && (
                     <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border)", fontSize: 13 }}>
                       <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
                         <input
@@ -280,52 +280,56 @@ export default function CustomPathsPage() {
                         />
                         Auto-trigger
                       </label>
-                      <label style={{ display: "flex", alignItems: "center", gap: 6, opacity: 0.85 }}>
-                        Every
-                        <input
-                          type="number"
-                          className="form-input"
-                          min={1}
-                          max={720}
-                          step={1}
-                          value={t.interval_min || ""}
-                          placeholder="min"
-                          onChange={(e) => setTrig(p, { interval_min: Number(e.target.value) || 0 })}
-                          style={{ width: 70, padding: "4px 8px", borderRadius: "4px" }}
-                        />
-                        min
-                      </label>
-                      <label style={{ display: "flex", alignItems: "center", gap: 6, opacity: 0.85 }}>
-                        On biome
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={t.biome}
-                          placeholder="e.g. GLITCHED"
-                          onChange={(e) => setTrig(p, { biome: e.target.value.toUpperCase() })}
-                          style={{ width: 150, padding: "4px 8px", borderRadius: "4px" }}
-                        />
-                      </label>
-                      <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <input type="checkbox" checked={t.during_fishing} onChange={e => setTrig(p, { during_fishing: e.target.checked })} />
-                        Run after fishing sale
-                      </label>
-                      <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        Order
-                        <input className="form-input" type="number" min={0} step={1} value={t.order}
-                          onChange={e => setTrig(p, { order: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })}
-                          style={{ width: 65, padding: "4px 8px" }} />
-                      </label>
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => void saveTrigger(p)}
-                        style={{ padding: "5px 14px", borderRadius: "4px", fontWeight: 600, cursor: "pointer", fontSize: 12.5 }}
-                      >
-                        Save trigger
-                      </button>
-                      <span style={{ fontSize: 11.5, opacity: 0.55 }}>
+                      {t.enabled && <>
+                          <label style={{ display: "flex", alignItems: "center", gap: 6, opacity: 0.85 }}>
+                            Every
+                            <input
+                              type="number"
+                              className="form-input"
+                              min={1}
+                              max={720}
+                              step={1}
+                              value={t.interval_min || ""}
+                              placeholder="min"
+                              onChange={(e) => setTrig(p, { interval_min: Number(e.target.value) || 0 })}
+                              style={{ width: 70, padding: "4px 8px", borderRadius: "4px" }}
+                            />
+                            min
+                          </label>
+                          <label style={{ display: "flex", alignItems: "center", gap: 6, opacity: 0.85 }}>
+                            On biome
+                            <input
+                              type="text"
+                              className="form-input"
+                              value={t.biome}
+                              placeholder="e.g. GLITCHED"
+                              onChange={(e) => setTrig(p, { biome: e.target.value.toUpperCase() })}
+                              style={{ width: 150, padding: "4px 8px", borderRadius: "4px" }}
+                            />
+                          </label>
+                          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                            <input type="checkbox" checked={t.during_fishing} onChange={e => setTrig(p, { during_fishing: e.target.checked })} />
+                            Run after fishing sale
+                          </label>
+                          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                            Order
+                            <input className="form-input" type="number" min={0} step={1} value={t.order}
+                              onChange={e => setTrig(p, { order: Math.max(0, Math.trunc(Number(e.target.value) || 0)) })}
+                              style={{ width: 65, padding: "4px 8px" }} />
+                          </label>
+                      </>}
+                      {(t.enabled || p.trigger?.enabled) && (
+                          <button
+                            className="btn btn-primary"
+                            onClick={() => void saveTrigger(p)}
+                            style={{ padding: "5px 14px", borderRadius: "4px", fontWeight: 600, cursor: "pointer", fontSize: 12.5 }}
+                          >
+                            Save trigger
+                          </button>
+                      )}
+                      {t.enabled && <span style={{ fontSize: 11.5, opacity: 0.55 }}>
                         Lower order runs first. During fishing, automatic actions use the interval and wait for a completed catch and sale.
-                      </span>
+                      </span>}
                     </div>
                   )}
                 </div>

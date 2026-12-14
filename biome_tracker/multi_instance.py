@@ -1050,14 +1050,6 @@ def _alerts_enabled() -> bool:
         return False
 
 
-def _aura_min_rarity() -> float:
-    try:
-        cfg = getattr(_TRACKER, "config", {}) or {}
-        return float(cfg.get("multi_instance_aura_min_rarity", 100000))
-    except Exception:
-        return 100000.0
-
-
 def _rare_biomes_only() -> bool:
     try:
         cfg = getattr(_TRACKER, "config", {}) or {}
@@ -1468,29 +1460,6 @@ def _read_new_lines(path: str, pid: int) -> tuple[list[str], int, dict]:
     return lines, pos + cut + 1, st
 
 
-def _aura_rarity(aura_name: str) -> float | None:
-    """Rarity lookup through the tracker's aura data (loaded by the main
-    detector); None when the aura is unknown."""
-    tracker = _TRACKER
-    if not tracker or not aura_name:
-        return None
-    try:
-        data = getattr(tracker, "auras_data", None)
-        if not isinstance(data, dict) or not data:
-            data = tracker.load_auras_json() or {}
-        lower = {str(k).lower(): k for k in data.keys()}
-        key = lower.get(str(aura_name).lower())
-        if not key:
-            return None
-        rarity = (data.get(key) or {}).get("rarity", None)
-        if isinstance(rarity, (int, float)):
-            return float(rarity)
-    except Exception:
-        pass
-    return None
-
-
-
 def capture_window_image(hwnd: int):
     """Capture ONE window's contents WITHOUT stealing focus (PrintWindow with
     PW_RENDERFULLCONTENT, which works for Direct3D/Roblox windows on Win8.1+).
@@ -1575,13 +1544,13 @@ def _multi_webhook_urls() -> list[str]:
         from .mixin_webhook import webhook_enabled
         cfg = getattr(tracker, "config", {}) or {}
         dedicated = str(cfg.get("multi_instance_webhook_url", "") or "").strip()
-        if dedicated.lower().startswith("https://"):
+        if dedicated:
             return [dedicated] if webhook_enabled(cfg, dedicated) else []
     except Exception:
-        pass
+        return []
     try:
         urls = tracker.get_webhook_list() if hasattr(tracker, "get_webhook_list") else []
-        return [u for u in urls if isinstance(u, str) and u.strip()]
+        return [u for u in urls if webhook_enabled(cfg, u)]
     except Exception:
         return []
 
@@ -1611,10 +1580,9 @@ def _post_multi_embed(description: str, color: int, footer: str, content: str = 
         }
         if title:
             embed["title"] = title
-        payload = {"embeds": [embed]}
+        payload = {"embeds": [embed], "allowed_mentions": webhook_allowed_mentions(content)}
         if content:
             payload["content"] = content
-            payload["allowed_mentions"] = webhook_allowed_mentions(content)
         for url in urls:
             if isinstance(url, str) and url.strip():
                 url = url.strip()
@@ -1647,83 +1615,30 @@ def _send_multi_status(text: str, color: int = 0x5865f2) -> None:
 
 
 def _instance_biome_ping(biome: str) -> str:
-    """Mention content for a rare-biome instance alert.
-
-    Mirrors the main loop's biome ping policy (build_biome_webhook_description):
-    the three ultra-rare biomes ping @everyone, every other biome uses its
-    per-biome ping entry from `biome_pings` (userid -> <@id>, roleid ->
-    <@&id>). Biomes without a configured ping stay silent."""
-    try:
-        if biome in {"GLITCHED", "DREAMSPACE", "CYBERSPACE"}:
-            return "@everyone"
-        tracker = _TRACKER
-        if not tracker:
-            return ""
-        cfg = getattr(tracker, "config", {}) or {}
-        pings = cfg.get("biome_pings", {}) or {}
-        entry = pings.get(biome, {}) if isinstance(pings, dict) else {}
-        if not isinstance(entry, dict):
-            entry = {}
-        ping_id = str(entry.get("id", "") or "").strip()
-        ping_type = str(entry.get("type", "userid") or "userid").strip().lower()
-        from .mixin_webhook import webhook_mentions
-        return webhook_mentions(ping_id, ping_type)
-    except Exception:
-        return ""
+    from .mixin_webhook import biome_webhook_content
+    return biome_webhook_content(getattr(_TRACKER, "config", {}) or {}, biome, "start", "Message")
 
 
-def _instance_aura_ping(aura: str, rarity: float | None) -> str:
-    """Mention content for an aura instance alert.
+def _instance_aura_alert(aura, biome, account_line):
+    from .aura_alerts import aura_alert, roll_rarity
+    from .aura_lookup import pretty_aura_name
+    from .mixin_webhook import webhook_mentions
 
-    Mirrors the main loop's aura ping policy (send_aura_webhook):
-      - event/limited auras are announced but NEVER pinged;
-      - Transcendent / Challenged / Challenged+ bypass the alert threshold
-        but are sent WITHOUT a ping;
-      - everything else pings only at/above the configured `ping_minimum`
-        (same key the main loop uses), plus the `force_ping_auras` list.
-    The mention target is the shared `aura_user_id` config value."""
-    try:
-        from .mixin_webhook import _parse_rarity_value, webhook_mentions
-        tracker = _TRACKER
-        if not tracker:
-            return ""
-        cfg = getattr(tracker, "config", {}) or {}
-        user_id = str(cfg.get("aura_user_id", "") or "").strip()
-        if not user_id:
-            return ""
-        aura_info: dict[str, Any] = {}
-        resolver = getattr(tracker, "_resolve_aura_info_for_webhook", None)
-        if callable(resolver):
-            resolved = resolver(aura) or (None, {})
-            if isinstance(resolved, tuple) and len(resolved) == 2 and isinstance(resolved[1], dict):
-                aura_info = resolved[1]
-        class_name = str(aura_info.get("rarity_name", "") or "").strip().lower()
-        flags = [str(f).lower() for f in (aura_info.get("flags") or [])]
-        if (class_name == "event" or bool(aura_info.get("limited"))
-                or "limited" in flags or "event" in flags):
-            return ""
-        if class_name in ("transcendent", "challenged", "challenged+"):
-            return ""
-        norm = str(aura).replace("_", "").replace(" ", "").lower()
-        force_list = [
-            x.strip().replace("_", "").replace(" ", "").lower()
-            for x in str(cfg.get("force_ping_auras", "") or "").split(",") if x.strip()
-        ]
-        if force_list and any(x in norm or norm.startswith(x) for x in force_list):
-            return webhook_mentions(user_id)
-        from .aura_classification import classify_aura
-        if aura_info and bool(classify_aura(aura, aura_info).get("always_webhook")):
-            return webhook_mentions(user_id)
-        if rarity is None:
-            return ""
-        minimum = _parse_rarity_value(cfg.get("ping_minimum", "100000"))
-        if minimum is None:
-            minimum = 100000.0
-        if float(rarity) >= float(minimum):
-            return webhook_mentions(user_id)
-        return ""
-    except Exception:
-        return ""
+    tracker = _TRACKER
+    if not tracker or not tracker.config.get("enable_aura_detection", False):
+        return
+    key, info = tracker._resolve_aura_info_for_webhook(aura, hydrate=False)
+    rarity = roll_rarity(info, biome)
+    decision = aura_alert(tracker.config, aura, key, info, rarity, secondary=True)
+    if not decision.report:
+        return
+    name = pretty_aura_name(aura, key)
+    rarity_line = f"> **Rarity:** 1 in {rarity:,}\n" if rarity else ""
+    _send_instance_alert(
+        f"> ## ✨ Aura equipped: {name}\n{rarity_line}{account_line}",
+        color=0xffd700,
+        content=webhook_mentions(tracker.config.get("aura_user_id")) if decision.ping else "",
+    )
 
 
 # Status announcement bookkeeping (dedicated webhook stream).
@@ -1848,12 +1763,10 @@ def _session_event(kind, count=""):
 
 
 def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
-    """Scan one instance's new log lines and fire alerts. Biome changes and
-    disconnects alert always (rare-only filter applies to biomes); auras
-    alert when their rarity reaches the configured threshold. Rare biome and
-    qualifying aura alerts carry the same Discord mention pings as the main
-    loop (@everyone for the ultra-rares, per-biome / aura_user_id otherwise)."""
+    """Process both the biome and aura when one presence line changes both."""
     import re as _re
+    from .aura_alerts import equipped_aura
+    from .mixin_webhook import WEBHOOK_SPECIAL_MESSAGE_BIOMES
     from .base_support import (
         NON_BIOME_DIMENSIONS, NON_BIOME_STATES, biome_display_name, biome_label_from_presence, canonical_biome_name,
         rare_biomes, special_message_biomes,
@@ -1894,7 +1807,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
                         _profile_event(pid, state, "biome", name)
                         mode = _TRACKER.config.get("biome_notifier", {}).get(biome, "Message")
                         hot = not _rare_biomes_only() or biome in special_message_biomes
-                        if hot and (not concert or mode != "None"):
+                        if hot and (str(mode).casefold() != "none" or biome in WEBHOOK_SPECIAL_MESSAGE_BIOMES):
                             unix_ts = int(time.time())
                             stamp = f"<t:{unix_ts}:F> (<t:{unix_ts}:R>)"
                             kind = "Concert" if concert else "Biome"
@@ -1903,22 +1816,13 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
                                 f"{stamp}\n> ## {kind} Started - {name}\n{account_line}",
                                 color=0x4aff65,
                                 content=_instance_biome_ping(biome), join_link=join_link, rare_biome=rare)
-                        continue
-            match = _re.search(r'"state":"Equipped \\"(.*?)\\"', line)
-            if match:
-                aura = match.group(1)
-                if aura and aura != state.get("aura"):
+            aura = equipped_aura(line)
+            if aura:
+                if aura != state.get("aura"):
                     state["aura"] = aura
                     state["last_event"] = f"aura {aura}"
                     _profile_event(pid, state, "aura", aura)
-                    rarity = _aura_rarity(aura)
-                    threshold = _aura_min_rarity()
-                    if threshold <= 0 or (rarity is not None and rarity >= threshold):
-                        rarity_line = f"> **Rarity:** 1 in {int(rarity):,}" if rarity else ""
-                        _send_instance_alert(
-                            f"> ## ✨ Aura equipped: {aura}\n{rarity_line}\n{account_line}".replace("\n\n", "\n"),
-                            color=0xffd700,
-                            content=_instance_aura_ping(aura, rarity))
+                    _instance_aura_alert(aura, state.get("biome"), account_line)
                 continue
             low = (line or "").lower()
             if any(pat in low for pat in DISCONNECT_LOG_PATTERNS):

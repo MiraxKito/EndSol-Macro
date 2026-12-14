@@ -12,9 +12,9 @@ def redact_log(value):
     return _PRIVATE_LINK.sub(r"\1[redacted]", text)
 
 
-def read_session_tail(path, limit=50):
+def read_session_tail(path, limit=50, *, max_lines=50):
     """Read the current file backwards; never return the middle of a long line."""
-    limit = min(50, max(0, int(limit)))
+    limit = min(max_lines, max(0, int(limit)))
     if not limit:
         return []
     rows = []

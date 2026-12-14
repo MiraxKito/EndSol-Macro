@@ -1,6 +1,7 @@
 from .base_support import *
 from .biome_icons import BIOME_ICON_FILES, MACRO_FOOTER_ICON_URL, biome_icon_url
-from .config import parse_webhook_urls
+from .config import is_discord_webhook_url, parse_webhook_urls
+from .aura_alerts import aura_alert, listed, rarity_number as _parse_rarity_value
 from pathlib import Path
 
 CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
@@ -10,7 +11,13 @@ CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
 WEBHOOK_SPECIAL_MESSAGE_BIOMES = set(special_message_biomes) - {"SINGULARITY", "THE RADIANT FOREST"}
 
 
+def _delivery(sent=0, total=0):
+    return {"success": bool(total and sent == total), "sent": sent, "total": total}
+
+
 def webhook_enabled(config, url):
+    if not is_discord_webhook_url(url):
+        return False
     disabled = config.get("webhook_disabled_urls")
     return not isinstance(disabled, list) or not any(
         isinstance(entry, str) and entry.strip() == url for entry in disabled
@@ -57,19 +64,6 @@ def webhook_join_link(config, webhook_url, server_link, *, rare_biome=False):
         return ""
     return server_link
 
-
-def _normalize_aura_lookup(value):
-    """Normalize log/wiki aura names without losing Unicode characters."""
-    import unicodedata
-    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
-    return "".join(ch for ch in text if ch.isalnum())
-
-
-def _parse_rarity_value(value):
-    try:
-        return int(str(value).replace(",", "").strip())
-    except (TypeError, ValueError):
-        return None
 
 
 _RARITY_FRAGMENT_PATTERNS = (
@@ -240,9 +234,9 @@ def _aura_rarity_lines(aura_info, cls_type, rarity_value, rarity_name_field):
 
 
 class WebhookMixin:
-    def _send_screenshot_webhook(self, screenshot_path, title, log_label="screenshot"):
+    def _send_screenshot_webhook(self, screenshot_path, title, log_label="screenshot", *, destinations=None, active=None):
         try:
-            urls = self.get_webhook_list()
+            urls = [url for url in self.get_webhook_list() if destinations is None or url in destinations]
             if not urls:
                 return
             icon_url = MACRO_FOOTER_ICON_URL
@@ -254,12 +248,19 @@ class WebhookMixin:
             }
             for webhook_url in urls:
                 try:
+                    if callable(active) and (not active() or webhook_url not in self.get_webhook_list()):
+                        continue
                     embed_copy = dict(embed)
                     embed_copy["image"] = {"url": f"attachment://{os.path.basename(screenshot_path)}"}
                     with open(screenshot_path, "rb") as image_file:
                         files = {"file": (os.path.basename(screenshot_path), image_file, "image/png")}
-                        data = {"payload_json": json.dumps({"content": "", "embeds": [embed_copy]})}
-                        safe_post(webhook_url, data=data, files=files, timeout=10)
+                        data = {"payload_json": json.dumps({"content": "", "embeds": [embed_copy],
+                                                          "allowed_mentions": {"parse": []}})}
+                        response = safe_post(webhook_url, data=data, files=files, timeout=10)
+                        if response is None:
+                            self.append_log(f"Delivery unconfirmed for {log_label}")
+                        elif not 200 <= response.status_code < 300:
+                            self.append_log(f"Webhook rejected for {log_label}: HTTP {response.status_code}")
                 except Exception as e:
                     try:
                         self.append_log(f"Failed to send {log_label} ({type(e).__name__})")
@@ -268,8 +269,9 @@ class WebhookMixin:
         except Exception as e:
             self.error_logging(e, f"Error in send_{log_label}_webhook")
 
-    def send_screen_screenshot_webhook(self, screenshot_path):
-        self._send_screenshot_webhook(screenshot_path, "Remote Screenshot", "remote screenshot")
+    def send_screen_screenshot_webhook(self, screenshot_path, *, destinations=None, active=None):
+        self._send_screenshot_webhook(screenshot_path, "Remote Screenshot", "remote screenshot",
+                                      destinations=destinations, active=active)
 
     def send_quest_screenshot_webhook(self, screenshot_path):
         self._send_screenshot_webhook(screenshot_path, "Daily Quests Screenshot", "quest screenshot")
@@ -281,6 +283,8 @@ class WebhookMixin:
         self._send_screenshot_webhook(screenshot_path, "Periodical Aura Screenshot", "aura screenshot")
 
     def get_webhook_list(self):
+        if getattr(self, "_spot_fishing_active", False):
+            return []
         try:
             if "webhook_urls" in self.config or "webhook_url" in self.config:
                 raw = self.config.get("webhook_urls") or self.config.get("webhook_url")
@@ -334,7 +338,7 @@ class WebhookMixin:
                 try:
                     # 2s used to time out on most Discord round-trips; 8s +
                     # one retry survives slow/unstable networks.
-                    response = safe_get(webhook_url, timeout=8, retries=1)
+                    response = safe_get(webhook_url, timeout=8, retries=1, allow_redirects=False)
                     if response is None:
                         # Network-level failure (no response at all) - log it
                         # cleanly instead of crashing on status_code.
@@ -351,20 +355,15 @@ class WebhookMixin:
                         self._webhook_channel_resolve_cooldown = retry_after
                         print(f"[Webhook] Rate limited (429), backing off for {retry_after}s")
                         break
-                    response.raise_for_status()
+                    if not 200 <= response.status_code < 300:
+                        print(f"Webhook channel lookup failed: HTTP {response.status_code}")
+                        continue
                     payload = response.json()
                     channel_id = self._extract_webhook_channel_id(payload)
                     if channel_id:
                         mentions.append(f"<#{channel_id}>")
                     else:
                         print("Webhook reply has no channel ID.")
-                except requests.exceptions.HTTPError as e:
-                    if "429" in str(e):
-                        got_429 = True
-                        self._webhook_channel_resolve_cooldown = 120
-                        print(f"[Webhook] Rate limited (429), backing off for 120s")
-                        break
-                    print(f"Webhook channel lookup failed ({type(e).__name__}).")
                 except Exception as e:
                     print(f"Webhook channel lookup failed ({type(e).__name__}).")
 
@@ -557,12 +556,10 @@ class WebhookMixin:
         if not text:
             return text
         try:
+            from .book_catalog import current_biome_rolls
             duration = self._compact_duration(biome_meta.get("duration"))
-            auras = []
-            for entry in (biome_meta.get("native_auras") or []):
-                name = entry.get("name") if isinstance(entry, dict) else entry
-                if name:
-                    auras.append(str(name))
+            rolls = current_biome_rolls(biome_key, biome_meta, getattr(self, "auras_data", None))
+            auras = [row["name"] for row in rolls]
             multiplier = biome_meta.get("breakthrough_multiplier")
             text = text.replace("{duration}", duration or "Unknown")
             text = text.replace("{spawn}", str(biome_meta.get("spawn_chance") or "Unknown"))
@@ -602,7 +599,8 @@ class WebhookMixin:
         bt, plain, excl_extra, excl_in_list = [], [], [], []
         try:
             from .aura_lookup import normalize_aura_name
-            native_norm = {normalize_aura_name(n) for n in native_names}
+            from .book_catalog import is_biome_roll
+            native_norm = {normalize_aura_name(n) or n for n in native_names}
             multiplier = biome_meta.get("breakthrough_multiplier")
             for name in native_names:
                 entry = self._aura_data_by_name(name)
@@ -626,10 +624,10 @@ class WebhookMixin:
                     if not isinstance(entry, dict):
                         continue
                     ex = str((entry.get("exclusive_biome") or [""])[0] or "").upper()
-                    if ex != str(biome_key).upper():
+                    if ex != str(biome_key).upper() or not is_biome_roll(key, entry):
                         continue
                     nm = str(entry.get("name") or key)
-                    if normalize_aura_name(nm) in native_norm:
+                    if (normalize_aura_name(nm) or nm) in native_norm:
                         excl_in_list.append(nm)
                     else:
                         excl_extra.append(nm)
@@ -662,6 +660,18 @@ class WebhookMixin:
             return None
         return value if value > 0 else None
 
+    def _biome_webhook_meta(self, biome):
+        meta = self.biome_data.get(biome) or {}
+        overrides = self.config.get("custom_biome_overrides")
+        custom = overrides.get(biome) if isinstance(overrides, dict) else None
+        if not isinstance(custom, dict):
+            return meta
+        result = dict(meta)
+        for key in ("color", "thumbnail_url"):
+            if isinstance(custom.get(key), str):
+                result[key] = custom[key].strip()
+        return result
+
     def build_biome_webhook_description(self, biome, event_type, message_type="Test",
                                         custom_title=None, custom_desc=None,
                                         color_override=None, private_server_link=None,
@@ -678,7 +688,7 @@ class WebhookMixin:
         if private_server_link is None:
             private_server_link = self.config.get("private_server_link", "")
         biome = canonical_biome_name(biome)
-        biome_info = self.biome_data.get(biome, {})
+        biome_info = self._biome_webhook_meta(biome)
         # A brand-new biome can carry an empty color until the wiki fills it
         # in — never let that crash the embed builder.
         color_str = (str(biome_info.get("color") or "").strip() or "0xffffff").replace("#", "")
@@ -693,7 +703,7 @@ class WebhookMixin:
 
         # Classify the biome and load all custom fields before building the
         # message. These values must exist for both start and end events.
-        biome_meta = self.biome_data.get(biome, {})
+        biome_meta = biome_info
         category_norm = str(biome_meta.get("category", "")).strip().lower()
         is_concert = category_norm == "concert"
         is_admin = biome in admin_biomes or category_norm == "admin"
@@ -958,23 +968,24 @@ class WebhookMixin:
     def send_webhook(self, biome, message_type, event_type, screenshot_path=None):
         biome = canonical_biome_name(biome)
         if biome not in self.biome_data:
-            return
+            return _delivery()
         if str(message_type).casefold() == "none" and biome not in WEBHOOK_SPECIAL_MESSAGE_BIOMES:
-            return
+            return _delivery()
         urls = self.get_webhook_list()
 
         if not urls:
             self.append_log("Webhook URL is missing/not included in the config")
-            return
+            return _delivery()
 
-        biome_info = self.biome_data.get(biome, {})
+        sent = 0
+        biome_info = self._biome_webhook_meta(biome)
         rare_start = event_type == "start" and (biome in rare_biomes or biome_info.get("category") == "rare")
         current_utc_time = discord_timestamp()
         unix_ts = int(time.time())
         icon_url = MACRO_FOOTER_ICON_URL
         embed = {
             "footer": {
-                "text": f"""EndSol Macro {current_ver}""",
+                "text": f"EndSol Macro {current_ver}" + (" · Test" if message_type == "Test" else ""),
                 "icon_url": icon_url
             },
             "timestamp": current_utc_time
@@ -1012,9 +1023,12 @@ class WebhookMixin:
                     if link:
                         description += f"\n[Join Server]({link})"
                     content = biome_webhook_content(self.config, biome, event_type, message_type)
-                    self._post_alert_embed(webhook_url, content, {**embed, "description": description}, label)
+                    status = self._post_alert_embed(webhook_url, content, {**embed, "description": description}, label)
+                if isinstance(status, int) and 200 <= status < 300:
+                    sent += 1
             except Exception as error:
                 self.append_log(f"Failed to send {biome} - {event_type}: {type(error).__name__}")
+        return _delivery(sent, len(urls))
 
     def send_merchant_webhook(self, merchant_name, screenshot_path=None, source="ocr", *, screenshot=None):
         urls = self.get_webhook_list()
@@ -1083,34 +1097,15 @@ class WebhookMixin:
             except requests.exceptions.RequestException as error:
                 self.append_log(f"Failed to send {merchant_name} webhook: {type(error).__name__}")
 
-    def _resolve_aura_info_for_webhook(self, aura_name):
-        """Normalized aura lookup + Fandom hydration, shared by
-        send_aura_webhook and the pre-send screenshot filter so both make
-        decisions from the SAME data. Returns (real_key, aura_info)."""
-        if not hasattr(self, "auras_data") or not self.auras_data:
-            self.auras_data = self.load_auras_json()
-            if hasattr(self, "_webhook_aura_map"):
-                delattr(self, "_webhook_aura_map")
-        if not hasattr(self, "_webhook_aura_map"):
-            from .aura_lookup import build_aura_lookup
-            (self._webhook_aura_map,
-             self._webhook_aura_norm_map,
-             self._webhook_aura_words_map) = build_aura_lookup(self.auras_data)
-        from .aura_lookup import lookup_aura_key
-        real_key = lookup_aura_key(
-            aura_name,
-            self._webhook_aura_map,
-            self._webhook_aura_norm_map,
-            self._webhook_aura_words_map,
-        )
-        aura_info = {}
+    def _resolve_aura_info_for_webhook(self, aura_name, *, hydrate=True):
+        """Decide whether to send from local data. Only enrich a visible message."""
+        from .aura_lookup import aura_row, aura_snapshot, lookup_aura_key
+        data, indices = aura_snapshot(self)
+        real_key = lookup_aura_key(aura_name, *indices)
+        aura_info = aura_row(real_key, data, indices[1])
         if real_key:
-            aura_info = self.auras_data.get(real_key, {}) or {}
-            # Legacy index data is not authoritative for native/exclusive or
-            # obtainment semantics. Hydrate the individual Fandom article
-            # before using it in a webhook, then keep it in memory for later
-            # rolls. Never silently treat an unverified cache as verified.
-            if (isinstance(aura_info, dict) and aura_info.get("_metadata_quality") not in {"verified_article_fields", "fandom_verified_reference"} and hasattr(self, "load_fandom_aura_detail")):
+            if (hydrate and aura_info.get("_metadata_quality") not in {"verified_article_fields", "fandom_verified_reference"}
+                    and hasattr(self, "load_fandom_aura_detail")):
                 try:
                     detail_cache = getattr(self, "_fandom_aura_detail_cache", {})
                     if not isinstance(detail_cache, dict):
@@ -1118,55 +1113,22 @@ class WebhookMixin:
                     detail = detail_cache.get(real_key)
                     if not isinstance(detail, dict) or not detail or detail.get("error"):
                         detail = self.load_fandom_aura_detail(real_key)
-                    if isinstance(detail, dict) and detail and not detail.get("error"):
+                    if (isinstance(detail, dict) and detail and not detail.get("error")
+                            and data is getattr(self, "auras_data", None)):
                         detail_cache[real_key] = detail
                         self._fandom_aura_detail_cache = detail_cache
-                        aura_info = {**aura_info, **detail}
-                        self.auras_data[real_key] = aura_info
+                        data[real_key] = {**aura_info, **detail}
+                        aura_info = aura_row(real_key, data, indices[1])
                 except Exception as detail_error:
                     self.append_log(f"[Aura metadata] Could not hydrate {real_key} from Fandom: {detail_error}")
         return real_key, aura_info
 
+    def _aura_alert(self, aura_name, rarity, *, secondary=False):
+        key, info = self._resolve_aura_info_for_webhook(aura_name, hydrate=False)
+        return aura_alert(self.config, aura_name, key, info, rarity, secondary=secondary)
+
     def aura_skipped_by_user_filter(self, aura_name, rarity) -> bool:
-        """True when send_aura_webhook would SKIP this aura (user's webhook
-        settings filter it out). Mirrors the webhook's skip decision exactly
-        so the detector can avoid focusing/screenshotting auras that will
-        never be announced. Logs the skip reason."""
-        real_key, aura_info = self._resolve_aura_info_for_webhook(aura_name)
-        data_rarity = aura_info.get("rarity") if isinstance(aura_info, dict) else None
-        rarity_value = _parse_rarity_value(rarity) if rarity is not None else _parse_rarity_value(data_rarity)
-        minimum_value = _parse_rarity_value(self.config.get("aura_webhook_minimum_rarity", "0"))
-        if minimum_value is None:
-            minimum_value = 0
-
-        # Check if this aura has special conditions that always warrant a webhook
-        from .aura_classification import classify_aura
-        _classification = classify_aura(aura_name, aura_info)
-        always_send = bool(_classification.get("always_webhook"))
-
-        # Skip if below minimum rarity — UNLESS the aura is genuinely NOT
-        # obtained by rolling. The Fandom refresh now writes an obtainment
-        # blurb for EVERY standard roll (e.g. "Any biome (standard roll)"),
-        # so the old "obtainment text exists" test wrongly bypassed the
-        # user's minimum-rarity threshold for common auras such as Good
-        # (1 in 5). Bypass only crafted/potion/shop/quest types.
-        # Limbo auras ARE rolled (in The Limbo dimension) — they respect
-        # the user's rarity threshold like every other rollable aura.
-        _non_rolling_types = ("crafted", "potion_required", "shop", "quest_reward")
-        _obtainment_type = str(aura_info.get("obtainment_type", "") or "").strip().lower() if isinstance(aura_info, dict) else ""
-        is_non_rolling = _classification.get("type") in _non_rolling_types and _obtainment_type != "standard"
-        # v1.0.4 ping policy: Transcendent / Challenged / Challenged+ bypass
-        # the user's minimum-rarity threshold (announced WITHOUT a ping).
-        aura_class_name = str(aura_info.get("rarity_name", "") or "").strip().lower() if isinstance(aura_info, dict) else ""
-        bypass_class = aura_class_name in ("transcendent", "challenged", "challenged+")
-        if rarity_value is not None and not is_non_rolling and not always_send and not bypass_class and rarity_value < minimum_value:
-            self.append_log(f"[Aura Webhook] Skipped {aura_name}: rarity 1 in {rarity_value} is below configured minimum 1 in {minimum_value}.")
-            return True
-        if minimum_value and rarity_value is not None and rarity_value < minimum_value:
-            _why = ("non-rolling obtainment" if is_non_rolling
-                    else (f"special class '{aura_class_name}'" if bypass_class else "special condition"))
-            self.append_log(f"[Aura Webhook] {aura_name} announced despite configured minimum 1 in {minimum_value} ({_why}).")
-        return False
+        return not self._aura_alert(aura_name, rarity).report
 
     def build_aura_webhook_description(self, aura_name, rarity=None, biome_message=""):
         """Build the aura embed (title, description, color).
@@ -1183,14 +1145,7 @@ class WebhookMixin:
         _classification = classify_aura(aura_name, aura_info)
         _cls_type = str(_classification.get("type") or "normal")
 
-        force_ping_auras = str(self.config.get("force_ping_auras", "") or "").lower()
-        force_ping_list = [x.strip() for x in force_ping_auras.split(",") if x.strip()]
-        aura_name_norm = _normalize_aura_lookup(aura_name)
-        is_force_ping = bool(force_ping_list) and any(
-            aura_name_norm.startswith(x.replace("_", "").replace(" ", ""))
-            or x.replace("_", "").replace(" ", "") in aura_name_norm
-            for x in force_ping_list
-        )
+        is_force_ping = listed(self.config.get("force_ping_auras"), aura_name, real_key, aura_info.get("name"))
 
         color = 0xffffff
         if real_key and isinstance(aura_info, dict) and aura_info:
@@ -1213,7 +1168,8 @@ class WebhookMixin:
                 else:
                     color = 0xff9447
 
-            rarity_lines = _aura_rarity_lines(aura_info, _cls_type, rarity_value, rarity_name_field)
+            base_rarity = _parse_rarity_value(data_rarity, rarity_value)
+            rarity_lines = _aura_rarity_lines(aura_info, _cls_type, base_rarity, rarity_name_field)
             _detail_parts = [*rarity_lines]
             if source_line:
                 _detail_parts.append(source_line)
@@ -1241,114 +1197,32 @@ class WebhookMixin:
     def send_aura_webhook(self, aura_name, rarity, biome_message, screenshot_path=None):
         urls = self.get_webhook_list()
         if not urls:
-            self.append_log("Webhook URL is missing/not included in the config")
             return
-        icon_url = MACRO_FOOTER_ICON_URL
-        ping_minimum = int(self.config.get("ping_minimum", "100000"))
-
-        force_ping_auras = str(self.config.get("force_ping_auras", "") or "").lower()
-        force_ping_list = [x.strip() for x in force_ping_auras.split(",") if x.strip()]
-        aura_name_norm = _normalize_aura_lookup(aura_name)
-        is_force_ping = bool(force_ping_list) and any(aura_name_norm.startswith(x.replace("_", "").replace(" ", "")) or x.replace("_", "").replace(" ", "") in aura_name_norm for x in force_ping_list)
-
-        color = 0xffffff
-        real_key, aura_info = self._resolve_aura_info_for_webhook(aura_name)
-
-        data_rarity = aura_info.get("rarity") if isinstance(aura_info, dict) else None
-        rarity_value = _parse_rarity_value(rarity) if rarity is not None else _parse_rarity_value(data_rarity)
-        minimum_value = _parse_rarity_value(self.config.get("aura_webhook_minimum_rarity", "0"))
-        if minimum_value is None:
-            minimum_value = 0
-
-        # Check if this aura has special conditions that always warrant a webhook
-        from .aura_classification import classify_aura
-        _classification = classify_aura(aura_name, aura_info)
-        always_send = bool(_classification.get("always_webhook"))
-
-        # Skip decision — shared with the pre-send screenshot filter
-        # (aura_skipped_by_user_filter) so screenshots never fire for auras
-        # that will not be announced. See that method for the full rules.
-        if self.aura_skipped_by_user_filter(aura_name, rarity):
+        decision = self._aura_alert(aura_name, rarity)
+        if not decision.report:
             return
 
-        # Ping policy context (the skip decision itself lives in
-        # aura_skipped_by_user_filter, shared with the screenshot filter):
-        #   - event/limited auras are announced but NEVER pinged;
-        #   - Transcendent / Challenged / Challenged+ bypass the user's
-        #     minimum-rarity threshold, but are sent WITHOUT a ping;
-        #   - everything else pings only at/above the configured minimum.
-        aura_class_name = str(aura_info.get("rarity_name", "") or "").strip().lower() if isinstance(aura_info, dict) else ""
-        aura_flags = [str(f).lower() for f in (aura_info.get("flags") or [])] if isinstance(aura_info, dict) else []
-        is_event_aura = aura_class_name == "event" or bool(aura_info.get("limited")) or "limited" in aura_flags or "event" in aura_flags
-        bypass_class = aura_class_name in ("transcendent", "challenged", "challenged+")
-
-        # The embed itself comes from one function, so the customization
-        # preview shows exactly what Discord receives.
         built = self.build_aura_webhook_description(aura_name, rarity, biome_message)
-        description = built["description"]
-        color = built["color"]
-        current_utc_time = discord_timestamp()
         embed = {
-            "title": "⭐ Aura Detection ⭐",
-            "description": description,
-            "color": color,
-            "footer": {
-                "text": f"""EndSol Macro {current_ver}""",
-                "icon_url": icon_url
-            },
-            "timestamp": current_utc_time
+            "title": built["title"],
+            "description": built["description"],
+            "color": built["color"],
+            "footer": {"text": f"EndSol Macro {current_ver}", "icon_url": MACRO_FOOTER_ICON_URL},
+            "timestamp": discord_timestamp(),
         }
-
-        content = ""
-        should_ping = False
-        if is_event_aura:
-            should_ping = False  # event auras are never pinged
-        elif bypass_class:
-            # Transcendent / Challenged bypass the announce threshold, but
-            # they are the rarest rolls in the game and still respect the
-            # user's ping_minimum (e.g. Pixelation, 1 in 1,073,741,824).
-            should_ping = (rarity_value is not None and rarity_value >= ping_minimum)
-        elif always_send:
-            should_ping = True
-        elif rarity is not None and 'rarity_value' in locals() and rarity_value >= ping_minimum:
-            should_ping = True
-        if is_force_ping and not is_event_aura:
-            should_ping = True
-            
-        if should_ping:
-            aura_user_id = self.config.get("aura_user_id", "")
-            if aura_user_id:
-                content = webhook_mentions(aura_user_id)
-        mentions = webhook_allowed_mentions(content)
-        try:
-            if screenshot_path and os.path.exists(screenshot_path):
-                for webhook_url in urls:
-                    embed_copy = dict(embed)
-                    embed_copy["image"] = {"url": f"attachment://{os.path.basename(screenshot_path)}"}
-                    with open(screenshot_path, "rb") as image_file:
-                        files = {"file": (os.path.basename(screenshot_path), image_file, "image/png")}
-                        data = {"payload_json": json.dumps({"content": content, "embeds": [embed_copy], "allowed_mentions": mentions})}
-                        response = safe_post(webhook_url, data=data, files=files, timeout=15)
-                        if response is None:
-                            self.append_log(f"Delivery unconfirmed for {aura_name} screenshot")
-                        elif 200 <= response.status_code < 300:
-                            self.append_log(f"Aura webhook with screenshot sent for {aura_name}")
-                        else:
-                            self.append_log(f"Aura webhook rejected for {aura_name}: HTTP {response.status_code}")
-            else:
-                payload = {"content": content, "embeds": [embed], "allowed_mentions": mentions}
-                for webhook_url in urls:
-                    try:
-                        response = safe_post(webhook_url, json=payload, timeout=10)
-                        if response is None:
-                            self.append_log(f"Failed to send aura webhook: no response from Discord")
-                        else:
-                            response.raise_for_status()
-                            self.append_log(f"Aura webhook sent for {aura_name}")
-                    except requests.exceptions.RequestException as e:
-                        self.append_log(f"Failed to send aura webhook: {e}")
-        except Exception as e:
-            self.error_logging(e, "Error in send_aura_webhook")
+        for url in urls:
+            # Fandom hydration may have taken a while. Honour any newer choices.
+            if url not in self.get_webhook_list():
+                continue
+            decision = self._aura_alert(aura_name, rarity)
+            if not decision.report:
+                return
+            content = webhook_mentions(self.config.get("aura_user_id")) if decision.ping else ""
+            attachments = [("image", "aura.png", screenshot_path)] if screenshot_path and self.config.get("aura_detection_screenshot") else []
+            try:
+                self._post_alert_embed(url, content, embed, f"Aura: {aura_name}", attachments)
+            except Exception as error:
+                self.append_log(f"Could not send aura {aura_name}: {type(error).__name__}")
 
     def send_webhook_status_async(self, status, color=None):
         """Status embed on a worker thread.
@@ -1369,11 +1243,13 @@ class WebhookMixin:
             pass
 
     def send_webhook_status(self, status, color=None):
+        sent = 0
+        urls = []
         try:
             urls = self.get_webhook_list()
             if not urls:
                 self.append_log("Webhook URL is missing/not included in the config")
-                return
+                return _delivery()
             default_color = 3066993 if "started" in status.lower() else 15158332
             embed_color = color if color is not None else default_color
             icon_url = MACRO_FOOTER_ICON_URL
@@ -1401,15 +1277,18 @@ class WebhookMixin:
             }]
             for webhook_url in urls:
                 try:
-                    response = safe_post(webhook_url, json={"embeds": embeds}, timeout=8)
+                    response = safe_post(webhook_url, json={"embeds": embeds, "allowed_mentions": {"parse": []}}, timeout=8)
                     if response is None:
                         self.append_log("Failed to send webhook status: no response from Discord")
+                    elif 200 <= response.status_code < 300:
+                        sent += 1
                     else:
-                        response.raise_for_status()
-                except requests.exceptions.RequestException as e:
-                    self.append_log(f"Failed to send webhook status: {e}")
+                        self.append_log(f"Failed to send webhook status: HTTP {response.status_code}")
+                except Exception as e:
+                    self.append_log(f"Failed to send webhook status: {type(e).__name__}")
         except Exception as e:
             self.error_logging(e, "Error in webhook_status")
+        return _delivery(sent, len(urls))
 
     def send_macro_summary(self, last24h_seconds, reason_text="Macro stopped!"):
         try:
@@ -1437,7 +1316,9 @@ class WebhookMixin:
                     }
                 ]
             }
-            payload = {"embeds": [embed]}
+            if hasattr(self, "_recent_detection_fields"):
+                embed["fields"].extend(self._recent_detection_fields())
+            payload = {"embeds": [embed], "allowed_mentions": {"parse": []}}
             for webhook_url in urls:
                 try:
                     safe_post(webhook_url, json=payload, timeout=5)
@@ -1484,10 +1365,11 @@ class WebhookMixin:
                         response = safe_post(webhook_url, json=payload, timeout=10)
                     if response is None:
                         self.append_log("Delivery unconfirmed for Eden OCR webhook")
-                    else:
-                        response.raise_for_status()
+                    elif 200 <= response.status_code < 300:
                         self.append_log("Eden OCR webhook sent")
+                    else:
+                        self.append_log(f"Failed to send Eden OCR webhook: HTTP {response.status_code}")
                 except requests.exceptions.RequestException as e:
-                    self.append_log(f"Failed to send Eden OCR webhook: {e}")
+                    self.append_log(f"Failed to send Eden OCR webhook: {type(e).__name__}")
         except Exception as e:
             self.error_logging(e, "Error in send_eden_ocr_webhook")

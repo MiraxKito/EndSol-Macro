@@ -10,7 +10,7 @@ export interface AppConfig {
     biome_counts: Record<string, number>;
     merchant_counts?: Record<string, number>;
     enable_glitch_effect?: boolean;
-    custom_biome_overrides?: Record<string, { color: string; thumbnail_url: string }>;
+    custom_biome_overrides?: Record<string, { color?: string; thumbnail_url?: string }>;
     [key: string]: any;
 }
 
@@ -19,6 +19,7 @@ export type BiomeColorMap = Record<string, string>;
 interface ConfigContextType {
     config: AppConfig | null;
     refreshConfig: () => Promise<void>;
+    waitForSaves: () => Promise<boolean>;
     saveCalibration: (key: string, value: number[]) => Promise<void>;
     saveConfig: (newConfig: AppConfig) => Promise<void>;
     isLoading: boolean;
@@ -43,23 +44,31 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     const pending = useRef(0);
     const writeQueue = useRef<Promise<void>>(Promise.resolve());
     const [saveFailed, setSaveFailed] = useState(false);
+    const failed = useRef(false);
+    // A just-blurred field may still be saving when the user clicks Start,
+    // a test webhook, or a button that replaces the current profile.
+    const waitForSaves = useCallback(async () => {
+        while (pending.current) await writeQueue.current;
+        return !failed.current;
+    }, []);
     // Macro State
     const [isMacroRunning, setIsMacroRunningState] = useState(false);
     const [sessionDuration, setSessionDuration] = useState(0);
     const [lastStartTime, setLastStartTime] = useState<number | null>(null);
     const [biomeCatalog, setBiomeCatalog] = useState<BiomeCatalog>({});
 
+    const started = useRef<number | null>(null);
     const setMacroRunning = useCallback((running: boolean) => {
+        if (running === (started.current !== null)) return;
         setIsMacroRunningState(running);
-        if (running) {
-            setLastStartTime(Date.now());
-        } else {
-            if (lastStartTime) {
-                setSessionDuration(prev => prev + (Date.now() - lastStartTime));
-            }
-            setLastStartTime(null);
+        const now = Date.now();
+        if (!running && started.current !== null) {
+            const elapsed = Math.max(0, now - started.current);
+            setSessionDuration(prev => prev + elapsed);
         }
-    }, [lastStartTime]);
+        started.current = running ? now : null;
+        setLastStartTime(started.current);
+    }, []);
 
     useEffect(() => {
         // Wait for pywebview to be ready if it's not yet
@@ -126,7 +135,10 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
                     const secs = parseInt(parts[2], 10) || 0;
                     const ms = (hours * 3600 + mins * 60 + secs) * 1000;
                     setSessionDuration(ms);
-                    setLastStartTime(Date.now()); // Reset tick offset so it stays perfectly synced
+                    if (started.current !== null) {
+                        started.current = Date.now();
+                        setLastStartTime(started.current);
+                    }
                 }
             }
 
@@ -136,7 +148,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
             try {
                 const catalog = await window.pywebview.api.get_biome_catalog?.();
-                if (catalog && typeof catalog === "object") {
+                if (request === sequence.current && !pending.current && catalog && typeof catalog === "object") {
                     setBiomeCatalog(catalog);
                 }
             } catch (e) {
@@ -157,7 +169,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         const task = writeQueue.current.then(write);
         // Keep the queue usable after a failed edit. The original task still
         // rejects so callers don't display their success confirmation.
-        writeQueue.current = task.catch(() => { setSaveFailed(true); }).finally(() => {
+        writeQueue.current = task.catch(() => { failed.current = true; setSaveFailed(true); }).finally(() => {
             if (--pending.current === 0) void loadConfig();
         });
         return task;
@@ -184,7 +196,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
     return (
         <ConfigContext.Provider value={{
-            config, refreshConfig: loadConfig, saveCalibration, saveConfig, isLoading, error,
+            config, refreshConfig: loadConfig, waitForSaves, saveCalibration, saveConfig, isLoading, error,
             isMacroRunning, setMacroRunning, sessionDuration, lastStartTime,
             biomeCatalog, biomeColors: Object.fromEntries(Object.entries(biomeCatalog).map(([name, entry]) => [name, entry.color]))
         }}>
@@ -193,7 +205,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
                 {config?.panel_language === "ru"
                     ? "\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c \u043d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0443. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u043e\u0435 \u043c\u0435\u0441\u0442\u043e \u0438 \u0434\u043e\u0441\u0442\u0443\u043f \u043a \u043f\u0430\u043f\u043a\u0435 EndSol, \u0437\u0430\u0442\u0435\u043c \u043f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u0435 \u0438\u0437\u043c\u0435\u043d\u0435\u043d\u0438\u0435."
                     : "Could not save this setting. Check free disk space and access to the EndSol folder, then try the change again."}
-                <button type="button" className="btn" onClick={() => setSaveFailed(false)} style={{ marginLeft: 10 }}>OK</button>
+                <button type="button" className="btn" onClick={() => { failed.current = false; setSaveFailed(false); }} style={{ marginLeft: 10 }}>OK</button>
             </div>}
         </ConfigContext.Provider>
     );

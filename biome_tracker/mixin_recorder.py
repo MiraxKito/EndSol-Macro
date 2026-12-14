@@ -2,10 +2,14 @@ import os
 import time
 import json
 import threading
-import autoit
-import win32gui
-import keyboard
-import mouse
+import sys
+if sys.platform == "linux":
+    from ports.linux.inputs import autoit, win32gui, keyboard, mouse
+else:
+    import autoit
+    import win32gui
+    import keyboard
+    import mouse
 
 from .coordinates import get_client_rect_screen, valid_client_point
 

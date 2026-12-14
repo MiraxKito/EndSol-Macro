@@ -1,14 +1,20 @@
-from collections import deque
 from io import BytesIO
+from pathlib import Path
+import os
+import subprocess
 import re
+import sys
+import threading
+import time
 
 from .field_input import select_field_text
 from .defaults import DEFAULT_CONFIG
-from .diagnostics import redact_log
+from .diagnostics import read_session_tail, redact_log
 
 from .base_support import *
 
 REMOTE_LOG_DEFAULT_LINES = 30
+SHUTDOWN_GRACE_SECONDS = 20
 
 class RemoteMixin:
     # Live state for the panel: True while the Discord gateway is connected.
@@ -20,8 +26,9 @@ class RemoteMixin:
         "idle": ("enable_idle_mode", "Idle mode - pause scheduled game actions"),
         "potion": ("enable_potion_crafting", "Potion crafting - crafts potions on a schedule"),
         "reconnect": ("auto_reconnect", "Auto reconnect - rejoins the server after a disconnect"),
-        "aura": ("enable_aura_detection", "Aura detection - announces every rolled aura"),
-        "record": ("enable_aura_record", "Aura recording - saves rolled auras to a file"),
+        "scheduled_rejoin": ("scheduled_rejoin_enabled", "Scheduled rejoin - use the interval or daily time set in the panel"),
+        "aura": ("enable_aura_detection", "Aura alerts - send rolls that match your settings"),
+        "record": ("enable_aura_record", "Aura recording - press the configured clip shortcut"),
         "obby": ("enable_obby_path", "Obby path - plays the obby route"),
         "autopop_glitched": ("auto_pop_glitched", "Auto-pop the buffs in Glitched"),
         "autopop_cyberspace": ("auto_pop_cyberspace", "Auto-pop the buffs in Cyberspace"),
@@ -47,6 +54,7 @@ class RemoteMixin:
         "jake_interval": ("jake_craft_interval_min", "Jake craft interval (minutes)", 1, 1440, 0),
         "idle_timeout": ("auto_start_idle_minutes", "Idle timeout (minutes)", 1, 1440, 0),
         "fishing_speed": ("fishing_playback_multiplier", "Fishing path multiplier", 1, 2, 2),
+        "rejoin_interval": ("scheduled_rejoin_minutes", "Scheduled rejoin interval (minutes)", 30, 720, 0),
     }
 
     def remote_settings_help(self) -> str:
@@ -96,6 +104,11 @@ class RemoteMixin:
         except Exception as exc:
             self.error_logging(exc, "Could not save a remote setting.")
             return False, "Could not save the setting."
+        if key == "scheduled_rejoin_minutes":
+            if self.config.get("scheduled_rejoin_mode") == "daily":
+                return True, f"Saved {amount} min. Daily time is still selected in the panel."
+            if not self.config.get("scheduled_rejoin_enabled"):
+                return True, f"Saved {amount} min. Use /toggle scheduled_rejoin on to start."
         return True, f"{name} is now {amount}."
 
     def remote_feature_list(self) -> list[tuple[str, str, bool]]:
@@ -170,20 +183,14 @@ class RemoteMixin:
         return True, f"{wanted} is now {'ON' if new else 'OFF'}"
 
     def remote_log_tail(self, count=REMOTE_LOG_DEFAULT_LINES):
-        """The last lines of the macro log, newest last."""
+        from .config import APPDATA_BASE
+
+        count = max(1, min(80, int(count)))
         try:
-            from .config import APPDATA_BASE
-            path = os.path.join(APPDATA_BASE, "logs", "macro_logs.txt")
-            if not os.path.exists(path):
-                return []
-            with open(path, "r", encoding="utf-8", errors="ignore") as fh:
-                return list(deque((redact_log(line.rstrip("\r\n")) for line in fh if line.strip()), maxlen=count))
-        except Exception:
-            try:
-                log = list(getattr(self, "logs", []) or [])
-                return [redact_log(ln) for ln in log[-count:]]
-            except Exception:
-                return []
+            return read_session_tail(Path(APPDATA_BASE) / "logs" / "macro_logs.txt", count, max_lines=80)
+        except OSError:
+            log = list(getattr(self, "logs", None) or [])
+            return [redact_log(line) for line in log[-count:]]
 
     def remote_daily_stats(self):
         """The counters the macro collects during the day."""
@@ -199,245 +206,255 @@ class RemoteMixin:
                     continue
                 if key == "playtime_seconds":
                     try:
-                        out["Playtime"] = str(datetime.timedelta(seconds=int(value or 0)))
+                        out["Playtime"] = str(timedelta(seconds=int(value or 0)))
                     except Exception:
                         out["Playtime"] = str(value)
                     continue
                 out[str(key).replace("_", " ").title()] = value
+            from .mixin_extras import detection_rows
+            for key, title in (("biomes", "By biome"), ("merchants", "By merchant")):
+                rows, _ = detection_rows([entry], key)
+                if rows:
+                    out[title] = " · ".join(rows)
             return out
         except Exception:
             return {}
 
+    _remote_lifecycle_lock = threading.RLock()
+
+    def _remote_owner(self):
+        owner = str(self.config.get("remote_allowed_user_id") or "").strip()
+        return owner if re.fullmatch(r"[1-9][0-9]{0,19}", owner) else ""
+
+    def _remote_connected_session(self, owner, token, stop_event):
+        return bool(
+            owner and not getattr(self, "_spot_fishing_active", False)
+            and self.config.get("remote_access_enabled") is True
+            and self._remote_owner() == owner and self.remote_worker_running
+            and self._remote_stop_event is stop_event and not stop_event.is_set()
+            and self.remote_bot_token_var.get().strip() == token
+        )
+
+    def _remote_waiting(self):
+        return any(getattr(self, flag, False) for flag in (
+            "reconnecting_state", "_offline_watch_active", "_reconnect_in_progress",
+            "_scheduled_rejoin_requested", "_fishing_rejoin_requested", "_remote_rejoin_requested",
+        ))
+
     def get_remote_bot_status(self):
-        """Status for the React panel: running now / enabled in config."""
+        thread = getattr(self, "remote_bot_thread", None)
+        alive = bool(thread and thread.is_alive() and self.remote_worker_running)
         return {
-            "running": bool(getattr(self, "_remote_bot_running", False)
-                            and getattr(self, "remote_bot_thread", None)
-                            and self.remote_bot_thread.is_alive()),
-            "enabled": bool((getattr(self, "config", {}) or {}).get("remote_access_enabled", False)),
+            "running": alive and self._remote_bot_running,
+            "enabled": self.config.get("remote_access_enabled") is True,
+            "connecting": alive and not self._remote_bot_running,
+            "servers": getattr(self, "_remote_sync_count", 0) if alive else 0,
+            "status": getattr(self, "_remote_sync_status", ""),
         }
 
     def restart_remote_bot(self):
-        """Explicit stop-then-start so the panel button gives a fresh session
-        even when the old thread is stuck in a reconnect wait."""
-        try:
+        with self._remote_lifecycle_lock:
             self.stop_remote_bot()
-            thread = getattr(self, "remote_bot_thread", None)
-            if thread and thread.is_alive():
-                thread.join(timeout=6)
-        except Exception:
-            pass
-        self.start_remote_bot()
-        alive = bool(getattr(self, "remote_bot_thread", None) and self.remote_bot_thread.is_alive())
-        return {"success": True, "running": alive}
+            return self.start_remote_bot()
 
     def _remote_access_toggle(self):
-        self.save_config()
-        if self.remote_access_var.get():
-            try:
-                token = self.remote_bot_token_var.get().strip()
-                if token:
-                    self.start_remote_bot()
-            except Exception:
-                pass
+        if self.config.get("remote_access_enabled") is True:
+            self.start_remote_bot()
         else:
-            try:
-                self.stop_remote_bot()
-            except Exception:
-                pass
+            self.stop_remote_bot()
 
     def start_remote_bot(self):
-        if getattr(self, "remote_bot_thread", None) and self.remote_bot_thread and self.remote_bot_thread.is_alive():
-            return
-        token = self.remote_bot_token_var.get().strip()
-        if not token:
-            try:
-                messagebox.showwarning("Remote Access", "Please enter a bot token first.")
-            except Exception:
-                print("[Remote] No bot token provided.")
-            return
-        try:
-            if not self.remote_allowed_user_id_var.get().strip():
-                warn = ("[Remote] No allowed Discord user ID set - "
-                        "ALL bot commands will be rejected until it is configured.")
-                print(warn)
-                self.append_log(warn)
-        except Exception:
-            pass
-        self.remote_worker_running = True
-        self._remote_stop_event = threading.Event()
-        self.remote_bot_thread = threading.Thread(target=self._remote_bot_thread_func, daemon=True)
-        self.remote_bot_thread.start()
-        print("[Remote] Bot thread started.")
-        self.save_config()
-
+        with self._remote_lifecycle_lock:
+            if getattr(self, "_spot_fishing_active", False):
+                return {"success": False, "reason": "Remote Access is paused while Fishing on the spot is running."}
+            if self.config.get("remote_access_enabled") is not True:
+                return {"success": False, "reason": "Remote access is off."}
+            token = str(self.config.get("remote_bot_token") or "").strip()
+            if not token or "://" in token or any(char.isspace() for char in token) or not self._remote_owner():
+                return {"success": False, "reason": "Enter a bot token and your Discord user ID first."}
+            thread = getattr(self, "remote_bot_thread", None)
+            if thread and thread.is_alive():
+                if not self.remote_worker_running:
+                    return {"success": False, "reason": "The last session is still closing. Try again shortly."}
+                return {"success": True, **self.get_remote_bot_status()}
+            self._remote_bot_running = False
+            self._remote_sync_count = 0
+            self._remote_sync_status = ""
+            self.remote_worker_running = True
+            self._remote_stop_event = threading.Event()
+            self.remote_bot_thread = threading.Thread(target=self._remote_bot_thread_func, name="DiscordRemote", daemon=True)
+            self.remote_bot_thread.start()
+            return {"success": True, **self.get_remote_bot_status()}
 
     def stop_remote_bot(self):
-        try:
+        with self._remote_lifecycle_lock:
             self.remote_worker_running = False
             self._remote_bot_running = False
             event = getattr(self, "_remote_stop_event", None)
             if event is not None:
                 event.set()
-            if getattr(self, "remote_bot_obj", None):
+            # Disconnect on the bot's own loop. Cancelling login also interrupts a stalled connection.
+            loop = getattr(self, "_remote_loop", None)
+            task = getattr(self, "_remote_login_task", None)
+            if task and loop and not loop.is_closed():
                 try:
-                    import asyncio
-                    bot_loop = getattr(self.remote_bot_obj, "loop", None)
-                    if bot_loop and bot_loop.is_running():
-                        # wait for the close, otherwise the loop is torn down
-                        # with the task still pending ("Task was destroyed")
-                        fut = asyncio.run_coroutine_threadsafe(self.remote_bot_obj.close(), bot_loop)
-                        try:
-                            fut.result(timeout=15)
-                        except Exception:
-                            pass
-                    else:
-                        loop = asyncio.new_event_loop()
-                        asyncio.set_event_loop(loop)
-                        loop.run_until_complete(self.remote_bot_obj.close())
-                        loop.close()
-                except Exception:
+                    loop.call_soon_threadsafe(task.cancel)
+                except RuntimeError:
                     pass
-            self.remote_bot_obj = None
-            try:
-                self.remote_status_label.config(text="Bot: stopped")
-            except Exception:
-                pass
-            # wait for the bot thread to finish its shutdown, otherwise it is
-            # still alive while the panel already says "stopped"
             thread = getattr(self, "remote_bot_thread", None)
             if thread and thread.is_alive() and thread is not threading.current_thread():
-                thread.join(timeout=6)
-        except Exception:
-            pass
+                thread.join(timeout=5)
 
     def _remote_bot_thread_func(self):
+        loop = bot = None
         try:
             token = self.remote_bot_token_var.get().strip()
+            owner = self._remote_owner()
             stop_event = self._remote_stop_event
+            if not token or not self._remote_connected_session(owner, token, stop_event):
+                return
             import asyncio
             import discord
             from discord import app_commands
 
-            # Built for discord.py 2.x (app commands / Interaction API).
-            # A thin Client subclass keeps the original slash-command surface
-            # (/start, /stop, /status, ...) and syncs it with Discord once
-            # per login. No message-content or member intents are needed.
             loop = asyncio.new_event_loop()
+            self._remote_loop = loop
             asyncio.set_event_loop(loop)
-            intents = discord.Intents.default()
+            intents = discord.Intents.none()
+            intents.guilds = True
+            result_tasks = set()
+            registered = set()
+            syncing = asyncio.Lock()
+            shutdown_ticket = None
+
+            def active():
+                return self._remote_connected_session(owner, token, stop_event)
 
             class _RemoteBot(discord.Client):
-                def __init__(self, intents):
-                    super().__init__(intents=intents)
-                    # Plain Client has no built-in command tree — create it
-                    # explicitly (unlike commands.Bot, which auto-creates one).
+                def __init__(self):
+                    super().__init__(intents=intents, allowed_mentions=discord.AllowedMentions.none())
                     self.tree = app_commands.CommandTree(self)
 
-                async def setup_hook(self):
-                    try:
-                        # Commands are registered PER-GUILD in on_ready (they
-                        # appear instantly there). A global tree.sync() here
-                        # would ALSO publish the same commands globally, so
-                        # every server would show each command TWICE (global +
-                        # guild copy). Instead, purge any stale global
-                        # commands that older versions registered, then keep
-                        # the tree local-only.
-                        try:
-                            saved = list(self.tree.get_commands(guild=None))
-                            # discord.py >= 2.7 made `guild` a REQUIRED
-                            # keyword for clear_commands (omit it and the
-                            # whole purge is skipped with a TypeError).
-                            self.tree.clear_commands(guild=None)
-                            await self.tree.sync()  # empty global set -> Discord deletes stale globals
-                            for cmd in saved:
-                                try:
-                                    self.tree.add_command(cmd)
-                                except Exception:
-                                    pass
-                            if saved:
-                                purged_msg = (f"[Remote] Purged {len(saved)} stale global command(s); "
-                                              f"commands are registered per-server from now on.")
-                            else:
-                                purged_msg = "[Remote] No stale global commands found — registration is per-server only."
-                            print(purged_msg)
-                            try:
-                                self.append_log(purged_msg)
-                            except Exception:
-                                pass
-                        except Exception as e:
-                            cleanup_msg = f"[Remote] Global command cleanup skipped: {e}"
-                            print(cleanup_msg)
-                            try:
-                                self.append_log(cleanup_msg)
-                            except Exception:
-                                pass
-                        return True
-                    except Exception as e:
-                        print(f"[Remote] Failed to prepare command sync: {e}")
-                        return False
-
-            bot = _RemoteBot(intents=intents)
+            bot = _RemoteBot()
             self.remote_bot_obj = bot
+
+            def ours(commands):
+                names = {command.name for command in commands}
+                own = {command.name for command in bot.tree.get_commands()}
+                return ({"close_roblox_and_stop_macro", "reroll_quest"} <= names <= own
+                        and all(command.type == discord.AppCommandType.chat_input for command in commands))
+
+            async def sync_guild(guild):
+                async with syncing:
+                    if not active() or guild.id in registered:
+                        return
+                    try:
+                        # Guild sync replaces the whole command list, not just commands with matching names.
+                        existing = await bot.tree.fetch_commands(guild=guild)
+                        if existing and not ours(existing):
+                            self._remote_sync_status = "shared"
+                            self.append_log("[Remote] Other commands found. Use a separate Discord application for EndSol.")
+                            return
+                        if not active():
+                            return
+                        bot.tree.copy_global_to(guild=guild)
+                        await bot.tree.sync(guild=guild)
+                        registered.add(guild.id)
+                        self._remote_sync_count = len(registered)
+                    except Exception as error:
+                        self._remote_sync_status = "sync_error"
+                        self.append_log(f"[Remote] Could not register commands ({type(error).__name__}). Check applications.commands.")
 
             @bot.event
             async def on_ready():
+                if not active():
+                    return
                 self._remote_bot_running = True
-                # Global command sync (setup_hook) can take up to an hour to
-                # propagate. Per-guild sync makes the commands appear
-                # instantly in every server the bot is a member of.
-                guild_count = 0
-                try:
-                    for guild in bot.guilds:
-                        try:
-                            bot.tree.copy_global_to(guild=guild)
-                            await bot.tree.sync(guild=guild)
-                            guild_count += 1
-                        except Exception:
-                            pass
-                except Exception:
-                    pass
-                guild_note = (f"instant-synced in {guild_count} server(s)"
-                              if guild_count
-                              else "no guilds visible yet — if the bot is in your server, re-invite it with the 'applications.commands' scope")
-                success_msg = f"[Remote] Bot online as {bot.user} — slash commands synced, {guild_note} (discord.py {discord.__version__})"
-                self.append_log(success_msg)
+                self._remote_sync_status = "syncing"
+                guilds = tuple(bot.guilds)
+                registered.intersection_update(guild.id for guild in guilds)
+                for guild in guilds:
+                    await sync_guild(guild)
+                self._remote_sync_count = len(registered)
+                if self._remote_sync_status == "syncing":
+                    self._remote_sync_status = "ready" if registered else "no_guild"
+                self.append_log(f"[Remote] Online. Commands available on {len(registered)} of {len(guilds)} server(s).")
+                # Only retire legacy global copies once every local guild has commands.
+                if active() and registered and len(registered) == len(guilds):
+                    try:
+                        old = await bot.tree.fetch_commands()
+                        if old and ours(old):
+                            for command in old:
+                                if not active():
+                                    break
+                                await command.delete()
+                    except Exception as error:
+                        self.append_log(f"[Remote] Could not check legacy commands ({type(error).__name__}).")
+
+            @bot.event
+            async def on_guild_join(guild):
+                await sync_guild(guild)
+                if guild.id in registered:
+                    self._remote_sync_status = "ready"
+
+            @bot.event
+            async def on_guild_remove(guild):
+                registered.discard(guild.id)
+                self._remote_sync_count = len(registered)
+                if not registered:
+                    self._remote_sync_status = "no_guild"
 
             @bot.event
             async def on_disconnect():
+                nonlocal shutdown_ticket
+                shutdown_ticket = None
                 self._remote_bot_running = False
 
             @bot.event
             async def on_resumed():
-                self._remote_bot_running = True
+                self._remote_bot_running = active()
 
             def _check_auth(ctx):
-                user = getattr(ctx, "user", None) or getattr(ctx, "author", None)
-                user_id = getattr(user, "id", None)
-                allowed_id = str(self.config.get("remote_allowed_user_id") or "").strip()
-                return bool(user_id and str(user_id) == allowed_id)
+                user = getattr(ctx, "user", None)
+                return (active() and not getattr(user, "bot", False)
+                        and str(getattr(user, "id", None)) == owner)
 
-            async def _safe_respond(ctx, content, ephemeral=False, embed=None):
+            async def _reply(ctx, embed, *, file=None, edit=False):
                 try:
-                    if ctx.response.is_done():
-                        await ctx.followup.send(content, embed=embed, ephemeral=ephemeral)
+                    if edit:
+                        kwargs = {"attachments": [file]} if file else {}
+                        await ctx.edit_original_response(embed=embed, **kwargs)
                     else:
-                        await ctx.response.send_message(content, embed=embed, ephemeral=ephemeral)
-                except Exception:
-                    try:
-                        await ctx.followup.send(content, embed=embed, ephemeral=ephemeral)
-                    except Exception:
-                        pass
+                        await ctx.response.send_message(embed=embed, ephemeral=True)
+                except Exception as error:
+                    self.append_log(f"[Remote] Discord reply failed ({type(error).__name__}).")
+                    if edit and _check_auth(ctx):
+                        try:
+                            if file:
+                                file.reset()
+                            kwargs = {"file": file} if file else {}
+                            await ctx.followup.send(embed=embed, ephemeral=True, **kwargs)
+                        except Exception as retry:
+                            self.append_log(f"[Remote] Follow-up failed ({type(retry).__name__}).")
 
-            async def _notice(ctx, title, text, color=0x5865F2, ephemeral=False):
-                """Everything the bot says goes out as an embed, plain text
-                looks broken next to the rest."""
-                embed = discord.Embed(title=title, description=str(text)[:4000], color=color)
-                await _safe_respond(ctx, None, embed=embed, ephemeral=ephemeral)
+            async def _notice(ctx, title, text, color=0x5865F2, *, edit=False):
+                await _reply(ctx, discord.Embed(title=title, description=str(text)[:3900], color=color), edit=edit)
+
+            async def _authorized(ctx):
+                if _check_auth(ctx):
+                    return True
+                await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000)
+                return False
+
+            @bot.tree.error
+            async def command_error(ctx: discord.Interaction, error: app_commands.AppCommandError):
+                self.append_log(f"[Remote] Command failed ({type(error).__name__}).")
+                if _check_auth(ctx):
+                    await _notice(ctx, "Command failed", "Check the macro log for details.", 0xE67E22,
+                                  edit=ctx.response.is_done())
 
             async def _submit(ctx, name, action, priority=3, *, coalesce=False, control=False):
-                if not _check_auth(ctx):
-                    await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                if not await _authorized(ctx):
                     return
 
                 result_style = {
@@ -449,18 +466,21 @@ class RemoteMixin:
                     "pending": ("Command still pending", 0xE67E22),
                 }
 
-                offline = getattr(self, "_offline_watch_active", False)
-                waiting = self.reconnecting_state or offline
-                if control and (not self.detection_running or (name == "stop" and waiting)):
+                if control and (not self.detection_running or (name == "stop" and self._remote_waiting())):
                     await ctx.response.defer(ephemeral=True)
+                    if not _check_auth(ctx):
+                        await _notice(ctx, "Command not run", "The remote session changed.", edit=True)
+                        return
                     try:
-                        result = await asyncio.to_thread(action)
+                        result = await asyncio.to_thread(lambda: action() if active() else False)
                         status, message = self._remote_command_result(name, result)
                     except Exception as exc:
                         self.error_logging(exc, f"Remote Control: {name}")
                         status, message = "error", "The command failed. See /logs for details."
+                    if not _check_auth(ctx):
+                        status, message = "cancelled", "The remote session changed."
                     title, color = result_style[status]
-                    await _notice(ctx, title, message, color, ephemeral=True)
+                    await _notice(ctx, title, message, color, edit=True)
                     return
 
                 result_loop = asyncio.get_running_loop()
@@ -473,13 +493,13 @@ class RemoteMixin:
                     try:
                         result_loop.call_soon_threadsafe(resolve)
                     except RuntimeError:
-                        pass  # The bot was shut down while the macro was running.
+                        pass  # The session ended before the action finished.
 
                 ok, message = self._schedule_remote_action(
                     name, action, priority=priority, coalesce=coalesce, requires_game=not control, on_result=deliver,
                 )
                 await _notice(ctx, "Command queued" if ok else "Command unavailable", message,
-                              0x00AAFF if ok else 0xFFAA00, ephemeral=True)
+                              0x00AAFF if ok else 0xFFAA00)
                 if not ok:
                     result_future.cancel()
                     return
@@ -488,27 +508,48 @@ class RemoteMixin:
                     try:
                         status, detail = await asyncio.wait_for(result_future, timeout=14 * 60)
                     except asyncio.TimeoutError:
-                        status, detail = "pending", "No result yet. Check /logs for the eventual outcome."
+                        status, detail = "pending", "This reply is expiring. Check /logs for the result."
                     if not _check_auth(ctx):
-                        status, detail = "cancelled", "The remote owner changed before the result could be shown."
+                        status, detail = "cancelled", "The remote session changed."
                     title, color = result_style[status]
-                    embed = discord.Embed(title=title, description=f"/{name.replace(':', ' ')}: {detail}"[:4000], color=color)
+                    await _notice(ctx, title, f"/{name.replace(':', ' ')}: {detail}", color, edit=True)
+
+                task = asyncio.create_task(show_result())
+                result_tasks.add(task)
+                task.add_done_callback(result_tasks.discard)
+
+            async def details(ctx, embed, text, filename, *, edit=False):
+                if not _check_auth(ctx):
+                    if edit:
+                        await _notice(ctx, "Command not run", "The remote session changed.", edit=True)
+                    return
+                if len(text.encode("utf-16-le")) // 2 <= 3800:
+                    embed.description = text
+                    await _reply(ctx, embed, edit=edit)
+                else:
+                    if not edit:
+                        await ctx.response.defer(ephemeral=True)
+                    if not _check_auth(ctx):
+                        await _notice(ctx, "Command not run", "The remote session changed.", edit=True)
+                        return
+                    embed.description = "Full details attached."
+                    file = discord.File(BytesIO(text.encode("utf-8")), filename=filename)
                     try:
-                        await ctx.edit_original_response(embed=embed)
-                    except Exception:
-                        self.append_log(f"[Remote] Could not update Discord with the result of {name}.")
+                        await _reply(ctx, embed, file=file, edit=True)
+                    finally:
+                        file.close()
 
-                # The worker may finish immediately or only at a fishing boundary.
-                # Keep the initial reply first and edit it from the Discord loop.
-                asyncio.create_task(show_result())
+            def counts():
+                rows = [(str(name), value) for name, value in dict(getattr(self, "biome_counts", {}) or {}).items()
+                        if isinstance(value, (int, float)) and value > 0]
+                rows.sort(key=lambda pair: pair[1], reverse=True)
+                return "**Biome counts**\n" + ("\n".join(f"{key.title()}: {value}" for key, value in rows) or "None yet.")
 
-            @bot.tree.command(name="start", description="Start the macro (biome detection)")
+            @bot.tree.command(name="start", description="Start the macro")
             async def start_macro(ctx: discord.Interaction):
                 if self.detection_running:
-                    if _check_auth(ctx):
-                        await _notice(ctx, "Macro already running", "The macro is already running.", ephemeral=True)
-                    else:
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                    if await _authorized(ctx):
+                        await _notice(ctx, "Macro already running", "The macro is already running.")
                     return
                 await _submit(ctx, "start", lambda: self._remote_control("start"), control=True)
 
@@ -518,188 +559,110 @@ class RemoteMixin:
 
             @bot.tree.command(name="status", description="Show current macro status")
             async def status_macro(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    
-                    is_running = getattr(self, "detection_running", False)
-                    status_text = "🟢 Running" if is_running else "🔴 Stopped"
-                    current_biome = getattr(self, "current_biome", "Unknown") or "None"
-                    
-                    session_time = "0:00:00"
-                    if is_running and getattr(self, "start_time", None):
-                        import datetime as dt
-                        now = dt.datetime.now()
-                        elapsed = int((now - self.start_time).total_seconds()) + getattr(self, "saved_session", 0)
-                        session_time = str(dt.timedelta(seconds=elapsed))
-                    else:
-                        import datetime as dt
-                        session_time = str(dt.timedelta(seconds=getattr(self, "saved_session", 0))) if hasattr(self, "saved_session") else "0:00:00"
-
-                    fishing_mode = "✅ On" if self.config.get("fishing_mode", False) else "❌ Off"
-                    
-                    embed = discord.Embed(title="== Macro Status ==", color=0x00AAFF)
-                    embed.add_field(name="Status", value=status_text, inline=True)
-                    embed.add_field(name="Current Biome", value=current_biome, inline=True)
-                    embed.add_field(name="Session Time", value=session_time, inline=True)
-                    embed.add_field(name="Fishing Mode", value=fishing_mode, inline=True)
-
-                    biome_counts = getattr(self, "biome_counts", {})
-                    valid_counts = {k: v for k, v in biome_counts.items() if v > 0}
-                    if valid_counts:
-                        items = sorted(valid_counts.items(), key=lambda x: x[1], reverse=True)
-                        lines = []
-                        for i in range(0, len(items), 2):
-                            left_k, left_v = items[i]
-                            left_str = f"{left_k.title():<11}: {left_v:<5}"
-                            if i + 1 < len(items):
-                                right_k, right_v = items[i+1]
-                                right_str = f" |  {right_k.title():<11}: {right_v}"
-                            else:
-                                right_str = ""
-                            lines.append(f"{left_str}{right_str}")
-                        counts_str = "```yaml\n" + "\n".join(lines) + "\n```"
-                        embed.add_field(name="Biome Counts", value=counts_str, inline=False)
-                    else:
-                        embed.add_field(name="Biome Counts", value="```\nNone yet.\n```", inline=False)
-                    
-                    try:
-                        from biome_tracker.base_support import current_version
-                        embed.set_footer(text=f"EndSol Macro {current_version}")
-                    except Exception:
-                        pass
-                        
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    pass
+                if not await _authorized(ctx):
+                    return
+                running = self.detection_running
+                state = "Reconnecting" if self._remote_waiting() else "Running" if running else "Stopped"
+                elapsed = int(getattr(self, "saved_session", 0) or 0)
+                start = getattr(self, "start_time", None)
+                if running and start:
+                    elapsed += max(0, int((datetime.now(start.tzinfo) - start).total_seconds()))
+                embed = discord.Embed(title="Macro status", color=0x00AAFF)
+                embed.add_field(name="Status", value=state)
+                embed.add_field(name="Current biome", value=str(getattr(self, "current_biome", "") or "None")[:200])
+                embed.add_field(name="Session time", value=str(timedelta(seconds=elapsed)))
+                embed.add_field(name="Fishing mode", value="On" if self.config.get("fishing_mode") else "Off")
+                embed.set_footer(text=f"EndSol Macro {current_ver}")
+                await details(ctx, embed, counts(), "biomes.txt")
 
             @bot.tree.command(name="toggle", description="Turn a macro feature on or off (run without a name to see the list)")
+            @app_commands.choices(state=[app_commands.Choice(name=value, value=value) for value in ("on", "off", "toggle")])
             async def toggle_feature(ctx: discord.Interaction, feature: str = "", state: str = "toggle"):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    # No name -> show every switchable feature with its state.
-                    if not str(feature or "").strip():
-                        embed = discord.Embed(
-                            title="== Switchable Features ==",
-                            description=(
-                                "Use `/toggle <name> [on|off]` to change one.\n"
-                                "Without `on`/`off` the switch flips.\n\n"
-                                + self.remote_feature_help()
-                            ),
-                            color=0x5865F2,
-                        )
-                        await ctx.response.send_message(embed=embed)
-                        return
-                    values = {
-                        "toggle": None, "": None,
-                        "on": True, "true": True, "1": True, "yes": True, "enable": True, "enabled": True,
-                        "off": False, "false": False, "0": False, "no": False, "disable": False, "disabled": False,
-                    }
-                    key = str(feature).strip().lower()
-                    requested = str(state).strip().lower()
-                    if key not in self.REMOTE_TOGGLE_FEATURES or requested not in values:
-                        await _notice(ctx, "Feature switch", "Use /toggle to list features, then choose on, off or toggle.",
-                                      0xFFAA00, ephemeral=True)
-                        return
-                    await _submit(ctx, "toggle", lambda: self.remote_set_feature(key, values[requested]), control=True)
-                except Exception:
-                    pass
+                if not await _authorized(ctx):
+                    return
+                key = str(feature or "").strip().lower()
+                if not key:
+                    await _notice(ctx, "Switchable features", "Use `/toggle <name> [on|off]` to change one.\n"
+                                  "Without a state the switch flips.\n\n" + self.remote_feature_help())
+                    return
+                values = {
+                    "toggle": None, "": None,
+                    "on": True, "true": True, "1": True, "yes": True, "enable": True, "enabled": True,
+                    "off": False, "false": False, "0": False, "no": False, "disable": False, "disabled": False,
+                }
+                requested = str(state).strip().lower()
+                if key not in self.REMOTE_TOGGLE_FEATURES or requested not in values:
+                    await _notice(ctx, "Feature switch", "Use /toggle to list features, then choose on, off or toggle.", 0xFFAA00)
+                    return
+                await _submit(ctx, "toggle", lambda: self.remote_set_feature(key, values[requested]), control=True)
 
             @bot.tree.command(name="set", description="List, read or change supported macro settings")
             async def set_value(ctx: discord.Interaction, setting: str = "", value: str = ""):
-                if not _check_auth(ctx):
-                    await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+                if not await _authorized(ctx):
                     return
                 name = str(setting).strip().lower()
                 raw = str(value).strip()
                 if not name:
                     await _notice(ctx, "Macro settings",
                                   "Use `/set setting:<name> value:<number>` to change a setting.\n\n"
-                                  + self.remote_settings_help(), ephemeral=True)
+                                  + self.remote_settings_help())
                     return
                 try:
                     _, current = self.remote_setting_value(name, raw or None)
                 except ValueError as exc:
-                    await _notice(ctx, "Setting unavailable", str(exc), 0xFFAA00, ephemeral=True)
+                    await _notice(ctx, "Setting unavailable", str(exc), 0xFFAA00)
                     return
                 if not raw:
-                    await _notice(ctx, "Macro setting", f"{name}: {current}", ephemeral=True)
+                    await _notice(ctx, "Macro setting", f"{name}: {current}")
                     return
                 await _submit(ctx, "set", lambda: self.remote_set_value(name, raw), control=True)
 
             @bot.tree.command(name="logs", description="Send the last lines of the macro log")
             async def show_logs(ctx: discord.Interaction, lines: str = str(REMOTE_LOG_DEFAULT_LINES)):
+                if not await _authorized(ctx):
+                    return
+                await ctx.response.defer(ephemeral=True)
                 try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    try:
-                        count = max(1, min(80, int(str(lines).strip() or REMOTE_LOG_DEFAULT_LINES)))
-                    except (TypeError, ValueError):
-                        count = REMOTE_LOG_DEFAULT_LINES
-                    tail = self.remote_log_tail(count)
-                    embed = discord.Embed(title=f"== Macro Log (last {len(tail)} lines) ==", color=0x5865F2)
-                    body = "\n".join(tail) if tail else "The log is empty."
-                    if len(body) > 3800:
-                        embed.description = "The requested lines are attached."
-                        file = discord.File(BytesIO(body.encode("utf-8")), filename="macro-log.txt")
-                        await ctx.response.send_message(embed=embed, file=file, ephemeral=True)
-                    else:
-                        embed.description = "```\n" + body + "\n```"
-                        await ctx.response.send_message(embed=embed, ephemeral=True)
-                except Exception:
-                    pass
+                    count = max(1, min(80, int(str(lines).strip() or REMOTE_LOG_DEFAULT_LINES)))
+                except (TypeError, ValueError):
+                    count = REMOTE_LOG_DEFAULT_LINES
+                tail = await asyncio.to_thread(self.remote_log_tail, count)
+                embed = discord.Embed(title=f"Macro log · {len(tail)} lines", color=0x5865F2)
+                body = "\n".join(tail) if tail else "The log is empty."
+                if len(body.encode("utf-16-le")) // 2 <= 3790:
+                    body = "```\n" + body.replace("```", "'''") + "\n```"
+                await details(ctx, embed, body, "macro-log.txt", edit=True)
 
             @bot.tree.command(name="biome", description="Show the current biome and what was rolled")
             async def biome_info(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    embed = discord.Embed(title="== Current Biome ==", color=0x00AAFF)
-                    embed.add_field(name="Biome", value=str(getattr(self, "current_biome", "None") or "None"), inline=True)
-                    last = getattr(self, "last_aura_found", "") or "None yet"
-                    embed.add_field(name="Last Aura", value=str(last), inline=True)
-                    running = getattr(self, "detection_running", False)
-                    embed.add_field(name="Macro", value="Running" if running else "Stopped", inline=True)
-                    counts = {k: v for k, v in (getattr(self, "biome_counts", {}) or {}).items() if v}
-                    if counts:
-                        rows = sorted(counts.items(), key=lambda x: x[1], reverse=True)
-                        lines = [f"{k.title()}: {v}" for k, v in rows]
-                        body = "\n".join(lines)
-                        if len(body) > 1000:
-                            body = body[:1000] + "…"
-                        embed.add_field(
-                            name=f"Biome Counts ({len(rows)})",
-                            value=body,
-                            inline=False,
-                        )
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    pass
+                if not await _authorized(ctx):
+                    return
+                from .aura_alerts import listed
+                embed = discord.Embed(title="Current biome", color=0x00AAFF)
+                embed.add_field(name="Biome", value=str(getattr(self, "current_biome", "") or "None")[:200])
+                last = getattr(self, "last_aura_found", None)
+                info = {}
+                if last and getattr(self, "auras_data", None):
+                    from .aura_lookup import aura_snapshot, aura_row
+                    data, indices = aura_snapshot(self)
+                    info = aura_row(last, data, indices[1])
+                if not self.config.get("enable_aura_detection") or listed(
+                    self.config.get("no_report_auras"), last, info.get("name"), info.get("_fandom_title")
+                ):
+                    last = None
+                if last:
+                    embed.add_field(name="Last aura", value=str(last).replace("_", " ")[:200])
+                embed.add_field(name="Macro", value="Running" if self.detection_running else "Stopped")
+                await details(ctx, embed, counts(), "biomes.txt")
 
             @bot.tree.command(name="stats", description="Show today's macro stats")
             async def stats_today(ctx: discord.Interaction):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
-                        return
-                    embed = discord.Embed(title="== Stats ==", color=0x00AAFF)
-                    try:
-                        stats = self.remote_daily_stats()
-                    except Exception:
-                        stats = {}
-                    if stats:
-                        for key, value in stats.items():
-                            embed.add_field(name=str(key).replace("_", " ").title(), value=str(value), inline=True)
-                    else:
-                        embed.description = "No stats collected yet today."
-                    await ctx.response.send_message(embed=embed)
-                except Exception:
-                    pass
+                if not await _authorized(ctx):
+                    return
+                await ctx.response.defer(ephemeral=True)
+                stats = await asyncio.to_thread(self.remote_daily_stats)
+                body = "\n".join(f"**{key}:** {value}" for key, value in stats.items()) or "No stats collected yet today."
+                await details(ctx, discord.Embed(title="Today", color=0x00AAFF), body, "stats.txt", edit=True)
 
             @bot.tree.command(name="restart_macro", description="Stop and start the macro at the next action boundary")
             async def restart_macro(ctx: discord.Interaction):
@@ -716,48 +679,103 @@ class RemoteMixin:
             @bot.tree.command(name="rejoin", description="Rejoin through Auto Reconnect at the next action boundary")
             async def rejoin(ctx: discord.Interaction):
                 if _check_auth(ctx) and not self.config.get("auto_reconnect"):
-                    await _notice(ctx, "Rejoin unavailable", "Enable Auto Reconnect first.", 0xFFAA00, ephemeral=True)
+                    await _notice(ctx, "Rejoin unavailable", "Enable Auto Reconnect first.", 0xFFAA00)
                     return
                 await _submit(ctx, "rejoin", self._remote_request_rejoin, priority=1, coalesce=True)
 
-            @bot.tree.command(name="help", description="Helping u out with remote access features")
-            async def help_cmd(ctx: discord.Interaction, page: int = 1):
-                try:
-                    if not _check_auth(ctx):
-                        await _notice(ctx, "Unauthorized", "This bot only answers the owner of the macro.", 0xFF0000, ephemeral=True)
+            if sys.platform == "win32":
+                @bot.tree.command(name="shutdown_pc", description="Shut down this Windows PC in 20 seconds")
+                @app_commands.describe(cancel="Cancel a pending shutdown")
+                async def shutdown_pc(ctx: discord.Interaction, cancel: bool = False):
+                    nonlocal shutdown_ticket
+                    if not await _authorized(ctx):
                         return
-                    cmds = [*getattr(self, "_help_command_list", []),
-                            ("set", "[setting] [value]", "List, read or change supported numeric settings.")]
-                    per = 6
-                    total = (len(cmds) + per - 1) // per if cmds else 1
-                    p = max(1, min(page, total))
-                    start = (p - 1) * per
-                    end = start + per
-                    page_items = cmds[start:end]
-                    
-                    embed = discord.Embed(title="Remote Access Commands", color=0x5865F2)
-                    for cmd in page_items:
-                        name = cmd[0] if len(cmd) > 0 else ""
-                        usage = cmd[1] if len(cmd) > 1 else ""
-                        desc = cmd[2] if len(cmd) > 2 else ""
-                        embed.add_field(name=f"/{name} {usage}", value=desc, inline=False)
-
-                    # The switchable features belong to /toggle - listing them
-                    # here means nobody has to guess a parameter name.
+                    if cancel:
+                        pending = shutdown_ticket is not None
+                        shutdown_ticket = None
+                        if pending:
+                            self.append_log("[Remote] PC shutdown cancelled.")
+                        await _notice(ctx, "Shutdown cancelled" if pending else "No shutdown pending",
+                                      "Windows was not asked to shut down.")
+                        return
+                    if shutdown_ticket is not None:
+                        await _notice(ctx, "Shutdown already pending", "Use /shutdown_pc cancel:True to cancel it.")
+                        return
+                    ticket = shutdown_ticket = object()
                     try:
-                        chunks = self.remote_feature_chunks()
-                        for i, chunk in enumerate(chunks, 1):
-                            head = ("Switchable features (for /toggle)"
-                                    if len(chunks) == 1 else
-                                    f"Switchable features (for /toggle) {i}/{len(chunks)}")
-                            embed.add_field(name=head, value=chunk, inline=False)
-                    except Exception:
-                        pass
+                        # If Discord cannot show the cancellation window, do not arm it.
+                        await ctx.response.send_message(
+                            f"This PC will shut down in {SHUTDOWN_GRACE_SECONDS} seconds. "
+                            "Use /shutdown_pc cancel:True to cancel. Apps with unsaved work can block shutdown.",
+                            ephemeral=True,
+                        )
+                        await asyncio.sleep(SHUTDOWN_GRACE_SECONDS)
+                        if shutdown_ticket is not ticket or not _check_auth(ctx) or not self._remote_bot_running:
+                            return
+                        shutdown_ticket = None
+                        self.append_log("[Remote] Sending a non-forced shutdown request to Windows.")
+                        ok, message = await asyncio.to_thread(
+                            self._request_windows_shutdown,
+                            lambda: _check_auth(ctx) and self._remote_bot_running,
+                        )
+                        self.append_log(f"[Remote] {message}")
+                        await _notice(ctx, "Shutdown requested" if ok else "Shutdown not started", message,
+                                      0x2ECC71 if ok else 0xE67E22, edit=True)
+                    finally:
+                        if shutdown_ticket is ticket:
+                            shutdown_ticket = None
 
-                    embed.set_footer(text=f"Page {p}/{total}")
-                    await ctx.response.send_message(embed=embed)
+            @bot.tree.command(name="help", description="Show available commands and feature names")
+            async def help_cmd(ctx: discord.Interaction, page: int = 1):
+                if not await _authorized(ctx):
+                    return
+                commands = [cmd for cmd in bot.tree.get_commands()
+                            if (cmd.name not in {"screenshot_all", "shutdown_pc"} or sys.platform == "win32")]
+                per = 6
+                total = max(1, (len(commands) + per - 1) // per)
+                page = max(1, min(page, total))
+                embed = discord.Embed(title="Remote access", color=0x5865F2)
+                for command in commands[(page - 1) * per:page * per]:
+                    usage = " ".join(f"<{p.name}>" if p.required else f"[{p.name}]" for p in command.parameters)
+                    embed.add_field(name=f"/{command.name} {usage}".strip(), value=command.description, inline=False)
+                for chunk in self.remote_feature_chunks():
+                    embed.add_field(name="Features for /toggle", value=chunk, inline=False)
+                embed.set_footer(text=f"Page {page}/{total} · /help page:1")
+                await _reply(ctx, embed)
+
+            def suggestions(values, current):
+                from .aura_lookup import normalize_aura_name
+                query = normalize_aura_name(current) or str(current).strip().lower()
+                choices = {}
+                for value in values:
+                    label = str(value).strip()
+                    key = normalize_aura_name(label) or label.lower()
+                    if label and query in key and len(label.encode("utf-16-le")) <= 200:
+                        choices[label] = (not key.startswith(query), key)
+                return [app_commands.Choice(name=value, value=value)
+                        for value in sorted(choices, key=choices.get)[:25]]
+
+            @toggle_feature.autocomplete("feature")
+            async def suggest_feature(ctx: discord.Interaction, current: str):
+                return suggestions(self.REMOTE_TOGGLE_FEATURES, current) if _check_auth(ctx) else []
+
+            @set_value.autocomplete("setting")
+            async def suggest_setting(ctx: discord.Interaction, current: str):
+                return suggestions(self.REMOTE_SETTINGS, current) if _check_auth(ctx) else []
+
+            @equip_aura.autocomplete("name")
+            async def suggest_aura(ctx: discord.Interaction, current: str):
+                if not _check_auth(ctx):
+                    return []
+                provider = getattr(self, "remote_aura_names", None)
+                try:
+                    if callable(provider):
+                        names = await asyncio.wait_for(asyncio.to_thread(provider), timeout=1.5)
+                    else:
+                        names = [name.replace("_", " ") for name in (getattr(self, "auras_data", None) or {})]
                 except Exception:
-                    pass
+                    return []
+                return suggestions(names, current) if _check_auth(ctx) else []
 
             @bot.tree.command(name="use", description="Use an item remotely")
             async def use(ctx: discord.Interaction, item: str, amount: app_commands.Range[int, 1] = 1):
@@ -784,8 +802,11 @@ class RemoteMixin:
 
             @bot.tree.command(name="screenshot_all", description="Screenshot every Roblox window in Multi-Instances mode")
             async def screenshot_all(ctx: discord.Interaction):
+                if _check_auth(ctx) and sys.platform.startswith("linux"):
+                    await _notice(ctx, "One client only", "Use /screenshot for the current Roblox window on Linux.", 0xFFAA00)
+                    return
                 if _check_auth(ctx) and not self.config.get("multiple_instances_enabled"):
-                    await _notice(ctx, "Multi-Instances disabled", "Enable Multiple-Instances to use /screenshot_all.", 0xFFAA00, ephemeral=True)
+                    await _notice(ctx, "Multi-Instances disabled", "Enable Multiple-Instances to use /screenshot_all.", 0xFFAA00)
                     return
                 await _submit(ctx, "screenshot:all", self._remote_take_all_screenshots, priority=1, coalesce=True)
 
@@ -799,85 +820,59 @@ class RemoteMixin:
             async def reroll_quest(ctx: discord.Interaction, quest: str):
                 await _submit(ctx, "reroll", lambda: self._remote_reroll_quest(quest), priority=6)
 
-            try:
-                self.set_title_threadsafe(f"EndSol Macro {current_ver} (Remote bot starting)")
-            except Exception:
-                pass
-            try:
-                self.remote_status_label.config(text="Bot: running")
-            except Exception:
-                pass
-            # Resilient connection: transient network errors used to kill the
-            # bot thread for good ("the bot turns itself off"). Now it
-            # reconnects with a pause until the user turns Remote Access off,
-            # or until the error is clearly fatal (bad token / missing intents).
             attempt = 0
-            while getattr(self, "remote_worker_running", False):
+            while active():
                 try:
-                    loop.run_until_complete(bot.start(token))
-                    break  # clean stop (close() was called)
+                    if bot.is_closed():
+                        bot.clear()
+                    self._remote_login_task = loop.create_task(bot.start(token))
+                    if stop_event.is_set():
+                        self._remote_login_task.cancel()
+                    loop.run_until_complete(self._remote_login_task)
+                    break
                 except asyncio.CancelledError:
-                    # The user turned Remote Access off - the connection task
-                    # gets cancelled. It is a clean stop, not a lost
-                    # connection, so nothing is logged as an error.
-                    self._remote_bot_running = False
                     break
-                except discord.LoginFailure as e:
-                    self._remote_bot_running = False
-                    print(f"[Remote] Login failed - not retrying: {e}")
-                    try:
-                        self.error_logging(e, "Remote bot login failed (bad token?)")
-                    except Exception:
-                        pass
+                except discord.LoginFailure:
+                    self._remote_sync_status = "login_error"
+                    self.append_log("[Remote] Login failed. Check the bot token.")
                     break
-                except discord.PrivilegedIntentsRequired as e:
-                    self._remote_bot_running = False
-                    print(f"[Remote] Privileged intents missing - not retrying: {e}")
-                    try:
-                        self.error_logging(e, "Remote bot needs Message Content / Server Members intents")
-                    except Exception:
-                        pass
+                except discord.PrivilegedIntentsRequired:
+                    self._remote_sync_status = "sync_error"
+                    self.append_log("[Remote] Gateway refused the requested intents.")
                     break
-                except Exception as e:
+                except Exception as error:
+                    if not active():
+                        break
                     attempt += 1
                     self._remote_bot_running = False
-                    wait_s = min(60, 10 * attempt)
-                    print(f"[Remote] bot connection lost (attempt {attempt}), retrying in {wait_s}s: {e}")
-                    try:
-                        self.error_logging(e, "Remote bot connection lost, will retry")
-                    except Exception:
-                        pass
-                    stop_event.wait(wait_s)
-            self._remote_bot_running = False
-        except Exception as e:
-            print(f"[Remote] _remote_bot_thread_func crashed: {e}")
-            try:
-                self.error_logging(e, "_remote_bot_thread_func crashed")
-            except Exception:
-                pass
+                    wait = min(60, 10 * attempt)
+                    self.append_log(f"[Remote] Connection lost ({type(error).__name__}). Retrying in {wait}s.")
+                    stop_event.wait(wait)
+        except Exception as error:
+            self._remote_sync_status = "sync_error"
+            self.append_log(f"[Remote] Bot stopped ({type(error).__name__}).")
         finally:
-            try:
-                self.remote_status_label.config(text="Bot: stopped")
-            except Exception:
-                pass
-            self.remote_bot_obj = None
+            self._remote_bot_running = False
             self.remote_worker_running = False
-            # drain what is left on the loop, a closed loop with pending
-            # tasks prints "Task was destroyed but it is pending!"
-            try:
-                import asyncio
-                pending = asyncio.all_tasks(loop)
-                for task in pending:
-                    task.cancel()
-                if pending:
-                    loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-                loop.run_until_complete(loop.shutdown_asyncgens())
-            except Exception:
-                pass
-            try:
-                loop.close()
-            except Exception:
-                pass
+            self._remote_login_task = None
+            self._remote_loop = None
+            self.remote_bot_obj = None
+            if loop is not None:
+                try:
+                    if bot is not None:
+                        loop.run_until_complete(asyncio.wait_for(bot.close(), timeout=3))
+                except Exception:
+                    pass
+                try:
+                    pending = asyncio.all_tasks(loop)
+                    for task in pending:
+                        task.cancel()
+                    if pending:
+                        loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                    loop.run_until_complete(loop.shutdown_asyncgens())
+                finally:
+                    loop.close()
+                    asyncio.set_event_loop(None)
 
     @staticmethod
     def _remote_command_result(name, result):
@@ -895,7 +890,8 @@ class RemoteMixin:
         if ok is False:
             return "error", detail or "The action did not run. See /logs for details."
         if ok is True:
-            status = "requested" if name in {"rejoin", "use", "equip_aura", "reroll", "restart"} or name.startswith("screenshot") else "done"
+            requested = {"start", "close", "rejoin", "use", "equip_aura", "reroll", "restart", "check_merchant"}
+            status = "requested" if name in requested or name.startswith("screenshot") else "done"
             return status, detail or "The action ran."
         if name in {"start", "restart"}:
             return "requested", "The macro start was requested. Check /status to confirm it is running."
@@ -904,33 +900,44 @@ class RemoteMixin:
     def _schedule_remote_action(self, name, action, *, priority=3, coalesce=False, requires_game=True, on_result=None):
         if not self.detection_running:
             return False, "Start the macro first."
-        if (self.reconnecting_state or getattr(self, "_offline_watch_active", False)
-                or getattr(self, "_reconnect_in_progress", False)
-                or getattr(self, "_fishing_rejoin_requested", False) or getattr(self, "_remote_rejoin_requested", False)):
+        if self._remote_waiting():
             return False, "The macro is already waiting for Roblox to reconnect."
-
         scheduler = self._action_scheduler
         bot_thread = self.remote_bot_thread
-        owner_id = self.config.get("remote_allowed_user_id")
+        owner_id = self._remote_owner()
+        token = self.remote_bot_token_var.get().strip()
+        stop_event = self._remote_stop_event
         reconnect_generation = getattr(self, "_reconnect_generation", 0)
+        submitted = time.monotonic()
+
+        def session_active():
+            return (self.remote_bot_thread is bot_thread and self.detection_running
+                    and self._remote_connected_session(owner_id, token, stop_event))
+
+        if not session_active():
+            return False, "Remote access is no longer active."
 
         def report(status, message):
             if on_result is not None:
                 on_result((status, message))
 
         def run():
-            if (not self.remote_worker_running or self.remote_bot_thread is not bot_thread
-                    or self.config.get("remote_allowed_user_id") != owner_id or not self.detection_running):
+            if not session_active():
                 report("cancelled", "The macro stopped or the remote session changed.")
                 return False
-            if name == "rejoin" and getattr(self, "_reconnect_generation", 0) != reconnect_generation:
-                self.append_log("[Remote] Rejoin skipped: Roblox already went through a reconnect.")
-                report("cancelled", "Roblox already reconnected before the queued command.")
+            if time.monotonic() - submitted >= 14 * 60:
+                self.append_log(f"[Remote] Expired before execution: {name}.")
+                report("cancelled", "The queued command expired. Please send it again.")
+                return False
+            if requires_game and (self._remote_waiting() or
+                                  getattr(self, "_reconnect_generation", 0) != reconnect_generation):
+                report("cancelled", "Roblox reconnected or a rejoin is pending. Please send the command again.")
                 return False
             if requires_game and not self._game_ready_for_actions():
                 self.append_log(f"[Remote] {name} skipped: Roblox is not in the game.")
                 report("cancelled", "Roblox is not in the game.")
                 return False
+            self._remote_action_active = session_active
             self._remote_running = True
             try:
                 result = action()
@@ -948,6 +955,7 @@ class RemoteMixin:
                 raise
             finally:
                 self._remote_running = False
+                self._remote_action_active = None
 
         if on_result is not None:
             run._on_action_discarded = lambda reason: report("cancelled", reason)
@@ -957,10 +965,46 @@ class RemoteMixin:
             return True, "Waiting until the catch result is closed or the sale is finished."
         return True, "Waiting for the current action to finish."
 
+    @staticmethod
+    def _request_windows_shutdown(still_authorized):
+        if sys.platform != "win32":
+            return False, "PC shutdown is only available on Windows."
+        if not still_authorized():
+            return False, "The remote session changed."
+        windows = Path(os.environ.get("SystemRoot", ""))
+        if not windows.is_absolute():
+            return False, "Windows system folder not found."
+        try:
+            # A positive /t implies /f. Keep the countdown in the bot so apps can veto.
+            result = subprocess.run(
+                [str(windows / "System32" / "shutdown.exe"), "/s", "/t", "0"],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=8,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except subprocess.TimeoutExpired:
+            return False, "Windows did not return a result. Check the PC before retrying."
+        except OSError:
+            return False, "Could not run Windows Shutdown."
+        if result.returncode:
+            return False, f"Windows declined shutdown (code {result.returncode}). Check the account's shutdown permission."
+        return True, "Windows accepted the shutdown request."
+
     def _remote_control(self, action):
         callback = getattr(self, f"on_remote_{action}", None)
         if not callable(callback):
             return False, "The macro core is not ready."
+        if action in ("start", "restart"):
+            guard = vars(self).setdefault("_remote_start_guard", threading.Lock())
+            if not guard.acquire(blocking=False):
+                return False, "The macro is already starting."
+            try:
+                if getattr(self, "_remote_restart_pending", None) is not None:
+                    return False, "A restart is already pending."
+                if action == "start" and self.detection_running:
+                    return False, "The macro is already running."
+                return callback()
+            finally:
+                guard.release()
         result = callback()
         if result is None and action == "stop" and not self.detection_running:
             return True, "The macro stopped."
@@ -968,16 +1012,19 @@ class RemoteMixin:
 
     def _remote_close_roblox(self):
         result = self._remote_control("stop")
-        if (isinstance(result, tuple) and not result[0]) or (isinstance(result, dict) and result.get("success") is False):
+        if result is False or (isinstance(result, tuple) and not result[0]) or (
+                isinstance(result, dict) and result.get("success") is False):
             return result
-        self.terminate_roblox_processes()
+        if self.detection_running:
+            return False, "The macro has not stopped. Roblox was left open."
+        if self.terminate_roblox_processes() is False:
+            return False, "The macro stopped but the Roblox close request failed."
+        return True, "The macro stopped and requested Roblox to close."
 
     def _remote_request_rejoin(self):
         if not self.config.get("auto_reconnect"):
             return False, "Auto Reconnect is disabled."
-        if (self.reconnecting_state or getattr(self, "_reconnect_in_progress", False)
-                or getattr(self, "_offline_watch_active", False)
-                or getattr(self, "_fishing_rejoin_requested", False) or getattr(self, "_remote_rejoin_requested", False)):
+        if self._remote_waiting():
             return False, "Roblox is already reconnecting."
         if not self._build_reconnect_deep_links(self.config.get("private_server_link")):
             return False, "Set a private server link before requesting a rejoin."
@@ -992,7 +1039,7 @@ class RemoteMixin:
             self._merchant_teleporter_impl()
             if not getattr(self, "_last_merchant_sequence_ran", False):
                 return False, "Merchant teleporter was not used."
-            return True
+            return True, "Merchant check requested. Purchases were not verified."
         finally:
             self._fishing_br_sc_override = previous
 
@@ -1010,20 +1057,51 @@ class RemoteMixin:
     def _remote_storage_screenshot(self, target):
         if not self.get_webhook_list():
             return False, "Configure a screenshot webhook first."
-        keys = ("inventory_menu", "items_tab", "search_bar") if target == "inventory" else ("aura_menu", "aura_search_bar")
-        if not self._remote_calibration_ready(*keys, "inventory_close_button"):
-            return False
         if target == "inventory":
-            self.take_inventory_screenshot_now(force=True)
+            steps = (("inventory_menu", 0.35), ("items_tab", 1.0), ("search_bar", 0.35))
+        elif target == "aura":
+            steps = (("aura_menu", 0.67), ("aura_search_bar", 0.67))
         else:
-            self.take_aura_screenshot_now(force=True)
+            return False, "Choose inventory or aura storage."
+        hwnd = self._remote_begin_inventory_action(*(key for key, _ in steps), "inventory_close_button")
+        if not hwnd:
+            return False, "Roblox did not take focus or calibration is missing."
+        opened = False
+        try:
+            for key, delay in steps:
+                if not self._remote_click(hwnd, self.config[key]):
+                    return False, "Could not open storage safely."
+                opened = True
+                time.sleep(delay)
+            if not self._remote_input_ready(hwnd):
+                return False, "Roblox lost focus."
+            return self.remote_take_and_send_screenshot(hwnd)
+        finally:
+            if opened and self._remote_click(hwnd, self.config["inventory_close_button"]):
+                time.sleep(0.3)
 
     def _remote_reroll_quest(self, quest):
-        if quest not in ("1", "2", "3") or not self._remote_calibration_ready(
-            "quest_menu", f"quest{quest}_button", "quest_reroll_button", "inventory_close_button",
-        ):
-            return False
-        self.perform_quest_reroll(quest)
+        if quest not in ("1", "2", "3"):
+            return False, "Choose quest 1, 2 or 3."
+        keys = ("quest_menu", f"quest{quest}_button", "quest_reroll_button", "inventory_close_button")
+        hwnd = self._remote_begin_inventory_action(*keys)
+        if not hwnd:
+            return False, "Roblox did not take focus or calibration is missing."
+        menu, slot, reroll, close = (self.config[key] for key in keys)
+        if not self._remote_click(hwnd, menu):
+            return False, "Could not open Daily Quests safely."
+        try:
+            time.sleep(0.5)
+            if not self._remote_click(hwnd, slot):
+                return False, "Quest selection was interrupted."
+            time.sleep(0.4)
+            if not self._remote_click(hwnd, reroll):
+                return False, "Could not request a reroll safely."
+            time.sleep(0.45)
+            return True, f"Reroll requested for quest {quest}. The game result was not verified."
+        finally:
+            if self._remote_click(hwnd, close):
+                time.sleep(0.3)
 
     def _remote_begin_inventory_action(self, *keys):
         if not self._remote_calibration_ready(*keys):
@@ -1038,7 +1116,8 @@ class RemoteMixin:
 
     def _remote_input_ready(self, hwnd=None):
         try:
-            return (self.detection_running and not self.reconnecting_state
+            active = getattr(self, "_remote_action_active", None)
+            return (self.detection_running and not self._remote_waiting() and (not active or active())
                     and self.is_roblox_focused()
                     and (hwnd is None or win32gui.GetForegroundWindow() == hwnd))
         except Exception:
@@ -1145,14 +1224,14 @@ class RemoteMixin:
             if self._remote_click(hwnd, close):
                 time.sleep(0.3)
 
-    def remote_take_and_send_screenshot(self):
+    def remote_take_and_send_screenshot(self, bound_hwnd=None):
         from .config import APPDATA_BASE
         from .coordinates import capture_roblox_client
 
         if not self.get_webhook_list():
             return False, "Configure a screenshot webhook first."
         hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
-        if not hwnd:
+        if not hwnd or (bound_hwnd is not None and (bound_hwnd != hwnd or not self._remote_input_ready(hwnd))):
             return False, "Roblox window unavailable."
         image = capture_roblox_client(hwnd)
         if image is None:
@@ -1167,6 +1246,8 @@ class RemoteMixin:
     def _remote_take_all_screenshots(self):
         from . import multi_instance
 
+        if sys.platform.startswith("linux"):
+            return False, "Use /screenshot for the current Roblox window on Linux."
         if not self.config.get("multiple_instances_enabled"):
             return False, "Multiple-Instances is disabled."
         if not self.get_webhook_list():
@@ -1178,8 +1259,24 @@ class RemoteMixin:
         return True, f"Captured {len(shots)} window(s) and handed them off to the webhook sender. Delivery was not verified."
 
     def _send_remote_screenshots(self, paths):
+        from .config import APPDATA_BASE
+
+        active = getattr(self, "_remote_action_active", None)
+        destinations = tuple(self.get_webhook_list()) if callable(active) else None
+
         def send():
             for path in paths:
-                self.send_screen_screenshot_webhook(path)
+                try:
+                    self.send_screen_screenshot_webhook(path, destinations=destinations, active=active)
+                except Exception as error:
+                    self.append_log(f"Could not send screenshot: {type(error).__name__}")
+                finally:
+                    image = Path(path)
+                    if (image.parent == APPDATA_BASE / "images"
+                            and re.fullmatch(r"remote_screenshot_[0-9]+\.png", image.name)):
+                        try:
+                            image.unlink(missing_ok=True)
+                        except OSError:
+                            self.append_log("Could not remove the temporary screenshot.")
 
         threading.Thread(target=send, name="RemoteScreenshots", daemon=True).start()

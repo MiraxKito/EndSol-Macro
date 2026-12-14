@@ -1,5 +1,6 @@
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
+import AuraNameInput from "../components/AuraNameInput";
 
 export default function MovementsPage() {
     const { config, saveConfig, error } = useConfig();
@@ -8,7 +9,7 @@ export default function MovementsPage() {
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
 
     const updateConfig = (key: string, value: any) => {
-        saveConfig({ ...config, [key]: value });
+        void saveConfig({ ...config, [key]: value }).catch(() => {});
     };
 
     return (
@@ -85,7 +86,7 @@ export default function MovementsPage() {
                         </div>
                     )}
 
-                    <div style={{ marginTop: "15px", borderTop: "1px solid var(--border-color)", paddingTop: "15px" }}>
+                    {config.enable_obby_path && <div style={{ marginTop: "15px", borderTop: "1px solid var(--border-color)", paddingTop: "15px" }}>
                         <ToggleSwitch
                             label="Use aura that can float on water"
                             checked={config.use_float_aura || false}
@@ -95,17 +96,17 @@ export default function MovementsPage() {
                         {config.use_float_aura && (
                             <div className="form-group" style={{ marginTop: "10px", marginLeft: "10px" }}>
                                 <label className="form-label">Aura Name:</label>
-                                <input
+                                <AuraNameInput
                                     className="form-input"
                                     type="text"
                                     value={config.float_aura_name || ""}
-                                    onChange={(e) => updateConfig("float_aura_name", e.target.value)}
+                                    onValueChange={value => updateConfig("float_aura_name", value)}
                                     placeholder="e.g. Sailor"
                                     style={{ width: "200px" }}
                                 />
                             </div>
                         )}
-                    </div>
+                    </div>}
                 </div>
             </div>
         </>

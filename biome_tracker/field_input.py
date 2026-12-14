@@ -1,8 +1,12 @@
 """Keyboard input for a focused Roblox text field."""
 import time
 
-import win32api
-import win32gui
+import sys
+if sys.platform == "linux":
+    from ports.linux.inputs import win32api, win32gui
+else:
+    import win32api
+    import win32gui
 
 
 def select_field_text(send, ready):

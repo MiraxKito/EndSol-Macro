@@ -1,6 +1,8 @@
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
+import ScheduledRejoin from "../components/ScheduledRejoin";
+import { isLinuxDesktop } from "../utils/desktop";
 import { useT, usePanelLang, type Lang } from "../i18n";
 import { PANEL_EFFECT_QUALITIES, PanelEffectsContext, normalizePanelEffectQuality } from "../contexts/PanelEffectsContext";
 
@@ -37,7 +39,7 @@ function SettingsSection({ name, children }: { name: SectionKey; children: React
 }
 
 export default function OtherFeaturesPage() {
-    const { config, saveConfig, error } = useConfig();
+    const { config, saveConfig, refreshConfig, error, isMacroRunning, waitForSaves } = useConfig();
     const t = useT();
     const effectQuality = useContext(PanelEffectsContext);
     const effectPreference = normalizePanelEffectQuality(config?.panel_effect_quality);
@@ -67,17 +69,20 @@ export default function OtherFeaturesPage() {
     };
 
     const handleResetSettings = async () => {
+        if (isMacroRunning) return;
         if (!resetArmed) { setResetArmed(true); setTimeout(() => setResetArmed(false), 5000); return; }
         setResetArmed(false);
-        const res = await window.pywebview?.api?.reset_config_to_defaults?.();
-        if (res?.success) {
-            setResetMsg(res.message || t("All settings were reset to defaults"));
-            // The panel caches the whole config object — reload it so every
-            // page reflects the defaults immediately.
-            setTimeout(() => { try { window.location.reload(); } catch { /* ignore */ } }, 1500);
-        } else {
-            setResetMsg(res?.reason || res?.error || t("Reset failed"));
-        }
+        try {
+            if (!await waitForSaves()) return;
+            const res = await window.pywebview?.api?.reset_config_to_defaults?.();
+            if (res?.success) {
+                window.dispatchEvent(new Event("endsol:replace-profile"));
+                await refreshConfig();
+                setResetMsg(t("All settings were reset to defaults"));
+            } else {
+                setResetMsg(t(String(res?.reason || res?.error || "Reset failed")));
+            }
+        } catch { setResetMsg(t("Reset failed")); }
     };
 
     const refreshProfiles = () => {
@@ -109,12 +114,13 @@ export default function OtherFeaturesPage() {
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
 
     const updateConfig = (key: string, value: any) => {
-        saveConfig({ ...config, [key]: value });
+        return saveConfig({ ...config, [key]: value });
     };
 
     const handleSaveProfile = async () => {
         const name = profileName.trim();
         if (!name) { setProfileMsg(t("Enter a profile name first")); return; }
+        if (!await waitForSaves()) return;
         const res = await window.pywebview?.api?.save_config_profile?.(name);
         setProfileMsg(res?.success ? t("Profile saved") + ": " + res.name : (res?.error || t("Failed to save profile")));
         if (res?.success) {
@@ -124,9 +130,16 @@ export default function OtherFeaturesPage() {
         }
     };
     const handleLoadProfile = async (name: string) => {
-        if (!name) return;
-        const res = await window.pywebview?.api?.load_config_profile?.(name);
-        setProfileMsg(res?.success ? t("Profile loaded") + ": " + res.name : (res?.error || t("Failed to load profile")));
+        if (!name || isMacroRunning) return;
+        try {
+            if (!await waitForSaves()) return;
+            const res = await window.pywebview?.api?.load_config_profile?.(name);
+            if (res?.success) {
+                window.dispatchEvent(new Event("endsol:replace-profile"));
+                await refreshConfig();
+            }
+            setProfileMsg(res?.success ? t("Profile loaded") + ": " + res.name : t(res?.error || "Failed to load profile"));
+        } catch { setProfileMsg(t("Failed to load profile")); }
     };
     const handleDeleteProfile = async (name: string) => {
         if (!name) return;
@@ -223,12 +236,12 @@ export default function OtherFeaturesPage() {
                 </div>
                 {logMsg && <p className="other-settings-message" role="status">{logMsg}</p>}
                 <h4 className="other-settings-group">{t("Updates & reports")}</h4>
-                <ToggleSwitch
+                {!isLinuxDesktop && <ToggleSwitch
                     label="Auto Update (Startup)"
                     description="Automatically check for, download and install new releases on startup (EXE builds only). When OFF, the panel still checks on startup and shows an update notice on the Notice page."
                     checked={config.auto_update_enabled === true}
                     onChange={(val) => updateConfig("auto_update_enabled", val)}
-                />
+                />}
 
                 <ToggleSwitch
                     label="Auto Update Biome/Aura Data"
@@ -238,7 +251,7 @@ export default function OtherFeaturesPage() {
                 />
                 <ToggleSwitch
                     label={t("Daily stats webhook (totals for the day, resets at 00:00 UTC)")}
-                    description={t("Sends one Discord message per day right after the 00:00 UTC reset with that day's totals (auras, biomes, Memory Match pairs, fish, macro runtime). Data is kept in %LOCALAPPDATA%\\EndSolMacro\\daily_stats.json and survives restarts.")}
+                    description={t("Send the day’s totals to Discord after the midnight UTC reset. Counts survive restarts.")}
                     checked={config.daily_stats_webhook || false}
                     onChange={(val) => updateConfig("daily_stats_webhook", val)}
                 />
@@ -261,13 +274,13 @@ export default function OtherFeaturesPage() {
                         <option value="ru">{t("Russian")}</option>
                     </select>
                 </div>
-                <ToggleSwitch
+                {!isLinuxDesktop && <ToggleSwitch
                     id="panel-gpu-acceleration"
                     label={t("Panel GPU acceleration")}
                     description={t("Lets WebView2 use hardware acceleration. Choose the preferred GPU in Windows Graphics settings. Restart the macro after changing this option.")}
                     checked={config.webview_gpu_acceleration === true}
                     onChange={(val) => updateConfig("webview_gpu_acceleration", val)}
-                />
+                />}
 
                 <div className="setting-row other-setting-line">
                     <div>
@@ -326,10 +339,11 @@ export default function OtherFeaturesPage() {
 
                 <ToggleSwitch
                     label="AZERTY Keyboard Mode (experimental)"
-                    description="Enable this if you currently using AZERTY keyboard layout :aga:"
+                    description={t("Paste text instead of typing it on an AZERTY keyboard.")}
                     checked={config.azerty_mode || false}
                     onChange={(val) => updateConfig("azerty_mode", val)}
                 />
+                <ScheduledRejoin />
                 <h4 className="other-settings-group">{t("Idle & Anti-AFK")}</h4>
                 <ToggleSwitch
                     label="Anti-AFK"
@@ -357,8 +371,8 @@ export default function OtherFeaturesPage() {
                     description={`Automatically start only the safe Idle Mode cycle after ${config.auto_start_idle_minutes || 15} min of user inactivity. Requires the EndSol app and Roblox to already be running; it does not rejoin or start Roblox.`}
                     checked={config.auto_start_on_idle || false}
                     onChange={async (val) => {
-                        await updateConfig("auto_start_on_idle", val);
                         try {
+                            await updateConfig("auto_start_on_idle", val);
                             if (window.pywebview?.api?.toggle_idle_monitor) {
                                 await window.pywebview.api.toggle_idle_monitor(val);
                             }
@@ -386,7 +400,7 @@ export default function OtherFeaturesPage() {
                 )}
 
                 <ToggleSwitch
-                    label="Enable Idle Mode"
+                    id="idle-mode" label="Enable Idle Mode"
                     description="Pause scheduled game actions. Biome and aura detection, Anti-AFK, Auto Reconnect and manual commands stay available."
                     checked={config.enable_idle_mode || false}
                     onChange={(val) => updateConfig("enable_idle_mode", val)}
@@ -415,10 +429,11 @@ export default function OtherFeaturesPage() {
             </SettingsSection>
 
             <SettingsSection name="profiles">
+                {isMacroRunning && <p className="other-settings-message">{t("Stop the macro before loading or resetting settings.")}</p>}
                 <div className="setting-row" style={{ padding: '15px 20px', borderBottom: '1px solid var(--border)' }}>
                     <div style={{ marginBottom: 10 }}>
                         <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Config Profiles")}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Save the current settings under a name and switch between sets (e.g. Biome farming / Eden run)")}</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Local profiles can change webhook destinations. Import Config keeps your webhook URLs. Neither changes Remote Control access.")}</div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                         <input
@@ -451,9 +466,9 @@ export default function OtherFeaturesPage() {
                             </select>
                             <button
                                 className="btn"
-                                disabled={!selectedProfile}
+                                disabled={!selectedProfile || isMacroRunning}
                                 onClick={() => handleLoadProfile(selectedProfile)}
-                                style={{ padding: '8px 16px', cursor: selectedProfile ? 'pointer' : 'default', opacity: selectedProfile ? 1 : 0.5 }}
+                                style={{ padding: '8px 16px', cursor: selectedProfile && !isMacroRunning ? 'pointer' : 'default', opacity: selectedProfile && !isMacroRunning ? 1 : 0.5 }}
                             >
                                 {t("Load")}
                             </button>
@@ -473,12 +488,12 @@ export default function OtherFeaturesPage() {
                 <div className="setting-row other-setting-line">
                     <div>
                         <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>{t("Reset All Settings")}</div>
-                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Resets every setting of the active config to defaults. Webhooks and the bot token are kept; a backup of the old config is saved. The panel reloads after the reset.")}</div>
+                        <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{t("Resets every setting of the active config to defaults. Webhooks and the bot token are kept; a backup of the old config is saved.")}</div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
                         <button
                             className="btn"
-                            onClick={handleResetSettings}
+                            disabled={isMacroRunning} onClick={handleResetSettings}
                             style={{
                                 padding: '8px 18px', cursor: 'pointer', fontWeight: 600,
                                 backgroundColor: resetArmed ? 'rgba(239, 68, 68, 0.2)' : 'transparent',

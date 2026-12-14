@@ -1,0 +1,99 @@
+.palette-page {
+    --palette-rule: 1px solid var(--border-hover);
+    container-type: inline-size;
+}
+.palette-page .card { padding: 14px 16px; margin-bottom: 12px; }
+.palette-page p, .palette-title span, .palette-row small {
+    color: var(--text-secondary);
+    font-size: .88rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.palette-page .btn { font-size: .85rem; padding: 7px 12px; }
+.palette-page .form-input { width: 100%; min-width: 0; padding: 7px 9px; font-size: .9rem; }
+.palette-top, .palette-sample, .palette-nav, .palette-files, .palette-confirm label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.palette-title { display: grid; flex: 1 1 160px; }
+.palette-title strong { font-size: 1.08rem; overflow-wrap: anywhere; }
+.palette-sample {
+    padding: 8px 12px;
+    border: 1px solid;
+    border-radius: var(--radius-md);
+    font-size: .88rem;
+    gap: 10px;
+}
+.palette-sample-accent { width: 10px; height: 10px; border-radius: var(--radius-sm); }
+.palette-nav { margin-block: 0 12px; gap: 3px; border-bottom: var(--palette-rule); }
+.palette-nav button {
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    padding: 9px 10px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    flex: 1;
+    font-weight: 600;
+}
+.palette-nav button:hover { color: var(--text-primary); background: var(--bg-card-hover); }
+.palette-nav button[aria-pressed=true] {
+    color: var(--accent-text);
+    border-bottom-color: var(--accent);
+    background: var(--accent-glow);
+}
+.palette-page .palette-group { padding: 0 15px; }
+.palette-group summary { font-weight: 600; cursor: pointer; padding: 12px 15px; margin: 0 -15px; }
+.palette-group summary::marker { color: var(--accent-text); }
+.palette-chips { display: inline-flex; gap: 4px; float: right; }
+.palette-chips i { width: 16px; height: 16px; border: var(--palette-rule); }
+.palette-row, .palette-tab-row {
+    display: grid;
+    gap: 8px 14px;
+    grid-template-columns: minmax(0, 1fr) minmax(210px, 1.15fr);
+    align-items: center;
+    padding: 9px 0;
+    border-top: 1px solid var(--border);
+    font-size: .93rem;
+}
+.palette-row:first-child { border-top: none; }
+.palette-row > span, .palette-row > label { min-width: 0; overflow-wrap: anywhere; }
+.palette-row small { display: block; font-size: .8rem; }
+.palette-row small[data-no-i18n] { font-family: Consolas, monospace; user-select: text; }
+.palette-tab-row { grid-template-columns: minmax(0,1fr) minmax(100px,1.15fr) 64px; }
+.palette-tab-row:first-of-type { margin-top: 10px; border-top: 0; color: var(--text-secondary); font-size: .83rem; }
+.palette-field { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.palette-field input.form-input { min-width: 0; flex: 1; }
+.palette-field [aria-invalid=true] { border-color: var(--warning); }
+.palette-field small { color: var(--warning); flex-basis: 100%; }
+.palette-field input[type=color] {
+    height: 34px;
+    width: 34px;
+    border: var(--palette-rule);
+    padding: 2px;
+    cursor: pointer;
+    background: var(--bg-input);
+}
+.palette-field input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.palette-field input[type=color]::-webkit-color-swatch { border: 0; }
+.palette-field textarea { font: .9rem/1.5 Consolas, monospace !important; height: 155px; resize: vertical; margin-block: 10px; }
+.palette-reset { width: 30px; height: 30px; border: 0; font-size: 19px; color: var(--accent-text); background: transparent; cursor: pointer; }
+.palette-reset:disabled { opacity: .35; cursor: auto; }
+.palette-page h3 { margin: 12px 0 4px; font-size: 1rem; }
+.palette-backdrop { height: 110px; background-position: center; background-repeat: no-repeat; border: var(--palette-rule); margin-top: 10px; }
+.palette-files { margin: 14px 0; }
+.palette-files button:last-child { margin-inline-start: auto; }
+.palette-confirm label { margin-top: 8px; flex-wrap: nowrap; font-size: .9rem; }
+.palette-confirm .palette-files { margin-bottom: 0; }
+.palette-confirm h3 { margin-top: 0; }
+@container (max-width: 430px) {
+    .palette-row { grid-template-columns: 1fr; }
+    .palette-tab-row { grid-template-columns: minmax(0, 1fr) 60px; }
+    .palette-tab-row > span:first-child { grid-column: 1 / -1; }
+    .palette-tab-row:first-of-type { display: none; }
+    .palette-files button:last-child { margin-inline-start: 0; }
+    .palette-chips { display: none; }
+}

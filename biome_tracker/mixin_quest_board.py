@@ -29,8 +29,12 @@ import os
 import json
 from datetime import datetime, timedelta
 
-import autoit
-import win32gui
+import sys
+if sys.platform == "linux":
+    from ports.linux.inputs import autoit, win32gui
+else:
+    import autoit
+    import win32gui
 
 from .coordinates import get_client_rect_screen, valid_client_point
 

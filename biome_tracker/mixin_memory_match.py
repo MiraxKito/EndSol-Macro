@@ -37,8 +37,12 @@ import time
 import numpy as np
 from datetime import datetime, timedelta
 
-import autoit
-import win32gui
+import sys
+if sys.platform == "linux":
+    from ports.linux.inputs import autoit, win32gui, keyboard
+else:
+    import autoit
+    import win32gui
 from .coordinates import get_client_rect_screen, screenshot_region, valid_client_point, valid_client_region
 from .base_support import PREP_MOUSE_EXTRA_DELAY, ensure_english_layout_silent
 
@@ -47,10 +51,11 @@ try:
 except Exception:  # pragma: no cover - direct-file import fallback
     APPDATA_BASE = None
 
-try:
-    import keyboard  # character reset (Esc -> R -> Enter)
-except Exception:  # pragma: no cover - keyboard is a hard dependency of the macro
-    keyboard = None
+if sys.platform != "linux":
+    try:
+        import keyboard  # character reset (Esc -> R -> Enter)
+    except Exception:  # pragma: no cover - keyboard is a hard dependency of the macro
+        keyboard = None
 
 
 # Minimum waits before sampling a flip. After the second tile, poll the
@@ -63,6 +68,10 @@ MM_RESOLVE_POLL_INTERVAL = 0.18
 MM_MAX_TURNS = 10
 MM_GREEN_FRACTION = 0.2         # matched tiles carry a large green highlight
 
+
+def _pixel_values(image):
+    flattened = getattr(image, "get_flattened_data", None)
+    return list(flattened() if flattened else image.getdata())
 
 def _covered_board_centers(image, origin):
     """Find the 5×4 lattice formed by the white stars on covered cards."""
@@ -234,10 +243,7 @@ def _replay_walk_path(events, sleep_interruptible, should_continue, can_run, spe
     """
     if not events:
         return False
-    try:
-        import keyboard as _kb  # the same lib the Eden player uses
-    except Exception:
-        _kb = None
+    _kb = keyboard
     if _kb is None:
         return False
 
@@ -309,7 +315,10 @@ def _replay_walk_path(events, sleep_interruptible, should_continue, can_run, spe
 def _ocr_image(image_path: str) -> str:
     """Run OCR on an image file, return lowercased text. Falls back to '' on error."""
     try:
-        import winocr  # type: ignore
+        if sys.platform == "linux":
+            from ports.linux import ocr as winocr
+        else:
+            import winocr  # type: ignore
         result = winocr.image_to_text(image_path)
         return (result or "").lower().strip()
     except Exception:
@@ -336,7 +345,7 @@ def _tile_signature(img) -> tuple | None:
     """
     try:
         small = img.resize((16, 16)).convert("RGB")
-        data = list(small.getdata())
+        data = _pixel_values(small)
         n = max(1, len(data))
         mr = sum(p[0] for p in data) / n
         mg = sum(p[1] for p in data) / n
@@ -631,7 +640,7 @@ def _center_signature(img) -> tuple | None:
         bh = max(2, int(h * 0.10))
         frame = img.crop((0, 0, w, bh))
         frame = frame.resize((max(1, frame.width), max(1, frame.height))).convert("RGB")
-        fdata = list(frame.getdata())
+        fdata = _pixel_values(frame)
         n = max(1, len(fdata))
         br = sum(p[0] for p in fdata) / n
         bg = sum(p[1] for p in fdata) / n
@@ -650,7 +659,7 @@ def _center_signature(img) -> tuple | None:
                 cell = box.crop((gx * cell_w, gy * cell_h,
                                  (gx + 1) * cell_w if gx < grid_n - 1 else box.width,
                                  (gy + 1) * cell_h if gy < grid_n - 1 else box.height))
-                data = list(cell.getdata())
+                data = _pixel_values(cell)
                 n = max(1, len(data))
                 sig.append(sum(p[0] for p in data) / n - br)
                 sig.append(sum(p[1] for p in data) / n - bg)
@@ -737,8 +746,8 @@ def _grid_mean_abs_diff(path_a: str, path_b: str) -> float:
         from PIL import Image
         a = Image.open(path_a).convert("L").resize((160, 120))
         b = Image.open(path_b).convert("L").resize((160, 120))
-        da = list(a.getdata())
-        db = list(b.getdata())
+        da = _pixel_values(a)
+        db = _pixel_values(b)
         total = sum(abs(pa - pb) for pa, pb in zip(da, db))
         return total / max(1, len(da))
     except Exception:

@@ -2455,7 +2455,7 @@
       },
       {
         "title": "Trivia",
-        "text": "• Jack is the first and only limited merchant.\n• Jack and Mari or Jester can be on the map at the same time.\n• Jack shares the spawn SFX with both Mari and Jester.\n• Jack is the only merchant exclusive to a single biome.\n• You'd need  208,726 {{Items|Pumpkin|Pump Tokens}} to purchase every item in Jack's shop.\n• The {{Items|Merchant Teleporter}} cannot teleport the player to Jack once he spawns.\n• There are some UGC items on sale that can be used to replicate his avatar, including a limited UGC with 3000 copies (linked below):\n• Jack's Pumpkin (out of copies)\n• Jack's Pauldron Right\n• Jack's Pauldron Left\n• Jack's Armor Top\n• Jack's Armor Bottoms\n• Jack is currently the only merchant that sells one item from another event, that being the {{Items|Hwachae|Hwachae}} from the 2024 Summer Event in Era 8.5. This is not the case in Halloween 2025, where he doesn't sell any event exclusives. other than Halloween Exclusives.\n• Upon trading with Jack, the notification contains a typo, misspelling the word \"Halloween essences\" as \"Hallowin essences\".\n• There is secret dialogue where if you try trading without enough pumpkins enough times he states: \"No pumpkins? How about offering your head!  .....  Well! I was just kidding!\"\n• Some items are more expensive than the items used to obtain it. For example:\n• A {{Items|Heavenly Potion II}} costs 500 {{Items|Pumpkin|Pump Tokens}}, while 2 {{Items|Heavenly Potion I|Heavenly Potions I}} and 125 {{Items|Lucky Potion|Lucky Potions}} only cost of a total 225 {{Items|Pumpkin|Pump Tokens}}.\n• An {{Items|Oblivion Potion}} costs 1800 {{Items|Pumpkin|Pump Tokens}}, while 5 {{Items|Void Coin|Void Coins}} only cost of a total 1750 {{Items|Pumpkin|Pump Tokens}}.",
+        "text": "• Jack is the first and only limited merchant.\n• Jack and Mari or Jester can be on the map at the same time.\n• Jack shares the spawn SFX with both Mari and Jester.\n• Jack is the only merchant exclusive to a single biome.\n• You'd need  208,726 Pump Tokens to purchase every item in Jack's shop.\n• The Merchant Teleporter cannot teleport the player to Jack once he spawns.\n• There are some UGC items on sale that can be used to replicate his avatar, including a limited UGC with 3000 copies (linked below):\n• Jack's Pumpkin (out of copies)\n• Jack's Pauldron Right\n• Jack's Pauldron Left\n• Jack's Armor Top\n• Jack's Armor Bottoms\n• Jack is currently the only merchant that sells one item from another event, that being the Hwachae from the 2024 Summer Event in Era 8.5. This is not the case in Halloween 2025, where he doesn't sell any event exclusives. other than Halloween Exclusives.\n• Upon trading with Jack, the notification contains a typo, misspelling the word \"Halloween essences\" as \"Hallowin essences\".\n• There is secret dialogue where if you try trading without enough pumpkins enough times he states: \"No pumpkins? How about offering your head!  .....  Well! I was just kidding!\"\n• Some items are more expensive than the items used to obtain it. For example:\n• A Heavenly Potion II costs 500 Pump Tokens, while 2 Heavenly Potions I and 125 Lucky Potions only cost of a total 225 Pump Tokens.\n• An Oblivion Potion costs 1800 Pump Tokens, while 5 Void Coins only cost of a total 1750 Pump Tokens.",
         "blocks": [
           {
             "type": "list",
@@ -2464,20 +2464,20 @@
               "Jack and Mari or Jester can be on the map at the same time.",
               "Jack shares the spawn SFX with both Mari and Jester.",
               "Jack is the only merchant exclusive to a single biome.",
-              "You'd need  208,726 {{Items|Pumpkin|Pump Tokens}} to purchase every item in Jack's shop.",
-              "The {{Items|Merchant Teleporter}} cannot teleport the player to Jack once he spawns.",
+              "You'd need  208,726 Pump Tokens to purchase every item in Jack's shop.",
+              "The Merchant Teleporter cannot teleport the player to Jack once he spawns.",
               "There are some UGC items on sale that can be used to replicate his avatar, including a limited UGC with 3000 copies (linked below):",
               "Jack's Pumpkin (out of copies)",
               "Jack's Pauldron Right",
               "Jack's Pauldron Left",
               "Jack's Armor Top",
               "Jack's Armor Bottoms",
-              "Jack is currently the only merchant that sells one item from another event, that being the {{Items|Hwachae|Hwachae}} from the 2024 Summer Event in Era 8.5. This is not the case in Halloween 2025, where he doesn't sell any event exclusives. other than Halloween Exclusives.",
+              "Jack is currently the only merchant that sells one item from another event, that being the Hwachae from the 2024 Summer Event in Era 8.5. This is not the case in Halloween 2025, where he doesn't sell any event exclusives. other than Halloween Exclusives.",
               "Upon trading with Jack, the notification contains a typo, misspelling the word \"Halloween essences\" as \"Hallowin essences\".",
               "There is secret dialogue where if you try trading without enough pumpkins enough times he states: \"No pumpkins? How about offering your head!  .....  Well! I was just kidding!\"",
               "Some items are more expensive than the items used to obtain it. For example:",
-              "A {{Items|Heavenly Potion II}} costs 500 {{Items|Pumpkin|Pump Tokens}}, while 2 {{Items|Heavenly Potion I|Heavenly Potions I}} and 125 {{Items|Lucky Potion|Lucky Potions}} only cost of a total 225 {{Items|Pumpkin|Pump Tokens}}.",
-              "An {{Items|Oblivion Potion}} costs 1800 {{Items|Pumpkin|Pump Tokens}}, while 5 {{Items|Void Coin|Void Coins}} only cost of a total 1750 {{Items|Pumpkin|Pump Tokens}}."
+              "A Heavenly Potion II costs 500 Pump Tokens, while 2 Heavenly Potions I and 125 Lucky Potions only cost of a total 225 Pump Tokens.",
+              "An Oblivion Potion costs 1800 Pump Tokens, while 5 Void Coins only cost of a total 1750 Pump Tokens."
             ]
           }
         ]

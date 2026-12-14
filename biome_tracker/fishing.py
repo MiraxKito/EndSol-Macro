@@ -4,13 +4,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
-import keyboard
 
 import cv2
 import numpy as np
-import win32gui
-import autoit
-import pyautogui
+import sys
+if sys.platform == "linux":
+    from ports.linux.inputs import keyboard, win32gui, autoit, pyautogui
+else:
+    import keyboard, win32gui, autoit, pyautogui
 from PIL import Image
 
 from .coordinates import screenshot_region
@@ -120,7 +121,6 @@ def _multi_main_focus_ok(cfg: dict[str, Any] | None) -> bool:
         hwnd = multi_instance.get_main_hwnd()
         if not hwnd:
             return True
-        import win32gui
         return win32gui.GetForegroundWindow() == hwnd
     except Exception:
         return True
@@ -295,10 +295,19 @@ def fishing_cast_outline(frame: np.ndarray) -> bool:
     border = (blue >= 105) & (blue - green >= 16) & (blue - red >= 25)
     height, width = border.shape
     center = width // 2
-    rows = np.flatnonzero(border[:, center] & (border.sum(axis=1) >= width // 3))
+    # Water can be blue across the whole probe. A button has two thin edges
+    # separated by a darker interior, with short strokes at its corners.
+    inner = ~border[height // 2]
+    rows = np.flatnonzero(border[:, center] & ((border & inner).sum(axis=1) >= width // 3))
     for top in rows[rows < height // 2]:
         for bottom in rows[rows > height // 2]:
-            if 9 <= bottom - top <= 46 and np.count_nonzero(border[top] & border[bottom]) >= width // 3:
+            if not 9 <= bottom - top <= 46:
+                continue
+            shared = border[top] & border[bottom] & inner
+            if np.count_nonzero(shared) < width // 3:
+                continue
+            corners = border[top + 1:top + 4].any(axis=0) & border[bottom - 3:bottom].any(axis=0)
+            if corners[:center - width // 8].any() and corners[center + width // 8:].any():
                 return True
     return False
 
@@ -1012,8 +1021,18 @@ def run_fishing_loop(
     cleanup_focused_cb: Callable[[], bool] | None = None,
     biome_pending_cb: Callable[[], bool] | None = None,
     recovery_pending_cb: Callable[[], bool] | None = None,
+    spot=None,
 ) -> bool:
     stop_event = stop_event or threading.Event()
+    if spot is not None:
+        # Keep the cast/reel timings shared, but never borrow the route's
+        # scheduler, sale counters, recovery hooks or focus changes.
+        visual_confirmation = True
+        runtime_state = set_fishing_busy_cb = None
+        recovery_pending_cb = biome_pending_cb = None
+        activate_roblox_cb = on_failsafe_timeout = None
+        can_run_cb = is_game_focused_cb = spot.ready
+        invalid_calibration_cb = spot.validate
     config_provider = config_provider or _load_config_file
     merchant_retry_at = 0.0
     sale_retry_at = 0.0
@@ -1222,6 +1241,12 @@ def run_fishing_loop(
         return (_should_continue() and _can_run() and _multi_main_focus_ok(cfg)
                 and (not is_game_focused_cb or is_game_focused_cb()))
 
+    def _click_fishing(point):
+        if spot is not None:
+            return spot.click(point)
+        autoit.mouse_click("left", *point, speed=3)
+        return True
+
     def _record_route_miss(reason):
         nonlocal consecutive_route_misses
         consecutive_route_misses += 1
@@ -1253,11 +1278,24 @@ def run_fishing_loop(
     consecutive_route_misses = 0
     result_since = None
     result_close_attempts = 0
+    fish_was_missing = False
     logged_bar_miss = False
     saw_minigame = False
     next_result_click_at = 0.0
     cast_visible_since = None
     has_confirmation = visual_confirmation or cast_button_visible_cb is not None
+
+    def _begin_result_check():
+        nonlocal result_since, result_close_attempts, next_result_click_at, cast_visible_since, fish_was_missing
+        result_since = time.monotonic()
+        if spot is not None:
+            spot.status("Closing the catch result")
+        result_close_attempts = 0
+        next_result_click_at = result_since + CATCH_RESULT_CLOSE_DELAY
+        cast_visible_since = None
+        fish_was_missing = False
+        _sleep_interruptible(CATCH_RESULT_CLOSE_DELAY)
+
     sct = None
     if mss is not None:
         try:
@@ -1267,6 +1305,7 @@ def run_fishing_loop(
 
     if print_start_stop:
         print(f"{log_prefix} started")
+    if print_start_stop and spot is None:
         print(
             f"{log_prefix} session fish counters: total={fish_caught_count}, "
             f"merchant={fish_caught_since_merchant}, br_sc={fish_caught_since_br_sc}"
@@ -1310,6 +1349,8 @@ def run_fishing_loop(
                 try:
                     cfg = load_fishing_config(config_provider())
                 except Exception:
+                    if spot is not None:
+                        raise
                     cfg = load_fishing_config()
                 next_cfg_refresh_at = now + max(0.2, float(config_refresh_seconds))
                 missing = invalid_calibration_cb(cfg) if invalid_calibration_cb else ""
@@ -1328,11 +1369,26 @@ def run_fishing_loop(
                 unconfirmed_route = False
                 consecutive_route_misses = 0
                 result_since = None
-                time.sleep(0.05)
+                time.sleep(0.2 if spot is not None else 0.05)
                 continue
 
             _set_busy(True)
             if not _should_continue() or not _can_run():
+                continue
+
+            if spot is not None and not was_runnable:
+                # A missing Fish button is not a request to walk, respawn or
+                # close an unknown window. Wait for the player to be ready.
+                cast_point = cfg["fishing_click_position"]
+                spot.status("Waiting for Fish")
+                if not _cast_visible(cast_point) or not _click_fishing(cast_point):
+                    _sleep_interruptible(0.6)
+                    continue
+                was_runnable = True
+                extended_bite_wait = False
+                last_start_fishing_click_at = time.monotonic()
+                spot.status("Waiting for a bite")
+                _sleep_interruptible(0.25)
                 continue
 
             if not was_runnable:
@@ -1350,11 +1406,8 @@ def run_fishing_loop(
                 result_since = None
                 should_sell, sell_count, _, _, _ = _get_due_actions()
                 selling_enabled = cfg["fishing_enable_selling"]
-                forced_sale = _state_flag("force_sell_on_next_cycle")
-                if forced_sale and not selling_enabled:
-                    _set_state_flag("force_sell_on_next_cycle", False)
                 starting_with_sale = first_route and selling_enabled and cfg["fishing_reverse"]
-                sale_due = should_sell or starting_with_sale or (selling_enabled and forced_sale)
+                sale_due = should_sell or starting_with_sale
                 if sale_due:
                     print(f"{log_prefix} Starting sale after {fish_caught_count} catches ({sell_count} selections).")
                     sale_result = _run_sell_fish_sequence(
@@ -1380,7 +1433,6 @@ def run_fishing_loop(
                     first_route = False
                     _set_state_flag("fishing_first_route_started", True)
                 if sale_due:
-                    _set_state_flag("force_sell_on_next_cycle", False)
                     if sale_result:
                         had_catch = fish_caught_count > 0 and not starting_with_sale
                         fish_caught_count = 0
@@ -1506,6 +1558,16 @@ def run_fishing_loop(
                         last_start_fishing_click_at = time.monotonic()
                         consecutive_route_misses = 0
                         continue
+                    if not fish_visible:
+                        # A missed bite can leave the result up without ever
+                        # entering the reel loop. Don't count it as a catch.
+                        if is_indicator_active(_get_pixel_rgb(*cfg["fishing_detect_pixel"], sct=sct)):
+                            last_start_fishing_click_at = time.monotonic()
+                            continue
+                        _trace("No bite after the extra wait; trying catch X before repeating the route.")
+                        saw_minigame = False
+                        _begin_result_check()
+                        continue
                     if fish_visible and unconfirmed_route and not extended_bite_wait:
                         if _record_route_miss("Fish is still visible; no bite detected after the cast"):
                             return True
@@ -1513,7 +1575,8 @@ def run_fishing_loop(
                         consecutive_route_misses = 0
                 elif unconfirmed_route and _record_route_miss("No bite detected after the cast"):
                     return True
-                print(f"{log_prefix} No fishing progress; restarting the route.")
+                if spot is None:
+                    print(f"{log_prefix} No fishing progress; restarting the route.")
                 was_runnable = False
                 last_start_fishing_click_at = None
                 continue
@@ -1522,21 +1585,31 @@ def run_fishing_loop(
                 close_point = cfg["fishing_close_button_pos"]
                 cast_point = cfg["fishing_click_position"]
                 if not _owns_fishing_input():
+                    if recovery_pending_cb and recovery_pending_cb():
+                        return True
                     time.sleep(0.10)
                     continue
-                fish_ready = (_cast_visible(cast_point) if has_confirmation
-                              else result_close_attempts > 0)
+                first_close = result_close_attempts == 0
+                if first_close and visual_confirmation:
+                    # Sampling Fish before X is for counting only. Never wait
+                    # on the OCR worker before the first close click.
+                    fish_ready = _button_visible(cast_point, "fishing_click_position", fishing_cast_outline, None)
+                else:
+                    fish_ready = (_cast_visible(cast_point) if has_confirmation else not first_close)
                 if not _owns_fishing_input():
                     continue
+                # Finish the catch before handing the window to a planned rejoin.
                 current_time = time.monotonic()
                 if not fish_ready:
+                    fish_was_missing = True
+                if first_close or not fish_ready:
                     cast_visible_since = None
                     safe_point = close_point != cast_point and tuple(close_point) != (0, 0)
                     close_exhausted = result_close_attempts >= 3 and current_time >= next_result_click_at
                     if close_exhausted or not safe_point:
+                        _trace(f"Fish still missing after {result_close_attempts} close attempt(s).")
                         if recovery_pending_cb and recovery_pending_cb():
                             return True
-                        _trace(f"Fish still missing after {result_close_attempts} close attempt(s).")
                         if _handoff_pending():
                             print(f"{log_prefix} Catch stalled; returning to spawn before handing off.")
                             if _run_respawn_sequence(
@@ -1546,7 +1619,8 @@ def run_fishing_loop(
                             ):
                                 return True
                             continue
-                        print(f"{log_prefix} Fish did not return after closing the catch result; restarting the route.")
+                        if spot is None:
+                            print(f"{log_prefix} Fish did not return after closing the catch result; restarting the route.")
                         was_runnable = False
                         result_since = None
                         last_start_fishing_click_at = None
@@ -1554,10 +1628,12 @@ def run_fishing_loop(
                     if current_time >= next_result_click_at and result_close_attempts < 3:
                         if not _owns_fishing_input():
                             continue
-                        autoit.mouse_click("left", *close_point, speed=3)
+                        if not _click_fishing(close_point):
+                            _sleep_interruptible(0.2)
+                            continue
                         result_close_attempts += 1
                         next_result_click_at = time.monotonic() + 1.0
-                        _trace(f"Fish missing; clicked catch X at {close_point}, attempt {result_close_attempts}/3.")
+                        _trace(f"Clicked catch X at {close_point}, attempt {result_close_attempts}/3; Fish visible={fish_ready}.")
                     _sleep_interruptible(0.15)
                     continue
                 if cast_visible_since is None:
@@ -1567,8 +1643,12 @@ def run_fishing_loop(
                     continue
 
                 result_since = None
+                if spot is not None:
+                    was_runnable = False
+                    last_start_fishing_click_at = None
+                    continue
                 # The close click alone is not proof of a catch.
-                catch_confirmed = saw_minigame and result_close_attempts > 0
+                catch_confirmed = saw_minigame and fish_was_missing and result_close_attempts > 0
                 _trace(f"Fish ready after result; close attempts={result_close_attempts}, catch counted={catch_confirmed}.")
                 if catch_confirmed:
                     consecutive_route_misses = 0
@@ -1586,7 +1666,7 @@ def run_fishing_loop(
                         was_runnable = False
                         last_start_fishing_click_at = None
                         continue
-                if (not catch_confirmed or not _handoff_pending()) and _should_continue() and _can_run():
+                if not _handoff_pending() and _should_continue() and _can_run():
                     if has_confirmation and not _owns_fishing_input():
                         continue
                     autoit.mouse_click("left", *cast_point, speed=3)
@@ -1599,7 +1679,8 @@ def run_fishing_loop(
             detect_x, detect_y = cfg["fishing_detect_pixel"]
             pixel = _get_pixel_rgb(detect_x, detect_y, sct=sct)
             if not is_indicator_active(pixel):
-                time.sleep(float(cfg.get("fishing_idle_poll_sleep", 0.004)))
+                delay = float(cfg.get("fishing_idle_poll_sleep", 0.004))
+                time.sleep(max(delay, 0.02) if spot is not None else delay)
                 continue
 
             # Multi-instance: never start a bite while the focus is on a
@@ -1612,7 +1693,11 @@ def run_fishing_loop(
             _set_busy(True)
             click_x, click_y = cfg["fishing_click_position"]
             _trace(f"Bite indicator detected at {(detect_x, detect_y)}: RGB {pixel}.")
-            autoit.mouse_click("left", click_x, click_y, speed=3)
+            if not _click_fishing((click_x, click_y)):
+                time.sleep(0.1)
+                continue
+            if spot is not None:
+                spot.status("Reeling in")
             if not _sleep_interruptible(float(cfg.get("fishing_pre_reel_wait", 0.18))):
                 continue
 
@@ -1666,7 +1751,10 @@ def run_fishing_loop(
                     click_burst = int(cfg.get("fishing_click_burst", 2))
                     next_reel_click_at = reel_now + 0.06
                     for i in range(max(1, click_burst)):
-                        autoit.mouse_click("left", click_x, click_y, speed=3)
+                        if not _owns_fishing_input():
+                            break
+                        if not _click_fishing((click_x, click_y)):
+                            break
                         if i + 1 < click_burst and not _sleep_interruptible(0.001):
                             break
                 time.sleep(float(cfg.get("fishing_reel_loop_sleep", 0.004)))
@@ -1674,18 +1762,13 @@ def run_fishing_loop(
             if not _should_continue() or not _can_run():
                 continue
 
-            _trace(f"Reel ended: bar detected={saw_minigame}; checking Fish before trying catch X.")
+            _trace(f"Reel ended: bar detected={saw_minigame}; waiting to click catch X.")
             if not saw_minigame and not logged_bar_miss:
                 print(f"{log_prefix} No reel bar found after the bite. Check the upper Fishing Bar Region and its color sample.")
                 logged_bar_miss = True
-            result_since = time.monotonic()
-            result_close_attempts = 0
-            next_result_click_at = result_since + CATCH_RESULT_CLOSE_DELAY
-            cast_visible_since = None
-            if not _sleep_interruptible(CATCH_RESULT_CLOSE_DELAY):
-                continue
+            _begin_result_check()
     finally:
-        if busy_owned:
+        if busy_owned and spot is None:
             for k in ("w", "a", "s", "d", "space"):
                 try:
                     _autoit_key_up(k)

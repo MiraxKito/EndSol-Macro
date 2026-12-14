@@ -51,7 +51,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter.test"],
+    excludes=["tkinter.test", "ports.linux", "ports.android"],
     noarchive=False,
 )
 # OpenCV's hook also picks up FFmpeg DLLs left by other OpenCV wheels.

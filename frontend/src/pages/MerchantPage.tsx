@@ -1,53 +1,36 @@
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useT } from "../i18n";
 
 interface MerchantItem {
     name: string;
     enabled: boolean;
     amount: number;
-    stopAfterBuy: boolean; // mapped from 3rd boolean in array
+
     buyAll: boolean;
 }
 
-// Helper to parse config object to array
-const parseItems = (itemsObj: any): MerchantItem[] => {
-    if (!itemsObj) return [];
-    return Object.entries(itemsObj).map(([name, val]: [string, any]) => ({
-        name,
-        enabled: val[0],
-        amount: val[1],
-        stopAfterBuy: false,
-        buyAll: val.length > 3 ? !!val[3] : false
-    }));
-};
-
-// Helper to convert array back to config object
-const serializeItems = (items: MerchantItem[]): any => {
-    const obj: any = {};
-    items.forEach(item => {
-        obj[item.name] = [item.enabled, item.amount, false, item.buyAll];
-    });
-    return obj;
-};
+function parseItems(source: unknown, defaults: string[] = []): MerchantItem[] {
+    const saved = source && typeof source === "object" ? Object.entries(source) : [];
+    const items = new Map<string, MerchantItem>();
+    for (const [name, raw] of saved) {
+        if (!Array.isArray(raw)) continue;
+        items.set(name, { name, enabled: !!raw[0], amount: Math.max(1, Number(raw[1]) || 1),
+            buyAll: !!raw[3] });
+    }
+    for (const name of defaults) {
+        if (!items.has(name)) items.set(name, { name, enabled: false, amount: 1, buyAll: false });
+    }
+    return [...items.values()];
+}
 
 function ItemTable({ items, onChange, accent }: {
     items: MerchantItem[];
-    onChange: (items: MerchantItem[]) => void;
+    onChange: (item: MerchantItem) => void;
     accent: string;
 }) {
-    const toggle = (i: number, key: "enabled" | "stopAfterBuy" | "buyAll") => {
-        const next = [...items];
-        next[i] = { ...next[i], [key]: !next[i][key] };
-        onChange(next);
-    };
-    const setAmount = (i: number, val: string) => {
-        const next = [...items];
-        const n = parseInt(val) || 1;
-        next[i] = { ...next[i], amount: Math.max(1, n) };
-        onChange(next);
-    };
+    const t = useT();
 
     return (
         <div className="item-table">
@@ -56,37 +39,40 @@ function ItemTable({ items, onChange, accent }: {
                 <span className="item-col-amount">Amount</span>
                 <span style={{ width: "70px", textAlign: "center", fontSize: "12px" }}>Buy All</span>
             </div>
-            {items.map((item, i) => (
+            {items.map(item => (
                 <div key={item.name} className={`item-table-row ${item.enabled ? "item-row-active" : ""}`}>
                     <label className="item-col-name item-checkbox-label">
                         <input
                             type="checkbox"
                             checked={item.enabled}
-                            onChange={() => toggle(i, "enabled")}
+                            onChange={() => onChange({ ...item, enabled: !item.enabled })}
                             className="item-checkbox"
                             style={{ accentColor: accent }}
                         />
                         <span>{item.name}</span>
                     </label>
-                    <input
-                        type="number"
-                        className="item-amount-input"
-                        value={item.amount}
-                        min={1}
-                        disabled={item.buyAll}
-                        onChange={(e) => setAmount(i, e.target.value)}
-                        style={{ opacity: item.buyAll ? 0.4 : 1 }}
-                    />
-                    <div style={{ width: "70px", display: "flex", justifyContent: "center", alignItems: "center" }}>
-                        <input
-                            type="checkbox"
-                            checked={item.buyAll}
-                            onChange={() => toggle(i, "buyAll")}
-                            className="item-checkbox"
-                            style={{ accentColor: accent }}
-                            title="Buy maximum amount (uses Set to Max button)"
-                        />
-                    </div>
+                    {item.enabled && <>
+                        {item.buyAll ? <span className="item-col-amount">{t("Max")}</span> : <input
+                            type="number"
+                            className="item-amount-input"
+                            aria-label={item.name + ": " + t("Amount")}
+                            key={item.amount}
+                            defaultValue={item.amount}
+                            min={1}
+                            onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                            onBlur={e => {
+                                const amount = Math.max(1, Math.floor(e.currentTarget.valueAsNumber || item.amount));
+                                e.currentTarget.value = String(amount);
+                                if (amount !== item.amount) onChange({ ...item, amount });
+                            }}
+                        />}
+                        <div style={{ width: "70px", display: "flex", justifyContent: "center" }}>
+                            <input type="checkbox" checked={item.buyAll} className="item-checkbox"
+                                aria-label={item.name + ": " + t("Buy All")} style={{ accentColor: accent }}
+                                onChange={() => onChange({ ...item, buyAll: !item.buyAll })}
+                                title={t("Buy maximum amount (uses Set to Max button)")} />
+                        </div>
+                    </>}
                 </div>
             ))}
         </div>
@@ -97,88 +83,38 @@ export default function MerchantPage() {
     const t = useT();
     const { config, saveConfig, error } = useConfig();
 
-    // Local state for items to avoid jitter, sync on change
-    const [mariItems, setMariItems] = useState<MerchantItem[]>([]);
-    const [jesterItems, setJesterItems] = useState<MerchantItem[]>([]);
-    const [jesterExchangeItems, setJesterExchangeItems] = useState<MerchantItem[]>([]);
-    const [rinItems, setRinItems] = useState<MerchantItem[]>([]);
 
-    // Collapsible states (default collapsed for faster scrolling)
     const [mariOpen, setMariOpen] = useState(false);
     const [jesterOpen, setJesterOpen] = useState(false);
     const [jesterExchangeOpen, setJesterExchangeOpen] = useState(false);
     const [rinOpen, setRinOpen] = useState(false);
 
-    useEffect(() => {
-        if (config) {
-            setMariItems(parseItems(config.Mari_Items));
-            setJesterItems(parseItems(config.Jester_Items));
 
-            const jesterExchangeDefaults = [
-                "Icicle",
-                "Wind Essence",
-                "Rainy Bottle",
-                "Stella's Star",
-                "Hour Glass",
-                "Eternal Flame",
-                "Piece of Star",
-                "Feather Vial",
-                "Curruptaine",
-                "NULL"
-            ];
-            let loadedJesterExchange = parseItems(config.Jester_Exchange_Items);
-            jesterExchangeDefaults.forEach(name => {
-                if (!loadedJesterExchange.find(i => i.name === name)) {
-                    loadedJesterExchange.push({ name, enabled: false, amount: 1, stopAfterBuy: false, buyAll: false });
-                }
-            });
-            setJesterExchangeItems(loadedJesterExchange);
-
-            const rinDefaults = [
-                "Sunstone Talisman",
-                "Moonstone Talisman",
-                "Day and Night Talisman",
-                "Overtime Talisman",
-                "Soul Collector's Talisman",
-                "Soul Master's Talisman"
-            ];
-
-            let loadedRin = parseItems(config.Rin_Items);
-            rinDefaults.forEach(name => {
-                if (!loadedRin.find(i => i.name === name)) {
-                    loadedRin.push({ name, enabled: false, amount: 1, stopAfterBuy: false, buyAll: false });
-                }
-            });
-            setRinItems(loadedRin);
-        }
-    }, [config]);
 
     if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
 
-    const updateConfig = (key: string, value: any) => {
-        saveConfig({ ...config, [key]: value });
-    };
+    const canShop = !!(config.merchant_teleporter ||
+        (config.fishing_mode && config.fishing_use_merchant_every_x_fish));
+    const canNotify = canShop || !!(config.merchant_ocr ||
+        (config.fishing_mode && config.fishing_use_merchant_ocr_every_x_fish));
 
-    const handleMariChange = (items: MerchantItem[]) => {
-        setMariItems(items);
-        updateConfig("Mari_Items", serializeItems(items));
+    const updateConfig = (key: string, value: unknown) => {
+        void saveConfig({ ...config, [key]: value }).catch(() => undefined);
     };
-
-    const handleJesterChange = (items: MerchantItem[]) => {
-        setJesterItems(items);
-        updateConfig("Jester_Items", serializeItems(items));
+    const updateItem = (key: string) => (item: MerchantItem) => {
+        const previous = config[key]?.[item.name];
+        const fields = Array.isArray(previous) ? [...previous] : [false, 1, false, false];
+        fields[0] = item.enabled;
+        fields[1] = item.amount;
+        if (fields.length < 3) fields[2] = false;
+        fields[3] = item.buyAll;
+        updateConfig(key, { ...config[key], [item.name]: fields });
     };
-
-    const handleJesterExchangeChange = (items: MerchantItem[]) => {
-        setJesterExchangeItems(items);
-        updateConfig("Jester_Exchange_Items", serializeItems(items));
-    };
-
-    const handleRinChange = (items: MerchantItem[]) => {
-        setRinItems(items);
-        updateConfig("Rin_Items", serializeItems(items));
-    };
+    const exchangeDefaults = ["Icicle", "Wind Essence", "Rainy Bottle", "Stella's Star", "Hour Glass",
+        "Eternal Flame", "Piece of Star", "Feather Vial", "Curruptaine", "NULL"];
+    const rinDefaults = ["Sunstone Talisman", "Moonstone Talisman", "Day and Night Talisman",
+        "Overtime Talisman", "Soul Collector's Talisman", "Soul Master's Talisman"];
 
     const handleMerchantTeleporterToggle = (enabled: boolean) => {
         if (enabled && config.merchant_ocr) {
@@ -256,22 +192,27 @@ export default function MerchantPage() {
                     </div>
                 )}
 
-                <ToggleSwitch
+                {config.merchant_teleporter && <ToggleSwitch
                     label={t("Auto Merchant in Limbo")}
                     description={t("Use a Portable Crack to enter Limbo after a Merchant Teleporter visit outside Fishing Mode.")}
                     checked={config.auto_merchant_in_limbo || false}
                     onChange={(val) => updateConfig("auto_merchant_in_limbo", val)}
-                />
+                />}
 
-                {(config.merchant_teleporter || config.merchant_ocr || config.auto_merchant_in_limbo) && (
+                {canShop && (
                 <div className="form-row" style={{ marginTop: "10px" }}>
                     <div className="form-group">
                         <label className="form-label">Merchant item extra slot</label>
                         <p className="form-hint">Extra slot if your mouse missed / cannot reach merchant's 5th slot</p>
                         <input
                             className="form-input"
-                            value={config.merchant_extra_slot || "0"}
-                            onChange={(e) => updateConfig("merchant_extra_slot", e.target.value)}
+                            type="number" min={0} step={1} key={config.merchant_extra_slot}
+                            defaultValue={config.merchant_extra_slot ?? "0"}
+                            onBlur={e => {
+                                const amount = Math.max(0, Math.floor(e.currentTarget.valueAsNumber || 0));
+                                e.currentTarget.value = String(amount);
+                                updateConfig("merchant_extra_slot", String(amount));
+                            }}
                             style={{ width: "70px" }}
                         />
                     </div>
@@ -279,7 +220,10 @@ export default function MerchantPage() {
                 )}
             </div>
 
-            {/* Jester Exchange Settings */}
+            {!canShop && <p className="form-hint">
+                {t("Turn on Auto Merchant here or in Fishing to change purchases and Jester exchanges. Chat detection only sends alerts.")}
+            </p>}
+            {canShop && (
             <div className="card">
                 <div className="card-header">
                     <div className="card-icon">💱</div>
@@ -326,12 +270,12 @@ export default function MerchantPage() {
                                 ▼
                             </div>
                         </div>
-                        {jesterExchangeOpen && <ItemTable items={jesterExchangeItems} onChange={handleJesterExchangeChange} accent="#10b981" />}
+                        {jesterExchangeOpen && <ItemTable items={parseItems(config.Jester_Exchange_Items, exchangeDefaults)} onChange={updateItem("Jester_Exchange_Items")} accent="#10b981" />}
                     </div>
                 )}
-            </div>
+            </div>)}
 
-            {/* Ping Settings */}
+            {canNotify && (
             <div className="card">
                 <div className="card-header">
                     <div className="card-icon">🔔</div>
@@ -400,9 +344,9 @@ export default function MerchantPage() {
                         />
                     </div>
                 )}
-            </div>
+            </div>)}
 
-            {/* Mari stuff*/}
+            {canShop && <>
             <div className="card">
                 <div
                     className="card-header"
@@ -419,7 +363,7 @@ export default function MerchantPage() {
                         ▼
                     </div>
                 </div>
-                {mariOpen && <ItemTable items={mariItems} onChange={handleMariChange} accent="#7c5bf5" />}
+                {mariOpen && <ItemTable items={parseItems(config.Mari_Items)} onChange={updateItem("Mari_Items")} accent="#7c5bf5" />}
             </div>
 
             {/* Jester stuffs */}
@@ -439,7 +383,7 @@ export default function MerchantPage() {
                         ▼
                     </div>
                 </div>
-                {jesterOpen && <ItemTable items={jesterItems} onChange={handleJesterChange} accent="#f59e0b" />}
+                {jesterOpen && <ItemTable items={parseItems(config.Jester_Items)} onChange={updateItem("Jester_Items")} accent="#f59e0b" />}
             </div>
 
             {/* Rin stuff*/}
@@ -459,8 +403,9 @@ export default function MerchantPage() {
                         ▼
                     </div>
                 </div>
-                {rinOpen && <ItemTable items={rinItems} onChange={handleRinChange} accent="#06b6d4" />}
+                {rinOpen && <ItemTable items={parseItems(config.Rin_Items, rinDefaults)} onChange={updateItem("Rin_Items")} accent="#06b6d4" />}
             </div>
+            </>}
         </>
     );
 }

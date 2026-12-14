@@ -241,21 +241,12 @@ export function AutoPopBuffSettings({
     const otherBiomes = biomeNames.filter(name => !["rare", "event", "concert", "admin"].includes(category(name)));
     const activeBiomeEntry = selectedBiome ? getBiomeEntry(autoPopBiomes, selectedBiome, customItems) : null;
 
-    const saveAutoPopBiomes = (nextBiomes: AutoPopBiomeMap) => {
-        saveConfig({
+    const updateBiome = (biomeName: string, changes: Partial<AutoPopBiomeEntry>) => {
+        const saved = config.auto_pop_biomes ?? {};
+        const entry = saved[biomeName] ?? getBiomeEntry(autoPopBiomes, biomeName, customItems);
+        void saveConfig({
             ...config,
-            auto_pop_biomes: nextBiomes,
-        });
-    };
-
-    const updateBiomeEnabled = (biomeName: string, enabled: boolean) => {
-        const currentEntry = getBiomeEntry(autoPopBiomes, biomeName, customItems);
-        saveAutoPopBiomes({
-            ...autoPopBiomes,
-            [biomeName]: {
-                ...currentEntry,
-                enabled,
-            },
+            auto_pop_biomes: { ...saved, [biomeName]: { ...entry, ...changes } },
         });
     };
 
@@ -269,12 +260,8 @@ export function AutoPopBuffSettings({
             ? [Boolean(value), currentBuff[1]]
             : [currentBuff[0], Math.max(1, Number(value) || 1)];
 
-        saveAutoPopBiomes({
-            ...autoPopBiomes,
-            [biomeName]: {
-                ...currentEntry,
-                buffs: nextBuffs,
-            },
+        updateBiome(biomeName, {
+            buffs: { ...config.auto_pop_biomes?.[biomeName]?.buffs, ...nextBuffs },
         });
     };
 
@@ -287,10 +274,7 @@ export function AutoPopBuffSettings({
         if (sourceIndex === boundedIndex) return;
         order.splice(sourceIndex, 1);
         order.splice(boundedIndex, 0, buffName);
-        saveAutoPopBiomes({
-            ...autoPopBiomes,
-            [biomeName]: { ...currentEntry, order },
-        });
+        updateBiome(biomeName, { order });
     };
 
     const handleBuffDrop = (biomeName: string, targetBuffName: string) => {
@@ -328,7 +312,7 @@ export function AutoPopBuffSettings({
                                 className="auto-pop-biome-row"
                                 style={{
                                     display: "grid",
-                                    gridTemplateColumns: "1fr auto auto",
+                                    gridTemplateColumns: biomeEntry.enabled || !useDesktopApi ? "1fr auto auto" : "1fr auto",
                                     gap: "12px",
                                     alignItems: "center",
                                     padding: "12px 14px",
@@ -346,19 +330,21 @@ export function AutoPopBuffSettings({
                                     </div>
                                 </div>
 
-                                <button
-                                    className="btn btn-secondary"
-                                    style={{ whiteSpace: "nowrap" }}
-                                    onClick={() => setSelectedBiome(biomeName)}
-                                >
-                                    Buff Selection
-                                </button>
+                                {(biomeEntry.enabled || !useDesktopApi) && (
+                                    <button
+                                        className="btn btn-secondary"
+                                        style={{ whiteSpace: "nowrap" }}
+                                        onClick={() => setSelectedBiome(biomeName)}
+                                    >
+                                        Buff Selection
+                                    </button>
+                                )}
 
                                 <label style={{ display: "flex", alignItems: "center", gap: "8px", whiteSpace: "nowrap", color: "var(--text-secondary)" }}>
                                     <input
                                         type="checkbox"
                                         checked={biomeEntry.enabled}
-                                        onChange={(event) => updateBiomeEnabled(biomeName, event.target.checked)}
+                                        onChange={(event) => updateBiome(biomeName, { enabled: event.target.checked })}
                                         style={{ width: "16px", height: "16px" }}
                                     />
                                     Enable
@@ -373,7 +359,7 @@ export function AutoPopBuffSettings({
 
     return (
         <>
-            {selectedBiome && activeBiomeEntry && (
+            {selectedBiome && activeBiomeEntry && (activeBiomeEntry.enabled || !useDesktopApi) && (
                 <div
                     className="modal-overlay"
                     style={{
@@ -420,7 +406,7 @@ export function AutoPopBuffSettings({
                                     <div
                                         key={buffName}
                                         className="buff-item"
-                                        draggable={useDesktopApi}
+                                        draggable={useDesktopApi && enabled}
                                         onDragStart={(event) => {
                                             setDraggedBuff(buffName);
                                             event.dataTransfer.effectAllowed = "move";
@@ -433,7 +419,7 @@ export function AutoPopBuffSettings({
                                         }}
                                         onDragEnd={() => setDraggedBuff(null)}
                                         style={{
-                                            cursor: "grab",
+                                            cursor: useDesktopApi && enabled ? "grab" : "default",
                                             opacity: draggedBuff === buffName ? 0.55 : 1,
                                         }}
                                     >
@@ -445,32 +431,34 @@ export function AutoPopBuffSettings({
                                             />
                                             <span className="buff-name">{buffName}</span>
                                         </label>
-                                        <span style={{ color: "var(--text-secondary)", fontSize: "12px", minWidth: "22px" }}>#{orderIndex + 1}</span>
-                                        <button
-                                            type="button"
-                                            className="btn btn-secondary"
-                                            style={{ padding: "3px 7px", fontSize: "12px" }}
-                                            disabled={orderIndex === 0}
-                                            onClick={() => setBuffOrder(selectedBiome, buffName, useDesktopApi ? 0 : orderIndex - 1)}
-                                            title={useDesktopApi ? "Move to top" : "Move up"}
-                                        >{useDesktopApi ? "Top" : "↑"}</button>
-                                        <button
-                                            type="button"
-                                            className="btn btn-secondary"
-                                            style={{ padding: "3px 7px", fontSize: "12px" }}
-                                            disabled={orderIndex === activeBiomeEntry.order.length - 1}
-                                            onClick={() => setBuffOrder(selectedBiome, buffName, useDesktopApi ? activeBiomeEntry.order.length - 1 : orderIndex + 1)}
-                                            title={useDesktopApi ? "Move to bottom" : "Move down"}
-                                        >{useDesktopApi ? "Bottom" : "↓"}</button>
-                                        <input
-                                            className="form-input buff-amount"
-                                            style={{ width: "65px", padding: "4px 8px" }}
-                                            type="number"
-                                            min="1"
-                                            aria-label="Amount"
-                                            value={amount}
-                                            onChange={(event) => updateBuffSelection(selectedBiome, buffName, "amount", event.target.value)}
-                                        />
+                                        {(enabled || !useDesktopApi) && <>
+                                            <span style={{ color: "var(--text-secondary)", fontSize: "12px", minWidth: "22px" }}>#{orderIndex + 1}</span>
+                                            <button
+                                                type="button"
+                                                className="btn btn-secondary"
+                                                style={{ padding: "3px 7px", fontSize: "12px" }}
+                                                disabled={orderIndex === 0}
+                                                onClick={() => setBuffOrder(selectedBiome, buffName, useDesktopApi ? 0 : orderIndex - 1)}
+                                                title={useDesktopApi ? "Move to top" : "Move up"}
+                                            >{useDesktopApi ? "Top" : "↑"}</button>
+                                            <button
+                                                type="button"
+                                                className="btn btn-secondary"
+                                                style={{ padding: "3px 7px", fontSize: "12px" }}
+                                                disabled={orderIndex === activeBiomeEntry.order.length - 1}
+                                                onClick={() => setBuffOrder(selectedBiome, buffName, useDesktopApi ? activeBiomeEntry.order.length - 1 : orderIndex + 1)}
+                                                title={useDesktopApi ? "Move to bottom" : "Move down"}
+                                            >{useDesktopApi ? "Bottom" : "↓"}</button>
+                                            <input
+                                                className="form-input buff-amount"
+                                                style={{ width: "65px", padding: "4px 8px" }}
+                                                type="number"
+                                                min="1"
+                                                aria-label="Amount"
+                                                value={amount}
+                                                onChange={(event) => updateBuffSelection(selectedBiome, buffName, "amount", event.target.value)}
+                                            />
+                                        </>}
                                     </div>
                                 );
                             })}
