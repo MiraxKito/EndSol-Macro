@@ -2,15 +2,17 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.1.9"
+current_version = "v1.2.0"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.1.9"
+current_release_tag = "v1.2.0"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
+
+import sys
 
 # Fields the Sol's Book aura LIST needs. The long wiki text (description,
 # appearance, ability, lore) and the media gallery are delivered per entry
@@ -32,7 +34,6 @@ import json
 import threading
 from typing import Optional, Any
 import ctypes
-import sys
 if sys.platform == "linux":
     if __name__ == "__main__":
         from ports.linux.desktop import main as start_linux
@@ -56,14 +57,15 @@ import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import socket
 import tempfile
+import secrets
 from pathlib import Path
 from biome_tracker.config import APPDATA_BASE, normalize_webhook_join_restrictions, parse_webhook_urls
-from biome_tracker.calibration_detection import button_probe_region, clip_probe_region
+from biome_tracker.calibration_detection import button_probe_region, clip_probe_region, fish_probe_frame, fish_probe_region
 from biome_tracker.coordinates import (get_client_rect_screen, record_calibration,
                                        enable_dpi_awareness, preset_reference_rect,
                                        screenshot_region, valid_client_point, valid_client_region)
 from biome_tracker import multi_instance
-from biome_tracker.diagnostics import read_session_tail, redact_log
+from biome_tracker.diagnostics import read_journal, read_session_tail, redact_log, support_preview, write_support_archive
 from biome_tracker.jake_catalog import JAKE_CALIBRATIONS, JAKE_RECIPES, JAKE_WINDOWED_CALIBRATIONS
 
 enable_dpi_awareness()
@@ -121,7 +123,11 @@ def _wait_for_previous_instance(pid):
 if __name__ == "__main__" and sys.platform == "win32":
     _kernel = ctypes.windll.kernel32
     _kernel.CreateMutexW.restype = ctypes.c_void_p
-    _mutex = _kernel.CreateMutexW(None, True, "EndSolMacroSingleInstance")
+    _mutex_name = "EndSolMacroSingleInstance"
+    _mutex = _kernel.CreateMutexW(None, True, _mutex_name)
+    if not _mutex:
+        ctypes.windll.user32.MessageBoxW(0, "Could not check the EndSol instance lock. Close EndSol and try again.", "EndSol Macro", 0x30)
+        raise SystemExit(1)
     if _kernel.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
         try:
             _old_pid_arg = int(sys.argv[sys.argv.index("--endsol-old-pid") + 1])
@@ -132,7 +138,7 @@ if __name__ == "__main__" and sys.platform == "win32":
         if _old_pid_arg > 0 and _old_pid_arg != os.getpid():
             _kernel.CloseHandle(ctypes.c_void_p(_mutex))
             _wait_for_previous_instance(_old_pid_arg)
-            _mutex = _kernel.CreateMutexW(None, True, "EndSolMacroSingleInstance")
+            _mutex = _kernel.CreateMutexW(None, True, _mutex_name)
             _busy = not _mutex or _kernel.GetLastError() == 183
         if _busy:
             ctypes.windll.user32.MessageBoxW(0, "EndSol Macro is already running!\\n\\nPlease close the existing instance before opening a new one.", "EndSol Macro", 0x30)
@@ -166,15 +172,12 @@ except Exception as e:
 # set before any biome_tracker import — do not move them back down)
 from biome_tracker.config import GITHUB_RELEASES_API, GITHUB_RAW_BASE
 UPDATE_LATEST_RELEASE_API_URL = GITHUB_RELEASES_API
-DEVELOPER_NOTICE_FILE = "developer-notice-community.dismissed"
+DEVELOPER_NOTICE_FILE = "developer-notice-winter-2026.dismissed"
 os.environ["ENDSOL_UPDATE_API_URL"] = UPDATE_LATEST_RELEASE_API_URL
 if __name__ == "__main__" and sys.platform == "win32":
     os.environ["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
 
-    _wv2_user_data_base = os.path.join(
-        os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
-        "EndSolMacro", "WebView2UserData"
-    )
+    _wv2_user_data_base = str(APPDATA_BASE / "WebView2UserData")
     try:
         _profile_root = Path(_wv2_user_data_base)
         if _profile_root.is_dir() and _profile_root.resolve().parent == APPDATA_BASE.resolve():
@@ -200,7 +203,7 @@ from biome_tracker.config import (
 )
 from biome_tracker.panel_settings import commit_lock as _panel_commit_lock, merge_view_edit
 from biome_tracker.core import BiomeTracker
-from biome_tracker.defaults import normalize_panel_effect_quality, normalize_sol_book_cache_mb
+from biome_tracker.defaults import detailed_log_enabled, normalize_panel_effect_quality, normalize_sol_book_cache_mb
 
 def get_base_path(): return sys._MEIPASS if hasattr(sys, '_MEIPASS') else os.path.dirname(ORIGINAL_ABS_FILE)
 
@@ -398,6 +401,7 @@ class LoggerWriter:
         self._fh = None
         self._pending = ""
         self._unchecked = 0
+        self._in_traceback = False
         self._finished = False
         _LOG_WRITERS.append(self)
         # The handle stays open: reopening the log per printed line was an
@@ -433,14 +437,17 @@ class LoggerWriter:
             except Exception:
                 pass
 
-    @staticmethod
-    def _stamp(line):
-        """Prefix one log line with the time it was written.
-
-        append_log() lines are already stamped; traceback continuations start
-        with whitespace and stay attached to their header line."""
-        if not line.strip() or _LOG_LINE_STAMP_RE.match(line) or line[:1].isspace():
+    def _stamp(self, line):
+        """Stamp log entries, keeping traceback frames attached to their header."""
+        if not line.strip():
+            self._in_traceback = False
             return line
+        if _LOG_LINE_STAMP_RE.match(line):
+            self._in_traceback = False
+            return line
+        if self._in_traceback and line[:1].isspace():
+            return line
+        self._in_traceback = line.startswith("Traceback (most recent call last):")
         return f"[{datetime.now().strftime('%d/%m/%y %H:%M:%S')}] {line}"
 
     def _write_complete(self, line):
@@ -537,6 +544,9 @@ class Api:
         self._calib_mgr = None
         self._pending_calibration_key = None
         self._pending_calibration_mode = None
+        self._pending_calibration_bounds = None
+        self._calibration_review = None
+        self._support_snapshot = None
 
         # Readiness gate for the loading screen (set once the tracker and
         # config are actually up — see get_app_readiness).
@@ -891,7 +901,12 @@ class Api:
     def get_aura_detail(self, aura_name):
         if self._tracker and hasattr(self._tracker, "load_fandom_aura_detail"):
             return self._tracker.load_fandom_aura_detail(aura_name)
-        return self._book_auras().get(str(aura_name), {"error": "Aura not found"})
+        rows = self._book_auras()
+        name = str(aura_name).strip()
+        if name in rows:
+            return rows[name]
+        return next((row for row in rows.values() if isinstance(row, dict)
+                     and row.get("_fandom_title") == name.replace("_", " ")), {"error": "Aura not found"})
 
     def get_biome_detail(self, biome_name):
         """Fandom gallery + music for a biome (same pipeline as aura media)."""
@@ -1623,7 +1638,7 @@ class Api:
         try:
             from biome_tracker.base_support import safe_post
             from biome_tracker.config import is_discord_webhook_url
-            from biome_tracker.mixin_webhook import webhook_enabled
+            from biome_tracker.mixin_webhook import corner_webhook_title, webhook_enabled
             url = str(webhook_url or "").strip()
             if not is_discord_webhook_url(url):
                 return {"success": False, "error": "Invalid Discord webhook URL"}
@@ -1634,7 +1649,7 @@ class Api:
                 "content": "",
                 "allowed_mentions": {"parse": []},
                 "embeds": [{
-                    "title": str(title)[:256],
+                    "title": corner_webhook_title(str(title)[:256], max_length=256),
                     "description": str(description)[:2000],
                     "color": int(color),
                     "footer": {"text": "Sol's Sim — sandbox drop (not from the real game)"},
@@ -1849,20 +1864,21 @@ class Api:
             cfg = dict(current)
             for key, value in changes.items():
                 cfg[key] = value if before is None else merge_view_edit(current.get(key), before.get(key, {}), value)
-
             protected = {"biome_counts", "merchant_counts", "session_time", "session_window_start", "macro_last_start",
-                         "_calibration_source", "_calibration_reference_rect", "_calibration_runtime_rect",
+                         "_calibration_meta", "_calibration_source", "_calibration_reference_rect", "_calibration_runtime_rect",
                          "calibration_preset_mode", "calibration_preset_resolution", "calibration_preset_scale"}
-            protected.add("_calibration_meta")
             protected.update(self._calibration_payload())
             for key in protected:
                 if key in current:
                     cfg[key] = current[key]
                 else:
                     cfg.pop(key, None)
+            from biome_tracker.defaults import normalize_game_load_seconds, normalize_crafting_settings
             old_cap = normalize_sol_book_cache_mb(current.get("sol_book_media_cache_mb"))
             cfg["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(cfg.get("sol_book_media_cache_mb"))
             cfg["panel_effect_quality"] = normalize_panel_effect_quality(cfg.get("panel_effect_quality"))
+            cfg["reconnect_game_wait_seconds"] = normalize_game_load_seconds(cfg.get("reconnect_game_wait_seconds"))
+            normalize_crafting_settings(cfg)
             if "webhook_url" in changes or "webhook_urls" in changes:
                 urls = parse_webhook_urls(changes.get("webhook_url", changes.get("webhook_urls")))
                 cfg["webhook_url"] = cfg["webhook_urls"] = urls
@@ -1956,6 +1972,9 @@ class Api:
     def close_window(self):
         if self._tracker:
             self._tracker._spot_fishing_closing = True
+            ticket = getattr(self._tracker, "_remote_idle_ticket", None)
+            if ticket is not None:
+                ticket.set()
         self._stop_fishing_worker()
         if self._window:
             try:
@@ -1964,7 +1983,9 @@ class Api:
                 pass
         
         def delayed_exit():
-            time.sleep(1.5)
+            # Normal window teardown flushes the last report (up to 3s).
+            # Only cut off a GUI process that failed to exit on its own.
+            time.sleep(5)
             os._exit(0)
         threading.Thread(target=delayed_exit, daemon=True).start()
         return {"success": True}
@@ -1998,13 +2019,12 @@ class Api:
         webbrowser.open(url)
 
     def get_macro_status(self):
+        # The watcher keeps detection_running set to preserve the same run and cooldowns.
+        if getattr(self._tracker, "is_offline_waiting", lambda: False)() is True:
+            return "OFFLINE"
         if (getattr(self._tracker, "detection_running", False)
                 or getattr(self._tracker, "_spot_fishing_active", False)):
             return "RUNNING"
-        # Parked by the offline watcher: the macro is still "started" from the
-        # user's point of view (Stop works, Start is a no-op).
-        if self._tracker and getattr(self._tracker, "is_offline_waiting", lambda: False)():
-            return "OFFLINE"
         if getattr(self._tracker, "_panel_start_ticket", None) is not None:
             return "STARTING"
         return "STOPPED"
@@ -2187,6 +2207,7 @@ class Api:
                 "launcher_start_login", "launcher_launch_account",
                 "launcher_remove_account", "launcher_cancel_login",
                 "launcher_set_own_server",
+                "preview_support_report", "save_support_report",
             }
 
             def do_POST(self):
@@ -2328,7 +2349,8 @@ class Api:
                 "rejoin_in_seconds": None,
             }
         modules = {}
-        det = t.detection_running
+        offline = self.get_macro_status() == "OFFLINE"
+        det = t.detection_running and not offline
         idle = _cfg_bool(cfg, "enable_idle_mode")
         scheduled = det and not idle
         fishing_active = det and self._is_fishing_mode_enabled()
@@ -2466,6 +2488,8 @@ class Api:
         return {
             "modules": modules,
             "rejoin_in_seconds": remaining,
+            "offline_waiting": offline,
+            "rejoin_waiting": bool(det and getattr(t, "_reconnect_wait", None)),
             "incompatibilities": incompatibilities
         }
 
@@ -2503,6 +2527,12 @@ class Api:
             "logs": {"directory": str(getattr(t, "logs_dir", "")) if t else "", "latest": log_file},
             "calibration": {"reference_rect": reference, "mismatch": getattr(t, "_calibration_mismatch", None)},
         }
+
+    def get_daily_activity_history(self):
+        tracker = self._tracker
+        if sys.platform != "win32" or not tracker:
+            return {"days": []}
+        return {"days": tracker.daily_activity_history()}
 
     def collect_daily_event_now(self):
         """Manual Daily Rewards claim (test button). Runs via the action scheduler."""
@@ -2628,6 +2658,83 @@ class Api:
         except OSError:
             return {"lines": ["[Could not read the session log.]"]}
 
+    def get_macro_journal(self, cursor=None, query="", module="", level=""):
+        if (not all(isinstance(value, str) for value in (query, module, level)) or
+                (cursor is not None and (not isinstance(cursor, list) or len(cursor) != 2 or
+                 not isinstance(cursor[0], str) or type(cursor[1]) is not int))):
+            return {"error": "Invalid journal filter."}
+        try:
+            return read_journal(LOGS_DIR / "macro_logs.txt", cursor, query=query, module=module, level=level)
+        except OSError:
+            return {"error": "Could not read the session log."}
+
+    def preview_support_report(self):
+        if sys.platform != "win32" or not self._window:
+            return {"error": "Support export is unavailable."}
+        runtime = self.get_runtime_diagnostics()
+        rect = runtime["roblox"]["client_rect"]
+        try:
+            preview = support_preview(
+                LOGS_DIR / "macro_logs.txt", version=current_version,
+                running=runtime["macro"]["running"], idle=runtime["macro"]["idle_mode"],
+                client_size=rect[2:] if rect else None, windows_build=sys.getwindowsversion().build,
+            )
+        except OSError:
+            return {"error": "Could not read the session log."}
+        token = secrets.token_urlsafe(24)
+        self._support_snapshot = (token, time.monotonic(), preview)
+        return {"token": token, **preview}
+
+    def save_support_report(self, token):
+        snapshot = self._support_snapshot
+        if (sys.platform != "win32" or not self._window or not snapshot or
+                token != snapshot[0] or time.monotonic() - snapshot[1] > 600):
+            return {"error": "Refresh the report preview before saving."}
+        try:
+            result = self._window.create_file_dialog(
+                webview.FileDialog.SAVE, save_filename="EndSol-support.zip", file_types=("ZIP archive (*.zip)",),
+            )
+            if not result:
+                return {"cancelled": True}
+            path = Path(result[0] if isinstance(result, (list, tuple)) else result)
+            if path.suffix.casefold() != ".zip":
+                return {"error": "Choose a ZIP file."}
+            write_support_archive(path, snapshot[2])
+            return {"success": True}
+        except (OSError, ValueError):
+            return {"error": "Could not save the support report."}
+
+    def _current_roblox_log(self):
+        from biome_tracker import multi_instance
+
+        tracker = self._tracker
+        directory = multi_instance._roblox_logs_dir()
+        if sys.platform != "win32" or not directory or not tracker:
+            return None
+        since = getattr(tracker, "_reconnect_launcher_started_at", None)
+        if getattr(tracker, "_join_pending", False) and not since:
+            return None
+        selected = tracker.get_log_created_since(since) if since else tracker.get_latest_log_file()
+        selected = tracker._verified_player_log(selected, since, refresh=True)
+        if not selected:
+            return None
+        path = Path(selected)
+        if ("_player_" not in path.name.casefold() or not multi_instance._is_client_log_name(path.name)
+                or ":" in path.name or path.parent != Path(directory) or path.is_symlink()
+                or not path.is_file() or path.resolve(strict=True) != path or path.stat().st_nlink != 1):
+            return None
+        return path
+
+    def open_current_roblox_log(self):
+        try:
+            path = self._current_roblox_log()
+            if path is None:
+                return {"success": False, "unavailable": True}
+            os.startfile(str(path))
+            return {"success": True}
+        except (OSError, ValueError, RuntimeError):
+            return {"success": False}
+
     def open_macro_log(self):
         path = LOGS_DIR / "macro_logs.txt"
         try:
@@ -2673,7 +2780,17 @@ class Api:
             return False
 
         scheduler = getattr(t, "_action_scheduler", None)
-        return scheduler is None or not scheduler._action_active.is_set()
+        if scheduler and scheduler._action_active.is_set():
+            return False
+        if getattr(t, "_fishing_panel_pending", None):
+            now = time.monotonic()
+            if now < getattr(t, "_fishing_ui_poll_at", 0):
+                return False
+            t._fishing_ui_poll_at = now + 1
+            if not t._fishing_panel_clear():
+                return False
+            t._fishing_ui_poll_at = 0
+        return True
 
     def _fishing_config_provider(self):
         t = self._tracker
@@ -2689,7 +2806,8 @@ class Api:
         if after_sale and self._fishing_can_run() and not scheduler.biome_action_pending():
             tracker._queue_due_custom_paths(fishing=True)
         return bool(scheduler.run_fishing_window(
-            lambda: self._fishing_can_run() and not self._fishing_recovery_pending(), after_sale=after_sale,
+            lambda: (self._fishing_can_run() and not self._fishing_recovery_pending()
+                     and tracker._fishing_panel_clear()), after_sale=after_sale,
         ))
 
     def _fishing_recovery_pending(self):
@@ -2705,34 +2823,99 @@ class Api:
             return "Roblox client"
         if not valid_client_region(cfg.get("fishing_bar_region"), rect):
             return "fishing_bar_region"
-        points = ["fishing_click_position", "fishing_close_button_pos", "fishing_detect_pixel",
-                  "fishing_midbar_sample_pos", "collections_button", "exit_collections_button"]
+        area = cfg.get("fishing_start_button_region")
+        point = cfg.get("fishing_click_position")
+        if area not in (None, [], [0, 0, 0, 0]) and (not valid_client_point(point, rect)
+                or not valid_client_region(fish_probe_region(point, cfg), rect)):
+            return "fishing_start_button_region"
+        points = ["fishing_click_position", "fishing_close_button_pos", "fishing_detect_pixel", "fishing_midbar_sample_pos",
+                  "collections_button", "exit_collections_button"]
         if cfg.get("fishing_enable_selling"):
-            points += ["fishing_flarg_dialogue_box", "fishing_shop_open_button", "fishing_shop_sell_tab",
-                       "fishing_shop_close_button", "fishing_shop_first_fish",
-                       "fishing_shop_sell_all_button", "fishing_confirm_sell_all_button"]
+            points += ["fishing_flarg_dialogue_box", "fishing_shop_close_button",
+                       "fishing_shop_first_fish", "fishing_confirm_sell_all_button"]
+            points += ["fishing_shop_open_button", "fishing_shop_sell_tab", "fishing_shop_sell_all_button"]
         if cfg.get("fishing_equip_aura_before_movement") and cfg.get("fishing_movement_aura_name"):
             points += ["aura_menu", "aura_search_bar", "first_aura_slot_pos", "equip_aura_button",
                        "inventory_close_button"]
         return next((key for key in points if not valid_client_point(cfg.get(key), rect)), "")
 
     def _fishing_cast_button_visible(self, point):
-        if not self._tracker:
+        # Fish in place also verifies the frame. Text alone may be chat or a banner.
+        from biome_tracker.fishing_controls import cast_state
+        import numpy as np
+        try:
+            cfg = self._tracker.config
+            region = fish_probe_region(point, cfg)
+            if region is None:
+                return False
+            if cfg.get("fishing_start_button_region") not in (None, [], [0, 0, 0, 0]):
+                if not valid_client_region(region, self._calibration_client_rect()):
+                    return False
+            frame = np.asarray(fish_probe_frame(screenshot_region(region)))[:, :, ::-1]
+            state = cast_state(frame)
+            return state == "ready" or (state == "label" and self._fish_label(point))
+        except (ValueError, OSError):
             return False
-        region = button_probe_region("fishing_click_position", point, 1)
+
+    def _fish_label(self, point):
+        cfg = self._tracker.config
+        region = (fish_probe_region(point, cfg) if cfg.get("fishing_start_button_region") not in (None, [], [0, 0, 0, 0])
+                  else button_probe_region("fishing_click_position", point, 1))
+        if not region:
+            return False
         text = self._tracker.extract_text_winocr(region, preserve_lines=True)
-        return any(re.fullmatch(r"[\W_]*(?:fi[sg]h|start fishing)[\W_]*", line, re.IGNORECASE) for line in text.splitlines())
+        return bool(re.fullmatch(r"[\W_]*(?:fish|start fishing)[\W_]*", text or "", re.I))
+
+    def _fishing_route_state(self, point, close):
+        from biome_tracker.fishing_controls import cast_state, result_state, slot_grid
+        import numpy as np
+        tracker = self._tracker
+        session = tracker._input_session_key()
+        if not session:
+            return "interrupted"
+        hwnd, _, _, rect = session
+        probe = fish_probe_region(point, tracker.config)
+        if (not valid_client_region(probe, rect) or not valid_client_point(close, rect)
+                or tuple(close) == tuple(point)):
+            return "blocked"
+        scale = min(3., max(.38, min(rect[2]/1920, rect[3]/1017)))
+        cx, cy = close
+        cross = clip_probe_region((cx-round(158*scale), cy-round(64*scale),
+                                   round(222*scale), round(207*scale)), rect)
+
+        def owned():
+            return (session == tracker._input_session_key()
+                    and all(win32gui.WindowFromPoint(tuple(p)) == hwnd for p in (point, close)))
+
+        try:
+            if not owned():
+                return "blocked"
+            # Check only for obstructions over the fishing area. This is
+            # independent of sales and uses no shop controls or settings.
+            area = clip_probe_region((cx-round(366*scale), cy-round(20*scale),
+                                      round(510*scale), round(285*scale)), rect)
+            if not valid_client_region(area, rect):
+                return "blocked"
+            overlay = screenshot_region(area)
+            if overlay.size != tuple(area[2:]) or slot_grid(overlay, scale):
+                return "blocked"
+            result = screenshot_region(cross)
+            if result.size != tuple(cross[2:]):
+                return "blocked"
+            state = result_state(result, (cx-cross[0], cy-cross[1]), scale)
+            if state == "clear":
+                frame = screenshot_region(probe)
+                state = cast_state(np.asarray(fish_probe_frame(frame))[:, :, ::-1])
+                if state == "label":
+                    state = "ready" if self._fish_label(point) else "uncertain"
+            return state if owned() else "interrupted"
+        except (ValueError, OSError):
+            return "blocked"
 
     def _fishing_sell_confirmation_visible(self, point):
-        return self._fishing_sale_probe(point, "confirm")
-
-    def _fishing_shop_control_visible(self, point, control):
-        return self._fishing_sale_probe(point, control)
-
-    def _fishing_sale_probe(self, point, control):
         from PIL import Image
         from biome_tracker.captain_sale import capture_plan, inspect_sale
-        from biome_tracker.fishing import SaleProbe, load_fishing_config
+        from biome_tracker.fishing import SaleProbe
 
         tracker = self._tracker
         if not tracker:
@@ -2741,34 +2924,36 @@ class Api:
         if not hwnd or win32gui.GetForegroundWindow() != hwnd:
             return SaleProbe(False, "target not focused")
         rect = get_client_rect_screen(hwnd)
-        cfg = load_fishing_config(tracker.config if isinstance(tracker.config, dict) else {})
-        tab, close = cfg["fishing_shop_sell_tab"], cfg["fishing_shop_close_button"]
-        anchors = [point] if control == "open" else [point, tab, close]
-        if not all(valid_client_point(p, rect) for p in anchors):
+        cfg = tracker.config
+        if not valid_client_point(point, rect):
             return SaleProbe(False, "point outside client")
+        session = tracker._input_session_key()
+        if not session:
+            return SaleProbe(False, "target not focused")
 
         def owned():
             try:
                 return (win32gui.GetForegroundWindow() == hwnd and get_client_rect_screen(hwnd) == rect
-                        and all(win32gui.WindowFromPoint(tuple(p)) == hwnd for p in anchors))
+                        and win32gui.WindowFromPoint(tuple(point)) == hwnd
+                        and tracker._input_session_key() == session)
             except Exception:
                 return False
 
         if not owned():
             return SaleProbe(False, "target obscured")
-        region, scale = capture_plan(point, tab, close, rect, control)
+        region, scale = capture_plan(point, rect)
         try:
             raw = screenshot_region(region)
             if raw.size != tuple(region[2:]):
                 return SaleProbe(False, "incomplete capture")
-            matched, reason = inspect_sale(raw, region, scale, point, tab, close, control)
+            matched, reason = inspect_sale(raw, region, scale, point)
         except (OSError, ValueError):
             return SaleProbe(False, "capture unavailable")
         if not owned():
             return SaleProbe(False, "focus or client geometry changed")
 
         preview = None
-        if not matched and cfg.get("detailed_logs") and control == "confirm":
+        if not matched and detailed_log_enabled(cfg, "fish_sales"):
             # Keep just a coarse mask of the calibrated button, never the surrounding UI.
             x,y = point
             left,top,w,h = rect
@@ -2817,139 +3002,208 @@ class Api:
         tracker._fishing_rejoin_requested = True
         tracker.append_log("[FishingMode] Requested rejoin after two missed fishing routes.")
 
-    def _run_fishing_br_sc_sequence(self):
-        if not self._tracker: return False
+    def _fishing_item_window(self, action):
         t = self._tracker
-        old_override = getattr(t, "_fishing_br_sc_override", False)
-        t._fishing_br_sc_override = True
-        # Multi-instance: mark the main cycle busy so secondary Anti-AFK
-        # waits for this sequence instead of stealing the focus mid-run.
-        old_busy = getattr(t, "_fishing_busy", False)
-        t._fishing_busy = True
-        ran = False
-        try:
-            try: t.activate_roblox_window()
-            except Exception: pass
+        scheduler = getattr(t, "_action_scheduler", None)
+        lock = scheduler._action_lock if scheduler else threading.RLock()
+        generation = getattr(t, "_detection_gen", None)
+        recovery = getattr(t, "_reconnect_generation", None)
+        stop = getattr(self, "_fishing_stop_event", None)
 
+        def active():
+            return (t.detection_running and not t.reconnecting_state
+                    and (not stop or not stop.is_set()) and t.is_fishing_mode_enabled()
+                    and getattr(t, "_detection_gen", None) == generation
+                    and getattr(t, "_reconnect_generation", None) == recovery
+                    and not self._fishing_recovery_pending())
+
+        if not lock.acquire(blocking=False):
+            t._log_item_postponed("Fishing", "input is busy")
+            return False
+        try:
+            if not active():
+                return False
+            busy = t._macro_busy_reason()
+            if (busy or not t._game_ready_for_actions() or getattr(t, "_fishing_panel_pending", None)
+                    or getattr(t, "_fishing_input_owner", None) is not None):
+                t._log_item_postponed("Fishing", busy or "waiting for the game window or previous action")
+                return False
+            previous = getattr(t, "_fishing_busy", False)
+            t._fishing_busy = True
+            t._fishing_input_owner = threading.get_ident()
+            t._fishing_input_active = active
             try:
-                if t._use_br_sc_impl("strange controller"):
-                    t.last_sc_time = datetime.now()
-                    ran = True
-            except Exception as e:
-                print(f"Fishing SC step failed: {e}")
-            if t._biome_action_pending():
-                return ran
-            try:
-                if t._use_br_sc_impl("biome randomizer"):
-                    t.last_br_time = datetime.now()
-                    ran = True
-            except Exception as e:
-                print(f"Fishing BR step failed: {e}")
-        except Exception as e:
-            print(f"Fishing BR/SC sequence failed: {e}")
+                return action(t)
+            finally:
+                t._fishing_input_active = None
+                del t._fishing_input_owner
+                t._fishing_busy = previous
         finally:
-            t._fishing_br_sc_override = old_override
-            t._fishing_busy = old_busy
-        return ran
+            lock.release()
+
+    def _run_fishing_br_sc_sequence(self):
+        def run(t):
+            pending = self._fishing_runtime_state.setdefault("br_sc_submitted", set())
+            t._fishing_br_sc_override = True
+            try:
+                for item, timer in (("strange controller", "last_sc_time"), ("biome randomizer", "last_br_time")):
+                    if item in pending:
+                        continue
+                    if (not t._fishing_item_allowed() or t._biome_action_pending()
+                            or getattr(t, "_fishing_panel_pending", None)):
+                        t._log_item_postponed("BR/SC", "biome, handoff or inventory still active")
+                        break
+                    if not t._use_br_sc_impl(item):
+                        # A missing controller need not block a separately verified randomizer.
+                        if (getattr(t, "_unconfirmed_inventory_item", None) == item
+                                and not getattr(t, "_fishing_panel_pending", None)):
+                            continue
+                        break
+                    pending.add(item)
+                    setattr(t, timer, datetime.now())
+                if len(pending) == 2:
+                    pending.clear()
+                    return True
+                return False
+            finally:
+                t._fishing_br_sc_override = False
+
+        return bool(self._tracker and self._fishing_item_window(run))
 
     def _run_fishing_merchant_sequence(self):
-        if not self._tracker: return False
-        t = self._tracker
         self._fishing_runtime_state["merchant_requires_reset"] = False
-        old_override = getattr(t, "_fishing_br_sc_override", False)
-        t._fishing_br_sc_override = True
-        # Multi-instance: mark the main cycle busy so secondary Anti-AFK
-        # waits for the whole merchant run (teleport, buy, limbo return).
-        old_busy = getattr(t, "_fishing_busy", False)
-        t._fishing_busy = True
-        ran = False
-        try:
-            try: t.activate_roblox_window()
-            except Exception: pass
 
-            merchant_fn = getattr(t, "_merchant_teleporter_impl", None)
-            if not callable(merchant_fn):
-                print("Fishing merchant sequence skipped: _merchant_teleporter_impl unavailable")
-                return False
+        def run(t):
+            t._fishing_br_sc_override = True
+            t._last_merchant_sequence_ran = t._last_merchant_sequence_requires_reset = False
+            t._last_merchant_visit_completed = False
+            try:
+                t._merchant_teleporter_impl()
+                if t._last_merchant_sequence_ran:
+                    t.last_mt_time = datetime.now()
+                    self._fishing_runtime_state["merchant_visit_confirmed"] = t._last_merchant_visit_completed
+                return bool(t._last_merchant_sequence_ran)
+            finally:
+                self._fishing_runtime_state["merchant_requires_reset"] = t._last_merchant_sequence_requires_reset
+                t._fishing_br_sc_override = False
 
-            merchant_fn()
-            ran = bool(getattr(t, "_last_merchant_sequence_ran", False))
-            if ran: t.last_mt_time = datetime.now()
-        except Exception as e:
-            print(f"Fishing merchant sequence failed: {e}")
-        finally:
-            self._fishing_runtime_state["merchant_requires_reset"] = bool(
-                getattr(t, "_last_merchant_sequence_requires_reset", False)
-            )
-            t._fishing_br_sc_override = old_override
-            t._fishing_busy = old_busy
-        return ran
+        return bool(self._tracker and self._fishing_item_window(run))
 
-    def _start_fishing_worker(self) -> None:
-        if not self._tracker:
+    def _start_fishing_worker(self, *, retry_ticket=None) -> None:
+        tracker = self._tracker
+        if not tracker:
             return
         with self._fishing_lock:
-            if self._fishing_thread and self._fishing_thread.is_alive():
+            generation = getattr(tracker, "_detection_gen", None)
+
+            def same_run():
+                return (tracker is self._tracker and tracker.detection_running
+                        and getattr(tracker, "_detection_gen", None) == generation)
+
+            if retry_ticket is not None and (retry_ticket is not getattr(self, "_fishing_retry_ticket", None)
+                    or not same_run() or not self._is_fishing_mode_enabled()):
                 return
+            previous = self._fishing_thread
+            if previous and previous.is_alive():
+                if not self._fishing_stop_event.is_set() and getattr(self, "_fishing_gen", generation) == generation:
+                    return
+                # F2 can outpace a route's cleanup. F1 must neither start a
+                # competing loop nor silently forget to restart this one.
+                self._fishing_stop_event.set()
+                pending = self._fishing_retry_ticket = object()
+
+                def resume_after_cleanup():
+                    previous.join(timeout=20)
+                    if pending is not self._fishing_retry_ticket or not same_run():
+                        return
+                    if previous.is_alive():
+                        tracker.append_log("[FishingMode] Previous route is still stopping. Please restart fishing.")
+                        return
+                    self._start_fishing_worker(retry_ticket=pending)
+
+                threading.Thread(target=resume_after_cleanup, name="FishingCleanup", daemon=True).start()
+                return
+            self._fishing_retry_ticket = None
+            self._fishing_gen = generation
             self._fishing_stop_event.clear()
             self._fishing_runtime_state["fishing_first_route_started"] = False
 
             def _run_fishing():
-                try:
-                    from biome_tracker.fishing import run_fishing_loop
-                    tracker = self._tracker
-                    scheduler = tracker._action_scheduler
+                from biome_tracker.fishing import run_fishing_loop
+                scheduler = tracker._action_scheduler
 
-                    def game_focused():
-                        return tracker.is_roblox_focused() and tracker.is_in_game_now()
+                def game_focused():
+                    return tracker.is_roblox_focused() and tracker.is_in_game_now()
 
-                    while tracker.detection_running and not self._fishing_stop_event.is_set():
-                        handoff = run_fishing_loop(
-                            stop_event=self._fishing_stop_event,
-                            session_running_cb=lambda: tracker.detection_running,
-                            can_run_cb=self._fishing_can_run,
-                            config_provider=self._fishing_config_provider,
-                            log_prefix="[FishingMode]",
-                            print_start_stop=True,
-                            on_failsafe_timeout=self._on_fishing_failsafe_timeout,
-                            run_br_sc_sequence_cb=self._run_fishing_br_sc_sequence,
-                            run_merchant_sequence_cb=self._run_fishing_merchant_sequence,
-                            activate_roblox_cb=self._tracker.activate_roblox_window,
-                            close_chat_fn=self._tracker.close_chat_if_open,
-                            runtime_state=self._fishing_runtime_state,
-                            set_fishing_busy_cb=scheduler.set_fishing_busy,
-                            on_f2_pressed_cb=lambda: (self.set_biome_detection(False), self._emit_shortcut("STOP")),
-                            merchant_ocr_check_cb=lambda: self._tracker._scheduled_merchant_ocr_check(fishing=True),
-                            run_safe_window_cb=self._run_fishing_window,
-                            run_post_sale_cb=lambda: self._run_fishing_window(after_sale=True),
-                            invalid_calibration_cb=self._invalid_fishing_calibration,
-                            cast_button_visible_cb=self._fishing_cast_button_visible,
-                            shop_close_visible_cb=lambda p: self._fishing_shop_control_visible(p, "close"),
-                            sell_confirmation_visible_cb=self._fishing_sell_confirmation_visible,
-                            shop_control_visible_cb=self._fishing_shop_control_visible,
-                            sale_diagnostic_dir=LOGS_DIR / "fishing-sales",
-                            visual_confirmation=True,
-                            is_game_focused_cb=tracker.is_roblox_focused,
-                            cleanup_focused_cb=game_focused,
-                            biome_pending_cb=scheduler.biome_action_pending,
-                            recovery_pending_cb=self._fishing_recovery_pending,
-                        )
-                        if not handoff:
+                while same_run() and not self._fishing_stop_event.is_set():
+                    handoff = run_fishing_loop(
+                        stop_event=self._fishing_stop_event,
+                        session_running_cb=same_run,
+                        can_run_cb=self._fishing_can_run,
+                        config_provider=self._fishing_config_provider,
+                        log_prefix="[FishingMode]",
+                        print_start_stop=True,
+                        on_failsafe_timeout=self._on_fishing_failsafe_timeout,
+                        run_br_sc_sequence_cb=self._run_fishing_br_sc_sequence,
+                        run_merchant_sequence_cb=self._run_fishing_merchant_sequence,
+                        activate_roblox_cb=self._tracker.activate_roblox_window,
+                        close_chat_fn=self._tracker.close_chat_if_open,
+                        open_aura_storage_cb=tracker._open_aura_storage,
+                        runtime_state=self._fishing_runtime_state,
+                        on_catch_cb=lambda: tracker._daily_bump("fish"),
+                        set_fishing_busy_cb=scheduler.set_fishing_busy,
+                        on_f2_pressed_cb=lambda: (self.set_biome_detection(False), self._emit_shortcut("STOP")),
+                        merchant_ocr_check_cb=lambda: self._tracker._scheduled_merchant_ocr_check(fishing=True),
+                        run_safe_window_cb=self._run_fishing_window,
+                        run_post_sale_cb=lambda: self._run_fishing_window(after_sale=True),
+                        invalid_calibration_cb=self._invalid_fishing_calibration,
+                        cast_button_visible_cb=self._fishing_cast_button_visible,
+                        route_state_cb=self._fishing_route_state,
+                        sell_confirmation_visible_cb=self._fishing_sell_confirmation_visible,
+                        sale_diagnostic_dir=LOGS_DIR / "fishing-sales",
+                        visual_confirmation=True,
+                        is_game_focused_cb=tracker.is_roblox_focused,
+                        cleanup_focused_cb=game_focused,
+                        biome_pending_cb=scheduler.biome_action_pending,
+                        recovery_pending_cb=self._fishing_recovery_pending,
+                        ui_clear_cb=getattr(tracker, "_fishing_panel_clear", None),
+                    )
+                    if not handoff:
+                        return
+                    while same_run() and (
+                        scheduler.biome_action_pending() or scheduler._action_active.is_set()
+                        or self._fishing_recovery_pending()
+                    ):
+                        if self._fishing_stop_event.wait(0.05):
                             return
-                        while tracker.detection_running and (
-                            scheduler.biome_action_pending() or scheduler._action_active.is_set()
-                            or self._fishing_recovery_pending()
-                        ):
-                            if self._fishing_stop_event.wait(0.05):
-                                return
-                except Exception as e:
-                    print(f"Fishing worker failed: {e}")
 
-            self._fishing_thread = threading.Thread(target=_run_fishing, daemon=True)
+            def supervise():
+                for attempt in range(2):
+                    try:
+                        _run_fishing()
+                        return
+                    except Exception as error:
+                        tracker._action_scheduler.set_fishing_busy(False)
+                        if not same_run() or self._fishing_stop_event.is_set():
+                            return
+                        tracker.error_logging(error, "Fishing worker")
+                        if attempt:
+                            tracker.append_log("[FishingMode] Could not recover. Stopping the macro. Check the fishing log.")
+                            if same_run():
+                                tracker.stop_detection()
+                            return
+                        tracker.append_log("[FishingMode] Fishing was interrupted. Retrying once in 3 seconds.")
+                        if self._fishing_stop_event.wait(3) or not same_run():
+                            return
+
+            self._fishing_thread = threading.Thread(target=supervise, name="FishingWorker", daemon=True)
             self._fishing_thread.start()
 
-    def _stop_fishing_worker(self) -> None:
+    def _stop_fishing_worker(self, *, generation=None) -> None:
         with self._fishing_lock:
+            if generation is not None and generation != getattr(self._tracker, "_detection_gen", None):
+                return
+            self._fishing_retry_ticket = None
             self._fishing_stop_event.set()
             t = self._fishing_thread
         if t and t.is_alive() and t is not threading.current_thread():
@@ -3032,6 +3286,65 @@ class Api:
                     tracker._panel_start_ticket = None
             self._emit_macro_status()
 
+    def _restart_app_from_remote(self, authorized):
+        tracker = self._tracker
+        if sys.platform != "win32" or not tracker or self._window is None:
+            return False, "Restart is only available in the Windows desktop app."
+        ticket = threading.Event()
+        with tracker.lock:
+            if not authorized():
+                return False, "The remote session changed."
+            if getattr(tracker, "_remote_app_restart_ticket", None) is not None:
+                return False, "An app restart is already pending."
+            if getattr(tracker, "_remote_idle_ticket", None) is not None:
+                return False, "Wait until the current Remote action is finished."
+            reason = tracker._remote_stopped_blocker()
+            if reason:
+                return False, reason
+            tracker._remote_app_restart_ticket = ticket
+
+        def relaunch():
+            launched = False
+            try:
+                if (ticket.is_set() or not authorized() or self._tracker is not tracker
+                        or tracker._remote_stopped_blocker()):
+                    tracker.append_log("[Remote] App restart cancelled.")
+                    return
+                args = ["--endsol-old-pid", str(os.getpid()), "--endsol-remote-relaunch"]
+                if getattr(sys, "frozen", False):
+                    launched = tracker._spawn_detached_exe(sys.executable, args)
+                else:
+                    import subprocess
+                    subprocess.Popen([sys.executable, ORIGINAL_ABS_FILE, *args],
+                                     cwd=str(Path(ORIGINAL_ABS_FILE).parent), close_fds=True,
+                                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
+                    launched = True
+                if not launched:
+                    tracker.append_log("[Remote] EndSol could not restart. The current window was left open.")
+                    return
+                tracker.append_log("[Remote] Restarting EndSol. Roblox was left open.")
+                self.close_window()
+            except Exception as exc:
+                tracker.error_logging(exc, "Remote app restart")
+            finally:
+                if not launched:
+                    with tracker.lock:
+                        if getattr(tracker, "_remote_app_restart_ticket", None) is ticket:
+                            tracker._remote_app_restart_ticket = None
+
+        # Give Discord a moment to return the receipt before the gateway closes.
+        worker = threading.Timer(3.0, relaunch)
+        worker.name = "RemoteAppRestart"
+        worker.daemon = True
+        try:
+            worker.start()
+        except RuntimeError:
+            with tracker.lock:
+                if getattr(tracker, "_remote_app_restart_ticket", None) is ticket:
+                    tracker._remote_app_restart_ticket = None
+            return False, "EndSol could not schedule the restart."
+        return True, "EndSol will try to reopen in a few seconds. Roblox stays open. Use /status after the bot reconnects."
+
     def _restart_macro_from_remote(self):
         tracker = self._tracker
         owner = tracker.config.get("remote_allowed_user_id")
@@ -3072,9 +3385,14 @@ class Api:
             self._emit_macro_status()
             return {"success": False, "error": "Stop recording before starting the macro."}
         if not enabled:
+            stop_generation = getattr(self._tracker, "_detection_gen", None)
             with self._tracker.lock:
                 self._tracker._panel_start_ticket = None
                 self._tracker._remote_restart_pending = None
+                for flag in ("_remote_idle_ticket", "_remote_app_restart_ticket"):
+                    ticket = getattr(self._tracker, flag, None)
+                    if ticket is not None:
+                        ticket.set()
                 # The start thread may have claimed its ticket just before F2.
                 spot_stop = getattr(self._tracker, "_spot_fishing_stop", None)
                 if spot_stop is not None:
@@ -3113,6 +3431,9 @@ class Api:
         if enabled and not self._tracker.detection_running:
             tracker = self._tracker
             with tracker.lock, _panel_commit_lock:
+                if (getattr(tracker, "_remote_idle_ticket", None) is not None
+                        or getattr(tracker, "_remote_app_restart_ticket", None) is not None):
+                    return {"success": False, "error": "A Remote action is in progress. Wait for it to finish."}
                 if (tracker.detection_running or getattr(tracker, "_spot_fishing_active", False)
                         or getattr(tracker, "_panel_start_ticket", None) is not None):
                     return {"success": True, "pending": True}
@@ -3189,7 +3510,7 @@ class Api:
             else:
                 multi_instance.stop_idle_loop()
                 self._tracker.stop_detection()
-                self._stop_fishing_worker()
+                self._stop_fishing_worker(generation=stop_generation)
             self._emit_macro_status()
             return
         if enabled:
@@ -3203,7 +3524,7 @@ class Api:
                 except Exception: pass
         else:
             self._tracker.stop_detection()
-            self._stop_fishing_worker()
+            self._stop_fishing_worker(generation=stop_generation)
         self._emit_macro_status()
 
     # --- frontend event emitters (JS bridge) ---
@@ -3826,6 +4147,10 @@ class Api:
         if not isinstance(data, dict):
             return
         if self._tracker and self._pending_calibration_key:
+            if self._pending_calibration_bounds and (
+                    not self._calibration_editable()
+                    or self._calibration_client_rect() != self._pending_calibration_bounds):
+                return
             try:
                 key = data.get("key") or self._pending_calibration_key
                 if key != self._pending_calibration_key:
@@ -3839,8 +4164,8 @@ class Api:
                     return
                 if not key.startswith("egg_click_failsafe_"):
                     changes = {}
-                    record_calibration(changes, key, clean[key], self._calibration_client_rect())
                     with _panel_commit_lock:
+                        self._record_workbench_point(changes, key, clean[key])
                         if save_config(changes) is False:
                             raise OSError("Could not write the calibration.")
                         self._tracker.config.update(changes)
@@ -3864,12 +4189,199 @@ class Api:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def _calibration_editable(self):
+        return bool(self._tracker and self.get_macro_status() == "STOPPED"
+                    and not getattr(self._tracker, "_is_recording", False)
+                    and not getattr(self._tracker, "_spot_fishing_active", False))
+
+    def get_calibration_workbench(self):
+        from biome_tracker.coordinates import valid_client_point, valid_client_region
+
+        cfg = self.get_config() or {}
+        rect = self._calibration_client_rect()
+        reference = cfg.get("_calibration_reference_rect")
+        monitor, scale, mode = None, None, None
+        if rect and sys.platform == "win32":
+            try:
+                import ctypes
+                import win32api
+                tracker = self._tracker
+                hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+                if hwnd and get_client_rect_screen(hwnd) == rect:
+                    handle = win32api.MonitorFromWindow(hwnd, 2)
+                    info = win32api.GetMonitorInfo(handle)
+                    monitor = [item[0] for item in win32api.EnumDisplayMonitors()].index(handle) + 1
+                    dpi = ctypes.windll.user32.GetDpiForWindow(hwnd)
+                    if dpi:
+                        scale = f"{round(dpi / 96 * 100)}%"
+                    left, top, right, bottom = info["Monitor"]
+                    mode = "Fullscreen" if tuple(rect) == (left, top, right-left, bottom-top) else "Windowed"
+            except Exception:
+                pass
+        values = self._calibration_payload()
+        raw_meta = cfg.get("_calibration_meta")
+        meta = raw_meta if isinstance(raw_meta, dict) else {}
+        sources = {}
+        states = {}
+        for key, value in values.items():
+            entry = meta.get(key)
+            kind = entry.get("source") if isinstance(entry, dict) else None
+            if kind not in {"manual", "preset", "imported"}:
+                kind = "preset" if cfg.get("_calibration_source") == "preset" else "unknown"
+            sources[key] = kind
+            if not any(value):
+                states[key] = "unset"
+            elif not rect:
+                states[key] = "saved"
+            else:
+                check = valid_client_point if len(value) == 2 else valid_client_region
+                states[key] = "inside" if check(value, rect) else "outside"
+        geometry_known = bool(isinstance(reference, (list, tuple)) and len(reference) == 4 and not meta.get("_mixed"))
+        return {
+            "rect": list(rect) if rect else None,
+            "reference": list(reference) if geometry_known else None,
+            "monitor": monitor, "scale": scale, "mode": mode,
+            "preset": {"resolution": cfg.get("calibration_preset_resolution"), "scale": cfg.get("calibration_preset_scale"),
+                       "mode": cfg.get("calibration_preset_mode"), "source": cfg.get("_calibration_source")},
+            "match": ("unknown" if not rect or not geometry_known else
+                      "different" if tuple(reference) != tuple(rect) or
+                      (cfg.get("_calibration_source") == "preset" and (
+                          (scale and cfg.get("calibration_preset_scale") not in (None, "", scale))
+                          or (mode and cfg.get("calibration_preset_mode") not in (None, "", mode)))) else "same"),
+            "states": states, "sources": sources, "editable": self._calibration_editable(),
+        }
+
+    def check_calibrated_button(self, key):
+        from biome_tracker.calibration_preview import preview_calibration
+        from biome_tracker.coordinates import capture_roblox_client
+
+        if key not in {"fishing_click_position", "fishing_confirm_sell_all_button"}:
+            return {"status": "invalid"}
+        if not self._calibration_editable():
+            return {"status": "running"}
+        tracker = self._tracker
+        hwnd = tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+        rect = get_client_rect_screen(hwnd) if hwnd else None
+        if not rect:
+            return {"status": "unavailable"}
+        point = self._calibration_payload().get(key)
+        config = self.get_config() or {}
+        fish_area = config.get("fishing_start_button_region")
+        frame = None
+
+        def capture(region):
+            nonlocal frame
+            if (not self._calibration_editable() or hwnd != tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+                    or get_client_rect_screen(hwnd) != rect):
+                return None
+            if frame is None:
+                frame = capture_roblox_client(hwnd)
+            if frame is None or tuple(frame.size) != tuple(rect[2:]):
+                return None
+            x, y, w, h = region
+            left, top = rect[:2]
+            return frame.crop((x-left, y-top, x-left+w, y-top+h))
+
+        result = preview_calibration(key, point, rect, capture, config=config)
+        if (not self._calibration_editable() or hwnd != tracker._preferred_main_hwnd(tracker._find_roblox_hwnds())
+                or get_client_rect_screen(hwnd) != rect or self._calibration_payload().get(key) != point
+                or (self.get_config() or {}).get("fishing_start_button_region") != fish_area):
+            return {"status": "unavailable"}
+        return result
+
+    @staticmethod
+    def _calibration_profile_name(value):
+        return re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "_", str(value or "")).strip(" .")[:80].rstrip(" .")
+
+    def save_named_calibration(self, name, keys=None):
+        if not self._calibration_editable():
+            return {"success": False, "reason": "running"}
+        name = self._calibration_profile_name(name)
+        if not name or name.startswith("_") or re.match(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", name, re.I):
+            return {"success": False, "reason": "name"}
+        return self.save_calibration(name, allow_replace=False, keys=keys)
+
+    def review_calibration_change(self, kind, value=None):
+        self._calibration_review = None
+        if not self._calibration_editable():
+            return {"success": False, "reason": "running"}
+        if kind not in {"preset", "import", "saved", "undo"}:
+            return {"success": False, "reason": "invalid"}
+        try:
+            if kind == "preset":
+                profile = value
+            elif kind == "import":
+                if not self._window:
+                    return {"success": False, "reason": "unavailable"}
+                result = self._window.create_file_dialog(webview.FileDialog.OPEN, directory=str(self._calibrations_dir()),
+                                                          allow_multiple=False, file_types=("Calibration JSON (*.json)",))
+                if not result:
+                    return {"success": False, "reason": "cancelled"}
+                path = Path(result[0] if isinstance(result, (list, tuple)) else result)
+            else:
+                name = "_backup_latest" if kind == "undo" else self._calibration_profile_name(value)
+                if not name or (kind == "saved" and name.startswith("_")):
+                    return {"success": False, "reason": "name"}
+                path = self._calibrations_dir() / f"{name}.json"
+            if kind != "preset":
+                if not path.is_file() or path.stat().st_size > 256 * 1024:
+                    return {"success": False, "reason": "invalid"}
+                profile = json.loads(path.read_text(encoding="utf-8-sig"))
+            if not isinstance(profile, dict):
+                return {"success": False, "reason": "invalid"}
+            if profile.get("format") not in (None, "EndSolMacroCalibration") or profile.get("version") not in (None, 1, 2):
+                return {"success": False, "reason": "invalid"}
+            current = self._calibration_payload()
+            values, errors = self._validated_calibration_profile(profile, "preset" if kind == "preset" else "custom")
+            if errors or not values:
+                return {"success": False, "reason": "invalid", "validation_errors": errors[:5]}
+            if not self._calibration_editable():
+                return {"success": False, "reason": "running"}
+            token = secrets.token_urlsafe(16)
+            window = self.get_calibration_workbench()
+            self._calibration_review = (token, kind, profile, current, window["rect"])
+            live = window["rect"]
+            ref = preset_reference_rect(profile)
+            mismatch = bool(live and ref and (
+                tuple(live) != tuple(ref)
+                or (window.get("scale") and profile.get("scale") and window["scale"] != profile["scale"])
+                or (window.get("mode") and profile.get("mode") and window["mode"] != profile["mode"])))
+            return {"success": True, "token": token, "kind": kind, "provided": len(values),
+                    "changed": [k for k, v in values.items() if current.get(k) != v],
+                    "untouched": len(current.keys() - values.keys()),
+                    "outside": [k for k, v in values.items() if live and any(v) and
+                                not (valid_client_point(v, live) if len(v) == 2 else valid_client_region(v, live))],
+                    "match": "unknown" if not live or not ref else ("different" if mismatch else "same"),
+                    "client_rect": list(ref) if ref else None,
+                    "mode": profile.get("mode"), "scale": profile.get("scale")}
+        except (ValueError, OSError, TypeError):
+            return {"success": False, "reason": "invalid"}
+
+    def confirm_calibration_change(self, token):
+        review = self._calibration_review
+        if not self._calibration_editable():
+            return {"success": False, "reason": "running"}
+        live = self._calibration_client_rect()
+        if (not review or token != review[0] or review[3] != self._calibration_payload()
+                or review[4] != (list(live) if live else None)):
+            return {"success": False, "reason": "stale"}
+        self._calibration_review = None
+        _, kind, profile, _, _ = review
+        return self._apply_calibration_values(profile, "preset" if kind == "preset" else "custom")
+
     def create_calibration_window(self, key="unknown", window_type="point"):
-        if getattr(self._tracker, "_spot_fishing_active", False):
-            return {"success": False, "error": "Stop fishing in place first."}
+        if not self._calibration_editable():
+            return {"success": False, "reason": "running"}
         self._pending_calibration_key = key
         self._pending_calibration_mode = window_type
-        self._calib_mgr.request_calibration(config_key=key, window_type=window_type)
+        if not self._calib_mgr:
+            return {"success": False, "reason": "unavailable"}
+        bounds = self._calibration_client_rect() if key in self._calibration_payload() else None
+        if key in self._calibration_payload() and not bounds:
+            return {"success": False, "reason": "window"}
+        self._pending_calibration_bounds = bounds
+        self._calib_mgr.request_calibration(config_key=key, window_type=window_type, bounds=bounds)
+        return {"success": True}
 
     def take_calibration_screenshot(self):
         if getattr(self._tracker, "_spot_fishing_active", False):
@@ -3912,6 +4424,21 @@ class Api:
             return get_client_rect_screen(hwnd) if hwnd else None
         return get_client_rect_screen()
 
+    def _record_workbench_point(self, changes, key, value):
+        cfg = self.get_config() or {}
+        rect = self._calibration_client_rect()
+        record_calibration(changes, key, value, rect)
+        stored = cfg.get("_calibration_reference_rect")
+        raw_meta = cfg.get("_calibration_meta")
+        meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+        if not rect or tuple(stored or ()) != tuple(rect):
+            meta["_mixed"] = True
+        if cfg.get("_calibration_source") == "preset":
+            for k in self._calibration_payload():
+                meta.setdefault(k, {"source": "preset"})
+        meta[key] = {"source": "manual", "client_rect": list(rect) if rect else None}
+        changes["_calibration_meta"] = meta
+
     def save_calibration_value(self, key, value):
         allowed = self._calibration_payload() if self._tracker else {}
         if not isinstance(key, str) or key.startswith("_") or key not in allowed:
@@ -3922,8 +4449,8 @@ class Api:
         if len(clean[key]) != len(allowed[key]):
             return {"success": False, "error": "A point and a region are not interchangeable."}
         changes = {}
-        record_calibration(changes, key, clean[key], self._calibration_client_rect())
         with _panel_commit_lock:
+            self._record_workbench_point(changes, key, clean[key])
             if save_config(changes) is False:
                 return {"success": False, "error": "Could not write the calibration."}
             self._tracker.config.update(changes)
@@ -4073,24 +4600,49 @@ class Api:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
-    def save_calibration(self, name: str):
+    def _calibration_saved_geometry(self, cfg, values):
+        meta = cfg.get("_calibration_meta")
+        meta = meta if isinstance(meta, dict) else {}
+        rect = cfg.get("_calibration_reference_rect") or cfg.get("_calibration_runtime_rect")
+        resolution = scale = mode = ""
+        if cfg.get("_calibration_source") == "preset" and not meta.get("_mixed"):
+            resolution = cfg.get("calibration_preset_resolution", "")
+            scale = cfg.get("calibration_preset_scale", "")
+            mode = cfg.get("calibration_preset_mode", "")
+        elif meta.get("_mixed"):
+            rect = None
+        marked = [meta.get(key) for key, value in values.items() if any(value)]
+        known = [tuple(item.get("client_rect") or ()) for item in marked if isinstance(item, dict)]
+        if marked and len(known) == len(marked) and len(known[0]) == 4 and len(set(known)) == 1:
+            rect = known[0]
+            current = self.get_calibration_workbench()
+            if current["rect"] == list(rect):
+                scale, mode = current.get("scale") or "", current.get("mode") or ""
+        return {"resolution": resolution, "scale": scale, "mode": mode,
+                "client_rect": list(rect) if rect else None}
+
+    def save_calibration(self, name: str, *, allow_replace=True, keys=None):
         try:
             from biome_tracker.config import _write_config
 
-            clean = re.sub(r"[^A-Za-z0-9 _.-]+", "_", str(name or "")).strip(" .")[:80]
+            clean = self._calibration_profile_name(name)
             if not clean:
                 return {"success": False, "error": "Enter a calibration name."}
             path = self._calibrations_dir() / f"{clean}.json"
+            if not allow_replace and path.exists():
+                return {"success": False, "reason": "exists"}
             cfg = self.get_config()
-            rect = cfg.get("_calibration_reference_rect") or cfg.get("_calibration_runtime_rect")
             values = self._calibration_payload()
+            if keys is not None:
+                if not isinstance(keys, list) or not keys or any(not isinstance(key, str) or key not in values for key in keys):
+                    return {"success": False, "reason": "invalid"}
+                values = {key: values[key] for key in keys}
             payload = {
                 "name": clean,
+                "format": "EndSolMacroCalibration",
+                "version": 2,
                 "saved_at": datetime.now(timezone.utc).isoformat(),
-                "resolution": self.get_config().get("calibration_preset_resolution", ""),
-                "scale": self.get_config().get("calibration_preset_scale", ""),
-                "mode": self.get_config().get("calibration_preset_mode", ""),
-                "client_rect": list(rect) if rect else None,
+                **self._calibration_saved_geometry(cfg, values),
                 "calibrations": values,
             }
             _write_config(path, payload, keep_last_good=False)
@@ -4128,15 +4680,11 @@ class Api:
             path = result[0] if isinstance(result, (list, tuple)) else result
             payload = self._calibration_payload()
             cfg = self.get_config()
-            rect = cfg.get("_calibration_reference_rect") or cfg.get("_calibration_runtime_rect")
             meta = {
                 "format": "EndSolMacroCalibration",
                 "version": 2,
                 "saved_at": datetime.now(timezone.utc).isoformat(),
-                "resolution": self.get_config().get("calibration_preset_resolution", ""),
-                "scale": self.get_config().get("calibration_preset_scale", ""),
-                "mode": self.get_config().get("calibration_preset_mode", ""),
-                "client_rect": list(rect) if rect else None,
+                **self._calibration_saved_geometry(cfg, payload),
                 "calibrations": payload,
             }
             Path(path).write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -4159,32 +4707,42 @@ class Api:
         except json.JSONDecodeError: return {"success": False, "error": "Invalid calibration JSON file."}
         except Exception as e: return {"success": False, "error": str(e)}
 
-    def _apply_calibration_values(self, profile, source):
-        if not isinstance(profile, dict):
-            return {"success": False, "error": "Invalid calibration profile."}
+    def _validated_calibration_profile(self, profile, source):
         valid, errors = validate_calibration_values(profile.get("calibrations"), allow_incomplete=False)
         valid.pop("_calibration_meta", None)
         allowed = self._calibration_payload()
         for key, coords in valid.items():
             if key not in allowed or len(coords) != len(allowed[key]):
                 errors.append(f"{key}: unknown calibration or wrong number of coordinates")
+        if source == "preset" and not errors and profile.get("resolution") == "1920x1080" and profile.get("scale") == "100%":
+            mode = str(profile.get("mode", "")).casefold()
+            reference = preset_reference_rect(profile)
+            defaults = (JAKE_CALIBRATIONS if mode == "fullscreen" and reference == (0, 0, 1920, 1080) else
+                        JAKE_WINDOWED_CALIBRATIONS if mode == "windowed" and reference == (0, 23, 1920, 1017) else {})
+            for key, point in defaults.items():
+                valid.setdefault(key, list(point))
+        return valid, errors
+
+    def _apply_calibration_values(self, profile, source):
+        if not isinstance(profile, dict):
+            return {"success": False, "error": "Invalid calibration profile."}
+        valid, errors = self._validated_calibration_profile(profile, source)
         if errors or not valid:
             return {"success": False, "error": "Invalid calibration coordinates.", "validation_errors": errors}
         current = dict(self.get_config())
         reference = preset_reference_rect(profile)
-        if source == "preset" or (reference and list(reference) != current.get("_calibration_reference_rect")):
-            jake_defaults = {}
-            mode = str(profile.get("mode", "")).casefold()
-            if source == "preset" and profile.get("resolution") == "1920x1080" and profile.get("scale") == "100%":
-                if mode == "fullscreen" and reference == (0, 0, 1920, 1080):
-                    jake_defaults = JAKE_CALIBRATIONS
-                elif mode == "windowed" and reference == (0, 23, 1920, 1017):
-                    jake_defaults = JAKE_WINDOWED_CALIBRATIONS
-            for key, point in JAKE_CALIBRATIONS.items():
-                valid.setdefault(key, list(jake_defaults.get(key, [0] * len(point))))
+        raw_meta = current.get("_calibration_meta", {})
+        meta = dict(raw_meta) if isinstance(raw_meta, dict) else {}
+        for key in valid:
+            meta[key] = {"source": "preset" if source == "preset" else "imported"}
+        partial = bool(set(self._calibration_payload()) - valid.keys())
+        if partial and tuple(reference or ()) != tuple(current.get("_calibration_reference_rect") or ()):
+            meta["_mixed"] = True
+        elif not partial:
+            meta.pop("_mixed", None)
         changes = {
             **valid,
-            "_calibration_meta": {},
+            "_calibration_meta": meta,
             "_calibration_reference_rect": list(reference) if reference else None,
             "_calibration_runtime_rect": None,
             "_calibration_source": source,
@@ -4207,6 +4765,35 @@ class Api:
             return self._apply_calibration_values(preset, "preset")
         except Exception as error:
             return {"success": False, "error": str(error)}
+
+    def display_calibration_overview(self, fields, hint, filtered=False):
+        if not self._tracker or not self._calib_mgr:
+            return {"success": False, "reason": "unavailable"}
+        if self.get_macro_status() != "STOPPED" or getattr(self._tracker, "_is_recording", False):
+            return {"success": False, "reason": "running"}
+
+        descriptions = {}
+        if isinstance(fields, list):
+            for field in fields[:200]:
+                if isinstance(field, dict) and isinstance(field.get("key"), str):
+                    descriptions[field["key"]] = field
+        items = []
+        for key, value in self._calibration_payload().items():
+            if filtered is True and key not in descriptions:
+                continue
+            if not any(value) or (len(value) == 4 and min(value[2:]) <= 0):
+                continue
+            field = descriptions.get(key, {})
+            color = field.get("color")
+            items.append({
+                "value": value,
+                "label": str(field.get("label") or key.replace("_", " ").capitalize())[:160],
+                "color": color if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color) else "#d7dce5",
+            })
+        if not items:
+            return {"success": False, "reason": "empty"}
+        self._calib_mgr.request_overview(items, str(hint)[:200])
+        return {"success": True}
 
     def display_all_fishing_calibrations_on_screen(self, duration_ms: int = 3000):
         if getattr(self._tracker, "_spot_fishing_active", False):
@@ -4266,7 +4853,9 @@ def _native_macro_shortcut(api, start):
     elif not (tracker.detection_running or getattr(tracker, "_offline_watch_active", False)
               or getattr(tracker, "_spot_fishing_active", False)
               or getattr(tracker, "_panel_start_ticket", None) is not None
-              or getattr(tracker, "_remote_restart_pending", None) is not None):
+              or getattr(tracker, "_remote_restart_pending", None) is not None
+              or getattr(tracker, "_remote_idle_ticket", None) is not None
+              or getattr(tracker, "_remote_app_restart_ticket", None) is not None):
         return
     result = api.set_biome_detection(start)
     if isinstance(result, dict) and (result.get("success") is False or result.get("offline") or result.get("pending")):
@@ -4387,11 +4976,24 @@ def launch_app(api_class, tracker=None):
 
 def stop_app(tracker):
     if tracker:
+        tracker._activity_app_exiting = True
         tracker._spot_fishing_closing = True
         spot_stop = getattr(tracker, "_spot_fishing_stop", None)
         if spot_stop is not None:
             spot_stop.set()
-    if tracker and getattr(tracker, "detection_running", False): tracker.stop_detection()
+    if tracker and getattr(tracker, "detection_running", False):
+        tracker.stop_detection()
+
+    # F2 never waits for Discord. On exit, give the last session summary
+    # a chance to leave before Python tears down the sender.
+    deadline = time.monotonic() + 5.0
+    pending = getattr(tracker, "_status_stop_pending", None)
+    if isinstance(pending, threading.Event):
+        pending.wait(max(0.0, deadline - time.monotonic()))
+    for attr in ("_activity_exit_sender", "_status_sender"):
+        sender = getattr(tracker, attr, None)
+        if sender is not None and sender is not threading.current_thread() and sender.is_alive():
+            sender.join(timeout=max(0.0, deadline - time.monotonic()))
 
 def main():
     fe = get_frontend_entry()
@@ -4414,7 +5016,8 @@ def main():
             "resizable": True, "frameless": False,
         }
         # Use the file URL so relative assets resolve in the fallback window.
-        if "url" in fe: win_args["url"] = fe["url"]
+        if "url" in fe:
+            win_args["url"] = fe["url"]
         else: win_args["html"] = fe["html"]
 
         window = webview.create_window(**win_args)
@@ -4435,11 +5038,12 @@ def main():
                     if tracker.maybe_self_rename_to_canonical_exe(canonical, old_pid=old_pid):
                         window.destroy()
                         return
-                elif (getattr(sys, "frozen", False) and old_pid
+                elif ("--endsol-remote-relaunch" not in sys.argv and getattr(sys, "frozen", False) and old_pid
                       and os.path.basename(sys.executable).lower() == "endsolmacro.exe"):
                     tracker._mark_release_applied(current_release_tag)
 
-                if _cfg_bool(getattr(tracker, "config", {}), "auto_update_enabled", False):
+                if ("--endsol-remote-relaunch" not in sys.argv
+                        and _cfg_bool(getattr(tracker, "config", {}), "auto_update_enabled", False)):
                     if tracker.apply_startup_auto_update():
                         window.destroy()
                         return
@@ -4470,6 +5074,8 @@ def main():
                 tracker.on_remote_start = lambda: api.set_biome_detection(True)
                 tracker.on_remote_stop = lambda: api.set_biome_detection(False)
                 tracker.on_remote_restart = api._restart_macro_from_remote
+                tracker.on_remote_restart_app = api._restart_app_from_remote
+                tracker.on_remote_idle_ready = lambda: not (api._fishing_thread and api._fishing_thread.is_alive())
 
                 def save_remote_patch(changes):
                     result = api.save_config_patch(changes)

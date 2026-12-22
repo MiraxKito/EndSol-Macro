@@ -344,7 +344,7 @@ export default function PanelCustomizationPage({ active = true }: { active?: boo
         <div className="palette-files">
             <button type="button" className="btn" disabled={busy} onClick={() => void file("import")}>{t("Import theme")}</button>
             <button type="button" className="btn" disabled={busy} onClick={() => void file("export")}>{t("Save theme file")}</button>
-            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirm({ kind: "reset" })}>
+            <button type="button" className="btn btn-secondary" style={{ color: "#ef4444" }} disabled={busy} onClick={() => setConfirm({ kind: "reset" })}>
                 {t("Reset palette")}
             </button>
         </div>

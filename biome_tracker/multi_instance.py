@@ -222,223 +222,168 @@ def _latest_log_path_raw(tracker: Any) -> str | None:
     return latest
 
 
-def get_main_pid() -> int | None:
-    """Resolve the MAIN Roblox window's PID.
+def _bound_main_config():
+    cfg = getattr(_TRACKER, "config", {}) or {}
+    name = str(cfg.get("roblox_username") or "").strip().casefold()
+    try:
+        selected = max(0, int(cfg.get("multi_instance_main_pid") or 0))
+    except (ValueError, TypeError):
+        selected = 0
+    return name, selected
 
-    Order: user-selected PID (config `multi_instance_main_pid`) if that window
-    is still alive; otherwise auto-fallback — the window whose log is the
-    newest one (the actively played client writes the freshest log), else the
-    first visible window in HWND order. Result is cached for 2 seconds.
-    """
-    now = time.time()
-    with _LOCK:
-        cached_pid = _MAIN_CACHE.get("pid")
-        cached_at = float(_MAIN_CACHE.get("at") or 0.0)
-    if cached_pid is not None and now - cached_at < 2.0:
-        return int(cached_pid)
 
-    windows = _windows()
-    if not windows:
-        with _LOCK:
-            _MAIN_CACHE.update(pid=None, at=now)
+def _live_window_birth(pid, hwnd):
+    """Never trust a persisted PID or HWND by itself, even on a cache hit."""
+    if os.name != "nt":
+        return None
+    try:
+        import win32gui, win32process
+        from .windows_process import in_runtime_session
+        if not (pid and hwnd and win32gui.IsWindow(hwnd) and win32gui.IsWindowVisible(hwnd)
+                and win32process.GetWindowThreadProcessId(hwnd)[1] == pid and in_runtime_session(pid)):
+            return None
+        return psutil.Process(pid).create_time()
+    except Exception:
         return None
 
-    tracker = _TRACKER
-    configured = 0
-    try:
-        configured = int((getattr(tracker, "config", {}) or {}).get("multi_instance_main_pid", 0) or 0)
-    except Exception:
-        configured = 0
 
-    resolved: int | None = None
-    if configured and any(w["pid"] == configured for w in windows):
-        resolved = configured
-    else:
-        # Auto fallback #1: the window whose OWN log belongs to the
-        # CONFIGURED MAIN ACCOUNT. The account identity is its userid: the
-        # client log carries it even when the name is never written.
-        # "Newest log file" is unreliable with 2+ clients: the alt's log can
-        # be newer and the whole detector would track the alt.
-        #
-        # The resolution is pinned to the account: once a window is resolved
-        # by identity it stays the main one while that process lives. After
-        # a reconnect the fresh client of the SAME account is found again.
-        target_user = ""
-        try:
-            target_user = str((getattr(tracker, "config", {}) or {}).get("roblox_username", "") or "").strip().lower()
-        except Exception:
-            target_user = ""
-        if target_user:
-            target_uid = get_configured_identity()[0]
-            sticky_pid = _STICKY_MAIN.get("pid")
-            sticky_name = str(_STICKY_MAIN.get("username") or "")
-            if (sticky_pid
-                    and sticky_name == target_user
-                    and any(w["pid"] == int(sticky_pid) for w in windows)):
-                resolved = int(sticky_pid)
-                # The pin belongs to the ACCOUNT, not the process: a client
-                # can relog into another account within the same process.
-                try:
-                    _spath = _map_logs_to_pids([int(sticky_pid)]).get(int(sticky_pid))
-                    _suid, _sname = _log_identity(_spath or "")
-                    if identity_matches(_suid, _sname, target_uid, target_user) is False:
-                        resolved = None
-                        with _LOCK:
-                            _STICKY_MAIN.update(pid=None, userid="", username="")
-                except Exception:
-                    pass
-            if resolved is None:
-                mapping = _map_logs_to_pids([w["pid"] for w in windows])
-                unknown: list[int] = []
-                for wpid, path in mapping.items():
-                    uid, uname = _log_identity(path)
-                    match = identity_matches(uid, uname, target_uid, target_user)
-                    if match is True:
-                        resolved = int(wpid)
-                        with _LOCK:
-                            _STICKY_MAIN.update(pid=resolved, userid=uid or target_uid,
-                                                username=target_user)
-                        break
-                    if match is None:
-                        # No userid and no name yet: the window may still be
-                        # the configured main account.
-                        unknown.append(int(wpid))
-                if resolved is None and unknown:
-                    # NEVER hand the main slot to a window whose log is KNOWN
-                    # to belong to a DIFFERENT account. Among unknowns prefer
-                    # the freshest log, then HWND order.
-                    latest = _latest_log_path_raw(tracker)
-                    chosen = None
-                    if latest:
-                        for wpid in unknown:
-                            path = mapping.get(wpid)
-                            if not path:
-                                continue
-                            try:
-                                if os.path.abspath(path) == os.path.abspath(latest):
-                                    chosen = wpid
-                                    break
-                            except Exception:
-                                continue
-                    resolved = int(chosen if chosen is not None else unknown[0])
-        if resolved is None:
-            # Auto fallback #2: the window that owns the newest log file is
-            # the actively played client (also correct right after a
-            # reconnect, when the relaunched client writes a fresh log).
-            # While roblox_username is set, a window whose log belongs to
-            # another account never wins.
-            mapping: dict[int, str] = {}
-            if target_user:
-                try:
-                    mapping = _map_logs_to_pids([w["pid"] for w in windows])
-                except Exception:
-                    mapping = {}
+def _main_sources(pids):
+    """Only unambiguous Player logs or an already verified launch may identify a window."""
+    from . import instance_launcher
+    mapped = _map_logs_to_pids(pids, require_match=True)
+    records = instance_launcher.profile_log_bindings()
+    result = {}
+    for pid in pids:
+        path = mapped.get(pid)
+        record = records.get(pid)
+        if record:
+            created, name, uid, source = record
+            if (source and os.path.isfile(source)
+                    and instance_launcher.verified_profile_source(pid, source) == (name, uid)):
+                if path and os.path.normcase(os.path.abspath(path)) != source:
+                    continue
+                if _log_userid(source) != uid:
+                    continue
+                path = source
+        if path and os.path.isfile(path):
+            result[pid] = path
+    paths = [os.path.normcase(os.path.abspath(path)) for path in result.values()]
+    return {pid: path for pid, path in result.items() if paths.count(os.path.normcase(os.path.abspath(path))) == 1}
 
-            def _known_foreign(path) -> bool:
-                if not target_user or not path:
-                    return False
-                try:
-                    uid, uname = _log_identity(path)
-                    return identity_matches(uid, uname, target_uid, target_user) is False
-                except Exception:
-                    return False
 
-            latest = _latest_log_path_raw(tracker)
-            if latest:
-                for wpid, path in mapping.items():
-                    if _known_foreign(path):
-                        continue
-                    try:
-                        if os.path.abspath(path) == os.path.abspath(latest):
-                            resolved = int(wpid)
-                            break
-                    except Exception:
-                        continue
-            if resolved is None:
-                for w in windows:
-                    if _known_foreign(mapping.get(int(w["pid"]))):
-                        continue
-                    resolved = int(w["pid"])
-                    break
+def _resolve_main_binding(name, selected, *, exact=False):
+    if not name:
+        return None
+    windows = _windows()
+    pids = [w["pid"] for w in windows]
+    handles = [w["hwnd"] for w in windows]
+    if not pids or (exact and selected not in pids):
+        return None
+    target_uid, cached_name = get_configured_identity()
+    # Never borrow a cached numeric ID from another username.
+    uid = target_uid if str(cached_name or "").strip().casefold() == name else ""
+    births = {(w["pid"], w["hwnd"]): _live_window_birth(w["pid"], w["hwnd"]) for w in windows}
+    sources = _main_sources(pids)
+    matches = []
+    for w in windows:
+        pid, hwnd = w["pid"], w["hwnd"]
+        path = sources.get(pid)
+        if not path or pids.count(pid) != 1 or handles.count(hwnd) != 1:
+            continue
+        observed_uid, observed_name = _log_identity(path)
+        if identity_matches(observed_uid, observed_name, uid, name) is not True:
+            continue
+        birth = _live_window_birth(pid, hwnd)
+        if birth is not None and birth == births.get((pid, hwnd)):
+            matches.append((pid, hwnd, birth, path))
+    if selected:
+        chosen = [b for b in matches if b[0] == selected]
+        if chosen:
+            return chosen[0]
+        if exact:
+            return None
+        # A stale saved selection may follow the SAME verified account on relaunch,
+        # never a different account that recycled the old PID.
+    return matches[0] if len(matches) == 1 else None
 
+
+def _main_binding():
+    key = _bound_main_config()
+    now = time.monotonic()
     with _LOCK:
-        _MAIN_CACHE.update(pid=resolved, at=now)
-    return resolved
+        hit = dict(_MAIN_CACHE)
+        generation = hit.get("generation", 0)
+    binding = hit.get("binding")
+    if hit.get("key") == key and 0 <= now - hit.get("at", 0) < (1.0 if binding else 0.3):
+        if not binding:
+            return None
+        if (_live_window_birth(binding[0], binding[1]) == binding[2]
+                and os.path.isfile(binding[3])):
+            return binding
+        # PID was reused, window closed, or the log disappeared: no stale result.
+    try:
+        binding = _resolve_main_binding(*key)
+    except Exception:
+        binding = None
+    with _LOCK:
+        if _bound_main_config() != key or _MAIN_CACHE.get("generation", 0) != generation:
+            return None
+        _MAIN_CACHE.update(key=key, binding=binding, at=now)
+    return binding
+
+
+def get_main_pid() -> int | None:
+    binding = _main_binding()
+    return binding[0] if binding else None
 
 
 def get_main_hwnd() -> int | None:
-    """HWND of the main Roblox window (first visible window of the main PID)."""
-    main_pid = get_main_pid()
-    if not main_pid:
-        return None
-    for w in _windows():
-        if w["pid"] == main_pid:
-            return int(w["hwnd"])
-    return None
-
-
-# short-TTL cache for the main log path. get_latest_log_file resolves
-# it on EVERY detection tick (biome 1s + aura 0.6s + item-change 1s), and
-# _map_logs_to_pids lists the whole log dir + stats every file + queries
-# each PID's create time - ~3x/s of redundant filesystem work. The mapping
-# only changes when a client starts or exits, and get_main_pid() above
-# re-validates the PID every 2s anyway, so a 2s TTL is safe.
-_MAIN_LOG_CACHE: dict[str, Any] = {"pid": None, "path": None, "at": 0.0}
-_MAIN_LOG_TTL = 2.0
+    binding = _main_binding()
+    return binding[1] if binding else None
 
 
 def get_main_log_path() -> str | None:
-    """The main window's OWN Roblox log file (None when it cannot be mapped)."""
-    main_pid = get_main_pid()
-    if not main_pid:
-        return None
-    now = time.time()
-    with _LOCK:
-        cached_pid = _MAIN_LOG_CACHE.get("pid")
-        cached_path = _MAIN_LOG_CACHE.get("path")
-        cached_at = float(_MAIN_LOG_CACHE.get("at") or 0.0)
-    if cached_pid is not None and int(cached_pid) == int(main_pid) \
-            and now - cached_at < _MAIN_LOG_TTL:
-        return cached_path
-    try:
-        path = _map_logs_to_pids([int(main_pid)]).get(int(main_pid))
-    except Exception:
-        return None
-    with _LOCK:
-        _MAIN_LOG_CACHE.update(pid=int(main_pid), path=path, at=now)
-    return path
+    binding = _main_binding()
+    return binding[3] if binding else None
 
 
 def reset_main_cache() -> None:
-    """Drop the cached main-PID resolution (call after the user re-selects)."""
     with _LOCK:
-        _MAIN_CACHE.update(pid=None, at=0.0)
+        generation = _MAIN_CACHE.get("generation", 0) + 1
+        _MAIN_CACHE.clear()
+        _MAIN_CACHE["generation"] = generation
 
 
 def set_main_pid(pid: int, tracker: Any = None) -> dict[str, Any]:
-    """Persist the user-selected main window PID (0 = automatic)."""
+    """Accept an explicit selection only after confirming the configured account."""
     global _TRACKER
     try:
-        pid = max(0, int(pid or 0))
-    except Exception:
+        pid = int(pid)
+        if pid < 0:
+            raise ValueError()
+    except (ValueError, TypeError):
         return {"success": False, "error": "Invalid PID"}
-    with _LOCK:
-        if tracker:
-            _TRACKER = tracker
-        _MAIN_CACHE.update(pid=None, at=0.0)
-        # A manual selection always wins over the username pin.
-        _STICKY_MAIN.update(pid=None, userid="", username="")
-    tracker = tracker or _TRACKER
     if tracker is not None:
+        with _LOCK:
+            _TRACKER = tracker
+    current = tracker or _TRACKER
+    name, previous = _bound_main_config()
+    if pid:
         try:
-            config = getattr(tracker, "config", None)
-            if isinstance(config, dict):
-                config["multi_instance_main_pid"] = pid
-            save = getattr(tracker, "save_config", None)
-            if callable(save):
-                save()
+            verified = _resolve_main_binding(name, pid, exact=True)
         except Exception:
-            pass
+            verified = None
+        if not verified:
+            return {"success": False, "error": "This window is not confirmed for the configured Roblox account."}
+    if not current or not isinstance(getattr(current, "config", None), dict):
+        return {"success": False, "error": "Tracker not available"}
+    try:
+        current.config["multi_instance_main_pid"] = pid
+        current.save_config()
+    except Exception:
+        current.config["multi_instance_main_pid"] = previous
+        return {"success": False, "error": "Could not save the selected main window."}
+    reset_main_cache()
     return {"success": True, "main_pid": pid}
 
 
@@ -604,8 +549,10 @@ def _send_space_scancode(hold: float = 0.2) -> bool:
             return False
 
     if _one(KEYEVENTF_SCANCODE):
-        time.sleep(max(0.05, hold))
-        _one(KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP)
+        try:
+            time.sleep(max(0.05, hold))
+        finally:
+            _one(KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP)
         return True
 
     # SendInput unavailable or rejected: log the fallback so a "silent no
@@ -616,71 +563,40 @@ def _send_space_scancode(hold: float = 0.2) -> bool:
         pass
     import pyautogui
     pyautogui.keyDown("space")
-    time.sleep(max(0.05, hold))
-    pyautogui.keyUp("space")
+    try:
+        time.sleep(max(0.05, hold))
+    finally:
+        pyautogui.keyUp("space")
     return False
 
 
-def _mouse_into_window(hwnd: int) -> None:
-    """Move the real cursor INTO the secondary window and wiggle it.
+def _mouse_into_window(hwnd: int):
+    """Use the same mouse movement as the rest of the macro."""
+    import autoit
+    import win32gui
 
-    SetCursorPos generates genuine WM_MOUSEMOVE events for the window under
-    the cursor. Roblox's idle reset is input-driven: a window that is in the
-    foreground but never sees any mouse presence is a prime suspect for
-    jumps that "do not count". Moving the cursor in makes the jump look
-    like a real user interaction before the scancode Space press.
+    from .coordinates import get_client_rect_screen
 
-    two fixes from the 3-window low-FPS report:
-      * a MINIMIZED window reports GetWindowRect around (-32000,-32000) —
-        moving the cursor there sent it off-screen and it "disappeared";
-        bail out instead (the caller restores the window before this).
-      * the move is interpolated over ~0.25s instead of a single teleport,
-        so the cursor visibly glides instead of jumping."""
-    try:
-        import win32api
-        import win32gui
-        try:
-            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
-        except Exception:
-            return
-        # Minimized windows report off-screen coordinates ~(-32000). Never
-        # move the real cursor off-screen.
-        if right <= left or bottom <= top or left < -30000 or top < -30000:
-            return
-        cx = max(left + 1, min((left + right) // 2, right - 1))
-        cy = max(top + 1, min((top + bottom) // 2, bottom - 1))
-        try:
-            start_x, start_y = win32api.GetCursorPos()
-            steps = 12
-            for i in range(1, steps + 1):
-                t = i / steps
-                ix = int(start_x + (cx - start_x) * t)
-                iy = int(start_y + (cy - start_y) * t)
-                win32api.SetCursorPos((ix, iy))
-                time.sleep(0.02)
-            time.sleep(0.05)
-            win32api.SetCursorPos((min(cx + 3, right - 1), min(cy + 2, bottom - 1)))
-            time.sleep(0.05)
-            win32api.SetCursorPos((cx, cy))
-        except Exception:
-            pass
-    except Exception:
-        pass
+    rect = get_client_rect_screen(hwnd)
+    if not rect or win32gui.GetForegroundWindow() != hwnd:
+        return None
+    left, top, width, height = rect
+    point = (left + width // 2, top + height // 2)
+    if win32gui.WindowFromPoint(point) != hwnd:
+        return None
+    autoit.mouse_move(*point, speed=3)
+    return point
 
 
-def _restore_cursor(pos) -> None:
-    """give the cursor back to the user after a jump.
-
-    The jump sequence parks the cursor inside the secondary window; when the
-    previous window is restored afterwards, the cursor stays hovering over a
-    now-BACKGROUND window (or inside the game viewport, which the client can
-    hide) — to the user the cursor simply "disappeared". Restoring the exact
-    pre-jump position makes the whole jump invisible."""
-    if not pos:
+def _restore_cursor(pos, parked) -> None:
+    if pos is None or parked is None or pos == parked:
         return
     try:
+        import autoit
         import win32api
-        win32api.SetCursorPos((int(pos[0]), int(pos[1])))
+
+        if win32api.GetCursorPos() == parked:
+            autoit.mouse_move(*pos, speed=3)
     except Exception:
         pass
 
@@ -745,99 +661,57 @@ def _focus_and_jump(hwnd: int, busy_cb: Any = None) -> tuple[bool, str]:
 
 
 def _focus_and_jump_locked(hwnd: int, busy_cb: Any = None) -> tuple[bool, str]:
-    """The actual focus/jump sequence; caller holds _JUMP_LOCK."""
+    import win32api
+    import win32gui
+
+    previous = None
+    original = parked = None
     try:
-        import win32gui
-        import pyautogui
-
         previous = win32gui.GetForegroundWindow()
+        original = win32api.GetCursorPos()
 
-        def _restore_previous() -> bool:
-            """Return focus to the window the user was working in."""
-            if not previous or not win32gui.IsWindow(previous):
-                return False
-            if win32gui.GetForegroundWindow() == previous:
-                return True
-            for _ in range(3):
-                if _set_foreground(previous):
-                    return True
-                time.sleep(0.25)
-            return win32gui.GetForegroundWindow() == previous
+        def cancelled():
+            return bool(busy_cb and busy_cb())
 
-        def _main_became_busy() -> bool:
-            if busy_cb is None:
-                return False
-            try:
-                return bool(busy_cb())
-            except Exception:
-                return False
-
-        focus_wait = _jump_wait("multi_instance_jump_focus_wait", 1.0)
-        settle_wait = _jump_wait("multi_instance_jump_settle_wait", 1.0)
-
-        # 1-2: focus + verify + settle. The game needs the extra beat: on
-        # low-FPS clients an immediate keypress after the focus switch is
-        # dropped entirely.
+        if cancelled():
+            return False, "main_busy"
         if not _focus_window_for_jump(hwnd):
             return False, "focus_failed"
-        time.sleep(focus_wait)
-        if win32gui.GetForegroundWindow() != hwnd:
-            if not _focus_window_for_jump(hwnd, attempts=2):
-                return False, "focus_lost_after_wait"
-
-        # The main cycle may have started a bite/action while we were
-        # switching focus - bail out and give the main window its focus back.
-        if _main_became_busy():
-            _restore_previous()
-            return False, "main_busy"
-
-        # 2.5: put the real cursor inside the window first - a foreground
-        # window that never sees the mouse is treated as untouched by the
-        # client's idle logic (focus alone resets nothing in Roblox).
-        # remember where the cursor was so it can be given back at the
-        # end of the sequence.
-        cursor_before = None
+        time.sleep(_jump_wait("multi_instance_jump_focus_wait", 1.0))
+        if cancelled() or win32gui.GetForegroundWindow() != hwnd:
+            return False, "interrupted"
+        if win32api.GetCursorPos() != original:
+            return False, "user_input"
         try:
-            import win32api
-            cursor_before = win32api.GetCursorPos()
+            parked = _mouse_into_window(hwnd)
         except Exception:
-            cursor_before = None
-        _mouse_into_window(hwnd)
+            # AutoIt can raise after it has started moving.
+            parked = win32api.GetCursorPos()
+            raise
+        if parked is None or cancelled() or win32gui.GetForegroundWindow() != hwnd:
+            return False, "interrupted"
+        if win32api.GetCursorPos() != parked:
+            return False, "user_input"
 
-        # 3: jump - Space twice for reliability, each press held ~0.2s and
-        # sent as a SCAN-CODE SendInput (VK-only pyautogui presses are
-        # dropped by the Roblox client). Re-verify focus before the second
-        # press: some clients steal focus slowly.
-        _scancode_ok = _send_space_scancode(0.2)
-        if not _scancode_ok:
-            _log("[MultiInstance] Anti-AFK: jump input fell back to pyautogui (VK-only) - jump may not register.")
-        time.sleep(0.45)
-        if win32gui.GetForegroundWindow() != hwnd:
-            # the main cycle may have taken the foreground while we
-            # were jumping (item sequence, sale, scheduled action started).
-            # Re-focusing the secondary NOW would steal focus back from the
-            # main window in the middle of its action — bail out instead.
-            if _main_became_busy():
-                _restore_cursor(cursor_before)
-                _restore_previous()
-                return False, "main_busy"
-            _focus_window_for_jump(hwnd, attempts=2)
-            time.sleep(0.3)
-            _mouse_into_window(hwnd)
         _send_space_scancode(0.2)
-
-        # 4: wait for the jump to register and the character to land, then
-        # always restore the previous window (verified, with retries).
-        time.sleep(settle_wait)
-        restored = _restore_previous()
-        _restore_cursor(cursor_before)  # cursor back where the user left it
-
-        if not restored:
-            _log("[MultiInstance] Anti-AFK jump done, but the previous window could not be restored (it may have been closed).")
+        time.sleep(0.45)
+        if cancelled() or win32gui.GetForegroundWindow() != hwnd:
+            return False, "interrupted"
+        if win32api.GetCursorPos() != parked:
+            return False, "user_input"
+        _send_space_scancode(0.2)
+        time.sleep(_jump_wait("multi_instance_jump_settle_wait", 1.0))
         return True, "ok"
-
     except Exception as exc:
         return False, type(exc).__name__
+    finally:
+        try:
+            # If the user switched to a third window, don't steal focus back.
+            if (previous and previous != hwnd and win32gui.GetForegroundWindow() == hwnd
+                    and win32gui.IsWindow(previous)):
+                _set_foreground(previous)
+        finally:
+            _restore_cursor(original, parked)
 
 
 def _cooldown_seconds() -> float:
@@ -919,35 +793,46 @@ def _loop() -> None:
             _STOP.wait(5.0)
 
 
+def _verified_secondary_windows(windows):
+    expected = get_configured_identity()
+    if not any(expected):
+        return []
+    main_pid = get_main_pid()
+    pids = [w["pid"] for w in windows]
+    sources = _main_sources(pids)
+    verified = []
+    for window in windows:
+        pid, hwnd = window["pid"], window["hwnd"]
+        path = sources.get(pid)
+        if not path or pid == main_pid or pids.count(pid) != 1:
+            continue
+        observed = _log_identity(path)
+        birth = _live_window_birth(pid, hwnd)
+        if birth is not None and identity_matches(*observed, *expected) is False:
+            verified.append({**window, "birth": birth, "source": path, "identity": observed})
+    return verified
+
+
+def _secondary_is_current(window):
+    pid, hwnd = window["pid"], window["hwnd"]
+    path = window.get("source")
+    return (pid != get_main_pid() and _live_window_birth(pid, hwnd) == window.get("birth")
+            and bool(path and os.path.isfile(path)) and _log_identity(path) == window.get("identity")
+            and identity_matches(*window["identity"], *get_configured_identity()) is False)
+
+
 def _loop_impl() -> None:
-    """Main idle loop: cycles through the SECONDARY windows with Anti-AFK jumps.
-
-    The MAIN window is never jumped here — the full detector (and its own
-    Anti-AFK loop) runs on the main window when multi-instance mode is active.
-
-    Flow per cycle:
-      1. First cycle starts immediately
-      2. Check if macro is running
-      3. Wait until the main cycle is in a free window (fishing idle between
-         casts, no bite/reel/sale, no scheduled action)
-      4. For each SECONDARY window: focus → wait → space×2 → wait
-         (each jump re-checks the main cycle and aborts if it turned busy)
-      5. After all windows: wait cooldown, then repeat
-    """
+    """Give verified secondary windows an Anti-AFK turn."""
     global _LAST_WINDOWS, _LAST_ACTION
     import sys
     print("[MultiInstance] Idle loop started.", file=sys.stderr)
 
-    first_run = True
-
+    next_round = 0.0
     while not _STOP.is_set():
-        # Wait for cooldown between full cycles (skip on first run)
-        if not first_run:
-            cooldown = _cooldown_seconds()
-            _STOP.wait(cooldown)
-            if _STOP.is_set():
-                return
-        first_run = False
+        remaining = next_round - time.monotonic()
+        if remaining > 0:
+            _STOP.wait(min(remaining, 2.0))
+            continue
 
         with _LOCK:
             if not _ENABLED:
@@ -977,11 +862,27 @@ def _loop_impl() -> None:
             continue
 
         main_pid = get_main_pid()
-        secondaries = [w for w in windows if w["pid"] != main_pid]
+        waiting_for_main = not main_pid and bool(getattr(tracker, "_waiting_for_pinned_main", False))
+        if not main_pid and not waiting_for_main:
+            with _LOCK:
+                _LAST_ACTION = {"status": "waiting_for_main", "at": time.time()}
+            _STOP.wait(2.0)
+            continue
+        secondaries = _verified_secondary_windows(windows)
+        if waiting_for_main:
+            if not secondaries:
+                with _LOCK:
+                    _LAST_ACTION = {"status": "waiting_for_main", "at": time.time()}
+                _STOP.wait(3.0)
+                continue
+            if not _queue_secondary_jumps(tracker, secondaries, waiting_for_main=True):
+                return
+            next_round = time.monotonic() + _cooldown_seconds()
+            continue
         if not secondaries:
             with _LOCK:
                 _LAST_ACTION = {"status": "no_secondary_windows", "at": time.time()}
-            print("[MultiInstance] Only the main window is open; nothing to jump.", file=sys.stderr)
+            print("[MultiInstance] No verified secondary Roblox window.", file=sys.stderr)
             _STOP.wait(15.0)
             continue
 
@@ -989,6 +890,7 @@ def _loop_impl() -> None:
         if callable(fishing_mode) and fishing_mode():
             if not _queue_secondary_jumps(tracker, secondaries):
                 return
+            next_round = time.monotonic() + _cooldown_seconds()
             continue
 
         print(
@@ -999,25 +901,42 @@ def _loop_impl() -> None:
 
         if not _wait_main_free() or not _queue_secondary_jumps(tracker, secondaries):
             return
+        next_round = time.monotonic() + _cooldown_seconds()
 
-def _queue_secondary_jumps(tracker, secondaries) -> bool:
+def _queue_secondary_jumps(tracker, secondaries, *, waiting_for_main=False) -> bool:
     scheduler = getattr(tracker, "_action_scheduler", None)
-    if scheduler is None:
+    if scheduler is None and not waiting_for_main:
         return True
     finished = threading.Event()
+    abandoned = threading.Event()
+
+    def running():
+        return not _STOP.is_set() and is_enabled() and getattr(tracker, "detection_running", False)
 
     def cancelled():
-        return (_STOP.is_set() or not getattr(tracker, "detection_running", False)
-                or getattr(tracker, "reconnecting_state", False))
+        if (abandoned.is_set() or not running() or getattr(tracker, "_reconnect_in_progress", False)
+                or getattr(tracker, "_offline_watch_active", False)):
+            return True
+        waiting = bool(getattr(tracker, "_waiting_for_pinned_main", False))
+        if waiting_for_main:
+            return not waiting or get_main_pid() is not None
+        return waiting or getattr(tracker, "reconnecting_state", False)
 
     total = len(secondaries)
 
     def jump(idx, window):
         global _LAST_ACTION
         try:
-            if cancelled() or window["pid"] == get_main_pid():
+            def blocked():
+                return cancelled() or not _secondary_is_current(window)
+
+            if blocked():
                 return
-            ok, reason = _focus_and_jump(window["hwnd"], busy_cb=cancelled)
+            delay_focus = getattr(tracker, "_idle_anti_afk_waits_for_user", None)
+            if callable(delay_focus) and delay_focus(window["hwnd"]):
+                ok, reason = False, "user_input"
+            else:
+                ok, reason = _focus_and_jump(window["hwnd"], busy_cb=blocked)
             if not ok:
                 _log(f"[MultiInstance] Anti-AFK skipped PID {window['pid']}: {reason}.")
             with _LOCK:
@@ -1031,11 +950,21 @@ def _queue_secondary_jumps(tracker, secondaries) -> bool:
                 finished.set()
 
     for idx, window in enumerate(secondaries, 1):
-        scheduler.enqueue_action(lambda i=idx, w=window: jump(i, w), name="secondary_antiafk", priority=7)
+        if cancelled():
+            abandoned.set()
+            return running()
+        if waiting_for_main:
+            jump(idx, window)
+        elif not scheduler.enqueue_action(lambda i=idx, w=window: jump(i, w), name="secondary_antiafk", priority=7):
+            abandoned.set()
+            return running()
+    deadline = time.monotonic() + 120 + total * (
+        3 + _jump_wait("multi_instance_jump_focus_wait", 1.0) + _jump_wait("multi_instance_jump_settle_wait", 1.0))
     while not finished.wait(0.25):
-        if _STOP.is_set() or not getattr(tracker, "detection_running", False):
-            return False
-    return not _STOP.is_set()
+        if cancelled() or time.monotonic() >= deadline:
+            abandoned.set()
+            return running()
+    return running()
 
 
 # ---------------------------------------------------------------------------
@@ -1067,29 +996,36 @@ def _roblox_logs_dir() -> str | None:
 
 
 def _assign_logs_to_pids(pids, candidates, create_time_fn, *, allow_fallback=True) -> dict[int, str]:
-    """Greedy log<->PID assignment by process creation time.
+    """Pair each Player with one log. A launcher can delay its first write.
 
-    Strict pass: closest ctime within 20s wins, every file claimed once.
-    Fallback: nearest-ctime assignment for leftovers WITHOUT the 20s cap —
-    a launcher process started next to the clients (or clock skew) could
-    otherwise leave a real client without its log, so the monitor would
-    never read that window and its username/biome/aura stay unknown
-    ( the launcher stole the main account's log)."""
+    Only allow a delayed first write if both sides have a unique match.
+    """
     mapping: dict[int, str] = {}
     claimed: set[str] = set()
     entries: list[tuple[float, int, str]] = []
-    for pid in pids:
+    delayed: list[tuple[float, int, str]] = []
+    for pid in dict.fromkeys(pids):
         try:
             start = float(create_time_fn(pid))
         except Exception:
+            # Unknown start times must not turn a contested log into a match.
+            if not allow_fallback:
+                return {}
             continue
         for ctime, path in candidates:
-            delta = abs(ctime - start)
-            if delta <= 20.0 and (allow_fallback or ctime >= start):
+            delta = ctime - start
+            if allow_fallback:
+                if abs(delta) <= 20.0:
+                    entries.append((abs(delta), pid, path))
+            elif 0 <= delta <= 20.0:
                 entries.append((delta, pid, path))
+            elif 20.0 < delta <= 120.0:
+                delayed.append((delta, pid, path))
     if not allow_fallback:
         from collections import Counter
 
+        fast = {pid for _, pid, _ in entries}
+        entries.extend(pair for pair in delayed if pair[1] not in fast)
         per_pid = Counter(pid for _, pid, _ in entries)
         per_path = Counter(path for _, _, path in entries)
         return {pid: path for _, pid, path in entries if per_pid[pid] == 1 and per_path[path] == 1}
@@ -1113,35 +1049,34 @@ def _assign_logs_to_pids(pids, candidates, create_time_fn, *, allow_fallback=Tru
     return mapping
 
 
-def _map_logs_to_pids(pids: list[int], *, new_player_since: float | None = None) -> dict[int, str]:
+def _map_logs_to_pids(pids: list[int], *, new_player_since: float | None = None,
+                      require_match: bool = False) -> dict[int, str]:
     """Map every running Roblox PID to its OWN client log file.
 
-    Each client creates its log file right at startup, so the file's
-    creation time (st_ctime on Windows) is matched against the process
-    start time; the closest match within a 20s window wins and every file
-    is claimed by at most one PID. Falls back to nothing for PIDs that
-    cannot be matched (their events are simply not monitored).
+    A quiet Player can go minutes without writing. Its process birth
+    still identifies the same log, unlike the loose legacy fallback
+    which must consider only recently active files.
     """
     if os.name != "nt" or not pids:
         return {}
     log_dir = _roblox_logs_dir()
     if not log_dir:
         return {}
+    strict = require_match or new_player_since is not None
     now = time.time()
     candidates: list[tuple[float, str]] = []
     try:
         for name in os.listdir(log_dir):
             if not _is_client_log_name(name):
                 continue
-            if new_player_since is not None and "_player_" not in name.casefold():
+            if strict and "_player_" not in name.casefold():
                 continue
             path = os.path.join(log_dir, name)
             try:
                 st = os.stat(path)
             except OSError:
                 continue
-            # Only logs that are actually being written right now.
-            if now - st.st_mtime > 300:
+            if not strict and now - st.st_mtime > 300:
                 continue
             if new_player_since is not None and st.st_ctime < new_player_since:
                 continue
@@ -1154,6 +1089,15 @@ def _map_logs_to_pids(pids: list[int], *, new_player_since: float | None = None)
     def create_time_fn(pid: int) -> float:
         return psutil.Process(pid).create_time()
 
+    if require_match:
+        wanted = set(pids)
+        from .base_support import is_roblox_process
+
+        # A second Player may have started close enough to claim the same log.
+        players = wanted | {proc.info["pid"] for proc in psutil.process_iter(["pid", "name", "exe"])
+                            if is_roblox_process(proc.info)}
+        matches = _assign_logs_to_pids(players, candidates, create_time_fn, allow_fallback=False)
+        return {pid: path for pid, path in matches.items() if pid in wanted}
     return _assign_logs_to_pids(list(pids), candidates, create_time_fn, allow_fallback=new_player_since is None)
 
 
@@ -1170,6 +1114,12 @@ _LOG_IDENTITY_SCAN_CHUNK = 1048576  # ~1MB scanned per call (no read bursts)
 # main one while that process lives (the owner cannot visually tell instances
 # apart by PID; the account identity is the stable part).
 _STICKY_MAIN: dict[str, Any] = {"pid": None, "userid": "", "username": ""}
+
+
+def _engine_ticket(line: str) -> bool:
+    import re
+    return bool(re.match(
+        r'^(?:[0-9T:.-]+Z,(?:[^,\r\n]*,){2,3})?\w+ \[D?FLog::UgcExperienceController\]', line))
 
 
 def _log_identity(path: str) -> tuple[str, str]:
@@ -1212,28 +1162,32 @@ def _log_identity(path: str) -> tuple[str, str]:
     found_name = ""
     try:
         import re as _re
-        read_from = max(0, pos - 512)  # overlap catches boundary-spanning matches
+        read_from = max(0, pos - 4096)  # include the engine tag when a record spans two reads
         with open(path, "rb") as f:
             f.seek(read_from)
             data = f.read(new_pos - read_from)
         text = data.decode("utf-8", errors="ignore")
-        if not userid:
-            for line in text.splitlines():
-                if "game_join_loadtime" in line:
-                    m = _re.search(r"userid:(\d+)", line)
-                    if m:
-                        found_uid = str(m.group(1) or "")
-                        break
-            if not found_uid:
-                # join ticket: "UserId"%3a<id>%2c"UserName"%3a"<name>"
-                m = _re.search(r'UserId"?%3a(\d+)', text, _re.IGNORECASE)
+        for line in text.splitlines(keepends=True):
+            # A half-written ID must not stick in the cache. Script output can
+            # also quote a ticket; only the engine record itself is authoritative.
+            if not line.endswith(("\n", "\r")):
+                continue
+            if "game_join_loadtime" in line and not (userid or found_uid):
+                if not (line.startswith("game_join_loadtime ") or _re.match(
+                        r'^(?:[0-9T:.-]+Z,(?:[^,\r\n]*,){2,3})?\w+ \[D?FLog::GameJoinLoadTime\]', line)):
+                    continue
+                m = _re.search(r"userid:(\d+)(?=[,\s])", line)
                 if m:
-                    found_uid = str(m.group(1) or "")
-        if not name:
-            # Join ticket: "UserId"%3a<id>%2c"UserName"%3a"<name>"
-            m = _re.search(r'UserName"?%3a"([A-Za-z0-9_]{1,20})"', text, _re.IGNORECASE)
-            if m:
-                found_name = str(m.group(1) or "").strip().lower()
+                    found_uid = m[1]
+            elif "%3" in line and (_engine_ticket(line) or line.startswith(('UserId"%3', '"UserId"%3'))):
+                m = _re.search(r'UserId"?%3a(\d+)(?=%2c|[,\s])', line, _re.I)
+                n = _re.search(r'UserName"?%3a"([A-Za-z0-9_]{1,20})"', line, _re.I)
+                if m and not (userid or found_uid):
+                    found_uid = m[1]
+                if n and not (name or found_name) and (not m or m[1] == (userid or found_uid)):
+                    found_name = n[1].lower()
+            if (userid or found_uid) and (name or found_name):
+                break
     except Exception:
         found_uid = ""
         found_name = ""
@@ -1349,7 +1303,7 @@ _USERID_FOR_NAME_RETRY = 60.0
 _FARM_IDENTITY: dict[str, Any] = {"name": "", "userid": "", "at": 0.0}
 
 
-def get_configured_identity() -> tuple[str, str]:
+def get_configured_identity(tracker=None) -> tuple[str, str]:
     """(userid, username) of the main account set in the config.
 
     The launcher stores the userid of every account added there, so the
@@ -1357,7 +1311,9 @@ def get_configured_identity() -> tuple[str, str]:
     once; failures are retried after a minute, not on every call.
     """
     try:
-        name = str((getattr(_TRACKER, "config", {}) or {}).get("roblox_username", "") or "").strip().lower()
+        # A single Player does not start the multi-instance monitor.
+        source = tracker if tracker is not None else _TRACKER
+        name = str((getattr(source, "config", {}) or {}).get("roblox_username", "") or "").strip().lower()
     except Exception:
         name = ""
     if not name:
@@ -1566,11 +1522,13 @@ def _post_multi_embed(description: str, color: int, footer: str, content: str = 
     per-account attribution line inside the description."""
     try:
         from .base_support import safe_post, discord_timestamp
-        from .mixin_webhook import webhook_allowed_mentions, webhook_join_link
+        from .mixin_webhook import corner_webhook_heading, corner_webhook_title, webhook_allowed_mentions, webhook_join_link
         urls = _multi_webhook_urls()
         if not urls:
             return
         cfg = getattr(_TRACKER, "config", {}) or {}
+        if not title:
+            description = corner_webhook_heading(description)
         embed = {
             "description": description,
             "color": color,
@@ -1579,7 +1537,7 @@ def _post_multi_embed(description: str, color: int, footer: str, content: str = 
                        "icon_url": "https://i.postimg.cc/rsXpGncL/Noteab-Biome-Tracker.png"},
         }
         if title:
-            embed["title"] = title
+            embed["title"] = corner_webhook_title(title, max_length=256)
         payload = {"embeds": [embed], "allowed_mentions": webhook_allowed_mentions(content)}
         if content:
             payload["content"] = content
@@ -1911,10 +1869,13 @@ def _alert_loop_impl() -> None:
         windows = _windows()
         pids = [w["pid"] for w in windows]
         titles = {w["pid"]: w["title"] for w in windows}
-        mapping = _map_logs_to_pids(pids)
+        mapping = _main_sources(pids)
 
         # The main instance is already covered by the main detector.
         main_pid = get_main_pid()
+        if not main_pid:
+            _STOP.wait(2.0)
+            continue
 
         # Dead windows: were monitored, now gone -> one alert each.
         with _LOCK:
@@ -2083,7 +2044,7 @@ def state() -> dict[str, Any]:
     username_by_pid: dict[int, str] = {}
     try:
         if enabled and _LAST_WINDOWS:
-            _mapping = _map_logs_to_pids([w["pid"] for w in _LAST_WINDOWS])
+            _mapping = _main_sources([w["pid"] for w in _LAST_WINDOWS])
             try:
                 from . import instance_launcher as _il
             except Exception:
@@ -2091,9 +2052,8 @@ def state() -> dict[str, Any]:
             for _wpid, _path in _mapping.items():
                 # The launcher knows the account of every client it started -
                 # the log only names it once the client joined the game.
-                _u = str(_il.launched_pid_account(int(_wpid)) or "") if _il else ""
-                if not _u:
-                    _u = _log_username(_path)
+                proof = _il.verified_profile_source(int(_wpid), _path) if _il else None
+                _u = proof[0] if proof else _log_username(_path)
                 if _u:
                     username_by_pid[int(_wpid)] = _u
     except Exception:

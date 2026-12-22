@@ -16,6 +16,29 @@ type CalibrationGroup = {
     fields: CalibrationField[];
 };
 
+type ReviewKind = "preset" | "import" | "saved" | "undo";
+type Workbench = {
+    rect: number[] | null; reference: number[] | null; monitor?: number; scale?: string; mode?: string;
+    match: string; editable: boolean; states: Record<string, string>; sources: Record<string, string>;
+    preset?: { resolution?: string; scale?: string; mode?: string; source?: string };
+};
+type Review = {
+    token: string; kind: ReviewKind; provided: number; changed: string[]; outside: string[];
+    untouched: number; match: string; client_rect: number[] | null; scale?: string; mode?: string;
+};
+type Result = { success: boolean; reason?: string; error?: string; validation_errors?: string[] };
+type Saved = { name: string; valid: boolean };
+type WorkbenchApi = {
+    get_calibration_workbench(): Promise<Workbench>;
+    list_calibrations(): Promise<{ profiles: Saved[] }>;
+    save_named_calibration(name: string, keys?: string[]): Promise<Result & { name?: string }>;
+    review_calibration_change(kind: ReviewKind, value?: unknown): Promise<Result & Review>;
+    confirm_calibration_change(token: string): Promise<Result & { count?: number }>;
+    check_calibrated_button(key: string): Promise<{ status: string }>;
+    export_calibration_file(name: string): Promise<Result>;
+    display_calibration_overview(fields: { key: string; label: string; color: string }[], hint: string, filtered?: boolean): Promise<Result>;
+};
+
 type MouseActionRequirement = {
     feature: string;
     page: string;
@@ -173,6 +196,7 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
             { key: "fishing_bar_region", label: "Fishing Bar Region", isRegion: true },
             { key: "fishing_detect_pixel", label: "Fish Indicator Pixel" },
             { key: "fishing_click_position", label: "Start fishing button" },
+            { key: "fishing_start_button_region", label: "Fish button region (optional)", isRegion: true },
             { key: "fishing_midbar_sample_pos", label: "Mid Bar Color Sample" },
             { key: "fishing_close_button_pos", label: "Close Catch Result (X)" },
             { key: "fishing_flarg_dialogue_box", label: "Captain Flarg Dialogue Box" },
@@ -185,6 +209,55 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
         ]
     }
 ];
+
+const OVERVIEW_COLORS: Record<string, string> = {
+    movements: "#ffd166", quest: "#fca5a5", merchant: "#c4a0ff", buff: "#ff7d73",
+    automated: "#ffad66", aura: "#ff9ed8", inventory: "#8ef4a7",
+    potion: "#9bbcff", jakecraft: "#e5d384", fishing: "#6de9ff", eden: "#d0f58a",
+};
+
+const EXTRA_OVERVIEW_FIELDS = [
+    { key: "eden_contract_button", label: "Eden Contract Button", group: "eden" },
+    { key: "eden_contract_extra1_button", label: "Eden Extra Contract Button 1", group: "eden" },
+    { key: "eden_contract_extra2_button", label: "Eden Extra Contract Button 2", group: "eden" },
+    { key: "quest_board_open_button", label: "Quest Board Open Button", group: "automated" },
+    { key: "potion_auto_button", label: "Potion Auto Button", group: "potion" },
+    { key: "merchant_close_button_pos", label: "Merchant Close Position", group: "merchant" },
+];
+
+const WORKBENCH_GROUPS: CalibrationGroup[] = [
+    ...CALIBRATION_GROUPS.flatMap(group => group.id === "fishing" ? [
+        { ...group, label: "Fishing", fields: group.fields.filter(field => !/^fishing_(shop_|flarg_|confirm_)/.test(field.key)) },
+        { ...group, id: "fishsales", label: "Fish sales", fields: group.fields.filter(field => /^fishing_(shop_|flarg_|confirm_)/.test(field.key)) },
+    ] : [group]),
+    { id: "eden", label: "Eden", color: OVERVIEW_COLORS.eden, fields: EXTRA_OVERVIEW_FIELDS.filter(field => field.group === "eden") },
+].map(group => ({ ...group, fields: [...group.fields, ...EXTRA_OVERVIEW_FIELDS.filter(field =>
+    field.group === group.id && group.id !== "eden" && !group.fields.some(existing => existing.key === field.key))] }));
+
+const FIELD_HINTS: Record<string, string> = {
+    fishing_click_position: "Open the fishing panel and select the center of Fish.",
+    fishing_start_button_region: "If Fish is missed at your window size, outline the entire Fish button. Keep the click point inside.",
+    fishing_bar_region: "Draw a rectangle around the entire upper fishing bar.",
+    fishing_midbar_sample_pos: "Pick a solid spot inside that bar, away from the timer.",
+    fishing_detect_pixel: "Select a point on the visible bite indicator.",
+    fishing_close_button_pos: "With a catch result open, select its X.",
+    fishing_confirm_sell_all_button: "Open Sell All and select the center of the green Sell in the confirmation.",
+    fishing_shop_sell_all_button: "Select Sell All in the shop, not Sell in the confirmation.",
+    item_name_ocr_pos: "Include the full item title, with room for longer names. Leave out the description.",
+    fishing_shop_sell_tab: "Select the Sell tab at the top of the fishing shop.",
+};
+
+const CHECKABLE = new Set(["fishing_click_position", "fishing_confirm_sell_all_button"]);
+const PROBE_TEXT: Record<string, string> = {
+    recognized: "Recognized in this frame",
+    not_recognized: "Button not recognized in this frame",
+    outside: "Point or recognition area is outside Roblox",
+    invalid: "Set a point first",
+    unavailable: "Could not read the Roblox window",
+    running: "Stop the macro before checking",
+};
+const STATE_TEXT: Record<string, string> = {unset: "Not set", outside: "Outside Roblox", inside: "Inside Roblox", saved: "Saved, not checked"};
+const SOURCE_TEXT: Record<string, string> = {preset: "Preset value", manual: "Manually marked", imported: "Loaded from a profile", unknown: "Origin not recorded"};
 
 const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
     { page: "Fishing", feature: "Fishing Mode Core Loop", calibrations: ["Fishing Calibration"] },
@@ -220,17 +293,19 @@ const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
 ];
 
 // Helper component for coordinate inputs
-function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
+function CoordInput({ label, value, onChange, isRegion = false, onCalibrate, disabled }: {
     label: string,
     value: number[],
     onChange: (val: number[]) => void,
     isRegion?: boolean,
-    onCalibrate: () => void
+    onCalibrate: () => void;
+    disabled?: boolean;
 }) {
+    const t = useT();
     const vals = value || (isRegion ? [0, 0, 0, 0] : [0, 0]);
 
     const coordinate = (idx: number) => (
-        <input key={vals[idx]} className="coord-input" type="number" defaultValue={vals[idx]}
+        <input key={vals[idx]} className="coord-input" type="number" disabled={disabled} aria-label={["X", "Y", "W", "H"][idx]} defaultValue={vals[idx]}
             onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }}
             onBlur={event => {
                 const input = event.currentTarget;
@@ -255,24 +330,9 @@ function CoordInput({ label, value, onChange, isRegion = false, onCalibrate }: {
                 </div>
                 <button
                     className="btn btn-sm"
-                    style={{
-                        fontSize: "10px",
-                        padding: "2px 8px",
-                        background: "var(--accent)",
-                        color: "white",
-                        opacity: 0.9,
-                        border: "none",
-                        borderRadius: "2px",
-                        letterSpacing: "0.5px",
-                        boxShadow: "0 2px 4px rgba(0,0,0,0.2)",
-                        height: "20px",
-                        display: "flex",
-                        alignItems: "center",
-                        cursor: "pointer"
-                    }}
-                    onClick={onCalibrate}
+                    onClick={onCalibrate} disabled={disabled}
                 >
-                    {isRegion ? "SELECT REGION" : "SELECT POS"}
+                    {t(isRegion ? "Mark a region" : "Mark a point")}
                 </button>
             </div>
             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -313,40 +373,140 @@ export default function CalibrationPage() {
     const [selectedRes, setSelectedRes] = useState("1920x1080");
     const [selectedScale, setSelectedScale] = useState("100%");
     const [selectedMode, setSelectedMode] = useState("Fullscreen");
-    const [showPresetModal, setShowPresetModal] = useState(false);
-    const [pendingPreset, setPendingPreset] = useState<any>(null);
-    const [presetStatus, setPresetStatus] = useState<string>("");
+    const [workbench, setWorkbench] = useState<Workbench>();
+    const [savedPresets, setSavedPresets] = useState<Saved[]>([]);
+    const [selectedSaved, setSelectedSaved] = useState("");
+    const [view, setView] = useState("suggested");
+    const [showNumbers, setShowNumbers] = useState(false);
+    const [saveOnlyShown, setSaveOnlyShown] = useState(false);
+    const [review, setReview] = useState<Review>();
+    const [pending, setPending] = useState(false);
+    const [checked, setChecked] = useState<Record<string, { status: string; signature: string }>>({});
+    const [showBuiltIn, setShowBuiltIn] = useState(false);
     const [calibrationName, setCalibrationName] = useState("");
     const [calibrationStatus, setCalibrationStatus] = useState("");
+    const [overviewStatus, setOverviewStatus] = useState("");
 
 
-    const exportCalibrationFile = async () => {
-        const result = await (window.pywebview?.api as any)?.export_calibration_file?.(calibrationName.trim());
-        const details = result?.validation_errors?.slice?.(0, 5)?.join("; ");
-        setCalibrationStatus(result?.success ? `Calibration exported to ${result.path} (${result.count || 0} values).` : ((result?.error || "Export cancelled.") + (details ? ` ${details}` : "")));
+    const api = window.pywebview?.api as unknown as WorkbenchApi | undefined;
+    const cfg = (config ?? {}) as Record<string, unknown>;
+    const suggested = new Set<string>();
+    const enableGroup = (enabled: boolean, ...ids: string[]) => { if (enabled) ids.forEach(id => suggested.add(id)); };
+    enableGroup(!!(cfg.fishing_mode || cfg.fishing_on_spot), "fishing");
+    enableGroup(!!(cfg.fishing_mode && cfg.fishing_enable_selling && !cfg.fishing_on_spot), "fishsales");
+    enableGroup(!!(cfg.fishing_mode && !cfg.fishing_on_spot), "movements");
+    enableGroup(!!(cfg.merchant_teleporter || cfg.fishing_use_merchant_every_x_fish), "merchant", "inventory");
+    enableGroup(!!cfg.fishing_use_br_sc_every_x_fish, "inventory");
+    enableGroup(!!cfg.fishing_equip_aura_before_movement, "aura", "inventory");
+    enableGroup(!!(cfg.enable_potion_crafting || cfg.enable_potion_switching), "potion");
+    enableGroup(!!cfg.enable_jake_craft, "jakecraft");
+    enableGroup(!!cfg.auto_reconnect, "inventory");
+    const visibleGroups = WORKBENCH_GROUPS.filter(group => view === "all" ||
+        (view === "suggested" ? suggested.has(group.id) : group.id === view));
+    const formatRect = (rect?: number[] | null) => rect ? rect[2] + " × " + rect[3] + " px · X " + rect[0] + ", Y " + rect[1] : "—";
+
+    const refreshWorkbench = async () => {
+        if (api?.get_calibration_workbench) setWorkbench(await api.get_calibration_workbench());
     };
 
-    const importCalibrationFile = async () => {
-        const result = await (window.pywebview?.api as any)?.import_calibration_file?.();
-        const details = result?.validation_errors?.slice?.(0, 5)?.join("; ");
-        const source = [result?.resolution, result?.scale, result?.mode].filter(Boolean).join(" ");
-        const backup = result?.backup ? ` Backup updated: ${result.backup}.` : "";
-        setCalibrationStatus(result?.success ? `Imported ${result.count} calibration values${source ? ` from ${source}` : ""}.${backup}` : ((result?.error || "Import cancelled.") + (details ? ` ${details}` : "")));
-        if (result?.success) {
-            await refreshConfig();
+    const refreshSaved = async () => {
+        if (api?.list_calibrations) setSavedPresets((await api.list_calibrations()).profiles ?? []);
+    };
+
+    useEffect(() => {
+        let cancelled = false;
+        if (api?.get_calibration_workbench) {
+            api.get_calibration_workbench().then(data => { if (!cancelled) setWorkbench(data); }).catch(() => undefined);
         }
-    };
+        return () => { cancelled = true; };
+    }, [api, config]);
 
-    const startCalibration = async (key: string, isRegion: boolean) => {
+    useEffect(() => {
+        if (!api?.list_calibrations) return;
+        let cancelled = false;
+        api.list_calibrations().then(data => { if (!cancelled) setSavedPresets(data.profiles ?? []); }).catch(() => undefined);
+        return () => { cancelled = true; };
+    }, [api]);
+
+    const showCalibrationOverview = async (filtered = false) => {
+        setOverviewStatus("");
         try {
-            if (window.pywebview && window.pywebview.api) {
-                await window.pywebview.api.create_calibration_window(key, isRegion ? "region" : "point");
+            const fields = (filtered ? visibleGroups : WORKBENCH_GROUPS).flatMap(group => group.fields.map(field => ({
+                key: field.key, label: t(field.label), color: OVERVIEW_COLORS[group.id] ?? group.color,
+            })));
+            const result = await api?.display_calibration_overview(
+                fields, t("Hover to identify a marker. Click anywhere or press Esc to close."), filtered,
+            );
+            if (!result?.success) {
+                setOverviewStatus(result?.reason === "empty" ? t("No calibrated coordinates to show.")
+                    : result?.reason === "running" ? t("Stop the macro before opening the coordinate overview.")
+                    : t("Could not open the coordinate overview."));
             }
-        } catch (e) {
-            console.error("Failed to open calibration window", e);
-            alert("Failed to open calibration tool: " + e);
+        } catch {
+            setOverviewStatus(t("Could not open the coordinate overview."));
         }
     };
+
+    const failure = (result?: Result) => {
+        const messages: Record<string, string> = {
+            running: "Stop the macro before changing calibrations", exists: "That preset name is already in use",
+            window: "Open or restore Roblox, then refresh.",
+            name: "Enter a valid preset name", invalid: "Invalid or unsupported calibration file",
+            stale: "Calibrations changed. Open the preview again.",
+        };
+        const message = t(messages[result?.reason ?? ""] ?? "Calibration action failed");
+        return result?.validation_errors?.length ? message + ": " + result.validation_errors.join("; ") : message;
+    };
+
+    const runCalibrationAction = async (action: () => Promise<void>) => {
+        if (pending) return;
+        setPending(true);
+        setCalibrationStatus("");
+        try { await action(); }
+        catch { setCalibrationStatus(t("Calibration action failed")); }
+        finally { setPending(false); }
+    };
+
+    const exportCalibrationFile = () => runCalibrationAction(async () => {
+        const result = await api?.export_calibration_file(calibrationName.trim());
+        setCalibrationStatus(t(result?.success ? "Calibration file exported" : "File not exported"));
+    });
+
+    const reviewChange = (kind: ReviewKind, value?: unknown) => runCalibrationAction(async () => {
+        const result = await api?.review_calibration_change(kind, value);
+        if (result?.success) setReview(result);
+        else if (result?.reason !== "cancelled") setCalibrationStatus(failure(result));
+    });
+
+    const applyReview = () => runCalibrationAction(async () => {
+        if (!review) return;
+        const result = await api?.confirm_calibration_change(review.token);
+        setReview(undefined);
+        if (!result?.success) { setCalibrationStatus(failure(result)); return; }
+        setChecked({});
+        await Promise.all([refreshConfig(), refreshSaved(), refreshWorkbench()]);
+        setCalibrationStatus(t(review.kind === "undo" ? "Previous calibration restored" : "Calibration applied"));
+    });
+
+    const saveNamed = () => runCalibrationAction(async () => {
+        const result = await api?.save_named_calibration(calibrationName.trim(), saveOnlyShown ? [...new Set(visibleGroups.flatMap(group => group.fields.map(field => field.key)))] : undefined);
+        if (!result?.success) { setCalibrationStatus(failure(result)); return; }
+        await refreshSaved();
+        setSelectedSaved(result.name ?? "");
+        setCalibrationStatus(t("Preset saved"));
+    });
+
+    const startCalibration = (key: string, isRegion: boolean) => runCalibrationAction(async () => {
+        const result = await window.pywebview?.api.create_calibration_window(key, isRegion ? "region" : "point") as Result | undefined;
+        if (result?.success === false) setCalibrationStatus(failure(result));
+    });
+
+    const signature = (key: string) => JSON.stringify([cfg[key], cfg.fishing_start_button_region, workbench?.rect]);
+    const probe = (key: string) => runCalibrationAction(async () => {
+        const at = signature(key);
+        const result = await api?.check_calibrated_button(key);
+        setChecked(old => ({ ...old, [key]: { status: result?.status ?? "unavailable", signature: at } }));
+    });
 
     // CSS for compact inputs
     const styles = `
@@ -369,7 +529,7 @@ export default function CalibrationPage() {
                     setPresets(merged);
                 }
             })
-            .catch(err => console.warn("Remote calibration presets unavailable; using built-in templates", err));
+            .catch(err => console.warn("Remote calibration presets unavailable; using built-in presets", err));
         return () => { cancelled = true; };
     }, []);
 
@@ -403,68 +563,59 @@ export default function CalibrationPage() {
     const handleApplyClick = () => {
         const preset = presets.find(p => p.resolution === selectedRes && p.scale === selectedScale && p.mode === selectedMode);
         if (!preset || !preset.calibrations) {
-            alert("Please select a valid preset (Resolution, Scale, and Mode)");
+            setCalibrationStatus(t("Choose a resolution, scale and window mode."));
             return;
         }
-        setPendingPreset(preset);
-        setShowPresetModal(true);
-    };
-
-
-    const confirmPresetApply = async () => {
-        if (pendingPreset && pendingPreset.calibrations) {
-            try {
-                const result = await (window.pywebview?.api as any)?.apply_calibration_preset?.(pendingPreset);
-                if (!result?.success) throw new Error(result?.error || "Could not apply the preset.");
-                await refreshConfig();
-                setPresetStatus(`Preset applied: ${pendingPreset.resolution} (${pendingPreset.scale} ${pendingPreset.mode}); previous values backed up.`);
-            } catch (err) {
-                setPresetStatus("Failed to apply preset: " + String(err));
-            }
-            setTimeout(() => setPresetStatus(""), 5000);
-        }
-        setShowPresetModal(false);
-        setPendingPreset(null);
+        void reviewChange("preset", preset);
     };
 
     return (
         <>
             <style>{styles}</style>
 
-            {/* Preset Confirm Modal */}
-            {showPresetModal && pendingPreset && (
-                <div className="biome-confirm-overlay" onClick={() => setShowPresetModal(false)}>
-                    <div className="biome-confirm-modal" onClick={e => e.stopPropagation()} style={{ textAlign: "left" }}>
-                        <h3 className="biome-confirm-title" style={{ textAlign: "center" }}>Overwrite Calibrations?</h3>
-                        <p style={{ color: "var(--text-secondary)", marginBottom: "20px", lineHeight: "1.6", textAlign: "center", fontSize: "14px" }}>
-                            This will overwrite your current calibrations with the
-                            <br />
-                            <strong style={{ color: "var(--text-primary)" }}>{pendingPreset.resolution} ({pendingPreset.scale} {pendingPreset.mode})</strong> preset.
-                            {pendingPreset.monitor && (
-                                <>
-                                    <br />
-                                    <span style={{ color: "var(--text-muted)", fontSize: "0.9em" }}>Calibrated for: {pendingPreset.monitor}</span>
-                                </>
-                            )}
-                            <br /><br />
-                            <span style={{ color: "var(--text-muted)", fontSize: "0.85em" }}>The previous calibration is saved as a backup.</span>
-                        </p>
+            {review && (
+                <div className="biome-confirm-overlay" onClick={() => !pending && setReview(undefined)}>
+                    <div className="biome-confirm-modal" role="dialog" aria-modal="true"
+                        aria-label={t("Review calibration changes")} onClick={e => e.stopPropagation()}>
+                        <h3 className="biome-confirm-title">{t("Review calibration changes")}</h3>
+                        <p>{t("Preset window")}: {formatRect(review.client_rect)} {review.scale || ""} {review.mode ? t(review.mode) : ""}</p>
+                        {review.match !== "same" && <p className="form-hint">{t(review.match === "different"
+                            ? "The preset window differs from the current Roblox window."
+                            : "The window match cannot be verified.")}</p>}
+                        <p>{t("Will change")}: {review.changed.length} · {t("Not supplied, kept as is")}: {review.untouched}</p>
+                        {review.outside.length > 0 && <p role="status">{t("Outside the current window")}: {review.outside.length}</p>}
+                        {WORKBENCH_GROUPS.filter(group => group.fields.some(field => review.changed.includes(field.key))).map(group => (
+                            <p key={group.id} className="form-hint">{t(group.label)}: {group.fields.filter(field => review.changed.includes(field.key)).length}</p>
+                        ))}
+                        <p className="form-hint">{t("Coordinates will not be scaled. The previous calibration is saved as a backup.")}</p>
                         <div className="biome-confirm-buttons">
-                            <button className="biome-confirm-btn confirm" onClick={confirmPresetApply}>Yes, Overwrite</button>
-                            <button className="biome-confirm-btn cancel" onClick={() => setShowPresetModal(false)}>Cancel</button>
+                            <button className="biome-confirm-btn confirm" disabled={pending} onClick={applyReview}>{t(review.kind === "undo" ? "Restore previous calibration" : "Apply calibration")}</button>
+                            <button className="biome-confirm-btn cancel" disabled={pending} onClick={() => setReview(undefined)}>{t("Cancel")}</button>
                         </div>
                     </div>
                 </div>
             )}
 
             <div className="page-header">
-                <h2>Macro Calibrations</h2>
-                <p>View and manually edit calibration coordinates</p>
+                <h2>{t("Macro Calibrations")}</h2>
+                <p>{t("Mark points and regions for the features you use.")}</p>
+                <button className="btn btn-sm" type="button" onClick={() => showCalibrationOverview()} style={{ marginTop: 8 }}>
+                    {t("Show all coordinates")}
+                </button>
+                {overviewStatus && <div role="status" className="form-hint">{overviewStatus}</div>}
             </div>
 
-            <div className="info-banner" style={{ marginBottom: "16px" }}>
-                <div>ℹ️ Before editing your own points, set Make Roblox instance on fullscreen in Other Features to match Roblox. Use "Select Pos" or "Select Region" to mark the game UI in the overlay.</div>
-                <div>{t("When a button uses recognition, the calibration overlay shows its detection area. Keep the whole label or outline inside the frame.")}</div>
+            <div className="card">
+                <div className="card-header"><div>
+                    <h3>{t("Current Roblox window")}</h3>
+                    <p>{workbench?.rect ? [formatRect(workbench.rect), workbench.monitor ? t("Monitor") + " " + workbench.monitor : "",
+                        workbench.scale, workbench.mode ? t(workbench.mode) : ""].filter(Boolean).join(" · ") : t("Open or restore Roblox, then refresh.")}</p>
+                </div></div>
+                <p className="form-hint">{t("Saved calibration area")}: {formatRect(workbench?.reference)}</p>
+                {workbench?.preset?.source === "preset" && <p className="form-hint">{t("Applied preset")}: {[workbench.preset.resolution,
+                    workbench.preset.scale, workbench.preset.mode ? t(workbench.preset.mode) : ""].filter(Boolean).join(" · ")}</p>}
+                {workbench?.match === "different" && <p role="status">{t("The preset window differs from the current Roblox window.")}</p>}
+                <button className="btn btn-sm" type="button" onClick={() => runCalibrationAction(refreshWorkbench)} disabled={pending}>{t("Refresh window info")}</button>
             </div>
 
             {/* Mouse Action Requirements Section*/}
@@ -480,7 +631,7 @@ export default function CalibrationPage() {
                 >
                     <div className="card-icon">🧭</div>
                     <div style={{ flex: 1 }}>
-                        <h3>Mouse Action Calibration Requirements</h3>
+                        <h3>{t("Mouse Action Calibration Requirements")}</h3>
                         <p>Feature-to-calibration tracking for actions that use mouse inputs</p>
                     </div>
                     <div>{showRequirements ? "▲" : "▼"}</div>
@@ -519,21 +670,37 @@ export default function CalibrationPage() {
             </div>
 
             <div className="card" style={{ marginBottom: "16px" }}>
-                <div className="card-header"><div className="card-icon">💾</div><div><h3>Custom Calibrations</h3><p>Export or import a calibration file. The macro keeps one backup of the coordinates before the last change made by an import or preset.</p></div></div>
-                <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                    <button className="btn btn-accent" onClick={exportCalibrationFile}>Export calibration file</button>
-                    <button className="btn" onClick={importCalibrationFile}>Import calibration file</button>
-                    <input className="form-input" value={calibrationName} onChange={e => setCalibrationName(e.target.value)} placeholder="File name for export" style={{ flex: 1, minWidth: "180px" }} />
+                <div className="card-header"><div><h3>{t("My calibration presets")}</h3>
+                    <p>{t("Save the current points and regions under a name. Import does not apply anything before confirmation.")}</p></div></div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <input className="form-input" value={calibrationName} onChange={e => setCalibrationName(e.target.value)}
+                        placeholder={t("Preset name")} aria-label={t("Preset name")} style={{ flex: "1 1 185px" }} />
+                    <button className="btn btn-accent" disabled={pending || !calibrationName.trim() || (saveOnlyShown && !visibleGroups.length)} onClick={saveNamed}>{t("Save as preset")}</button>
+                    <button className="btn" disabled={pending} onClick={exportCalibrationFile}>{t("Export calibration file")}</button>
                 </div>
-                {calibrationStatus && <div className="form-hint" style={{ marginTop: "8px" }}>{calibrationStatus}</div>}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                    <select className="form-input" aria-label={t("Saved presets")} value={selectedSaved}
+                        style={{ flex: "1 1 185px" }} onChange={e => setSelectedSaved(e.target.value)}>
+                        <option value="">{t("Saved presets")}</option>
+                        {savedPresets.filter(p => !p.name.startsWith("_")).map(p => <option key={p.name} value={p.name} disabled={!p.valid}>{p.name}</option>)}
+                    </select>
+                    <button className="btn" disabled={pending || !selectedSaved} onClick={() => reviewChange("saved", selectedSaved)}>{t("Preview preset")}</button>
+                    <button className="btn" disabled={pending} onClick={() => reviewChange("import")}>{t("Import calibration file")}</button>
+                    {savedPresets.some(p => p.name === "_backup_latest" && p.valid) && <button className="btn" disabled={pending}
+                        onClick={() => reviewChange("undo")}>{t("Restore previous calibration")}</button>}
+                </div>
+                <label style={{ display: "block", marginTop: 8 }}><input type="checkbox" checked={saveOnlyShown}
+                    onChange={event => setSaveOnlyShown(event.target.checked)} /> {t("Save only the shown features")}</label>
+                {calibrationStatus && <p className="form-hint" role="status">{calibrationStatus}</p>}
             </div>
 
-            {/* Macro Calibrations Preset */}
-            <div className="card" style={{ marginBottom: "16px" }}>
+            <button type="button" className="btn btn-sm" style={{ alignSelf: "flex-start", marginBottom: 8 }}
+                onClick={() => setShowBuiltIn(!showBuiltIn)} aria-expanded={showBuiltIn}>{t("Built-in calibration presets")}</button>
+            {showBuiltIn && <div className="card" style={{ marginBottom: "16px" }}>
                 <div className="card-header">
                     <div className="card-icon">⚡</div>
                     <div style={{ flex: 1 }}>
-                        <h3>Macro Calibrations Preset</h3>
+                        <h3>{t("Built-in calibration presets")}</h3>
                         <p>{t("Coordinates are used as saved. Choose a preset that matches your Roblox window or calibrate it manually.")}</p>
                     </div>
                 </div>
@@ -595,10 +762,10 @@ export default function CalibrationPage() {
                     <button
                         className="btn btn-accent"
                         onClick={handleApplyClick}
-                        disabled={!selectedRes || !selectedScale || !selectedMode}
+                        disabled={pending || !selectedRes || !selectedScale || !selectedMode}
                         style={{ height: "36px", whiteSpace: "nowrap" }}
                     >
-                        Apply Preset
+                        {t("Preview preset")}
                     </button>
                 </div>
                 {presets.length === 0 && (
@@ -606,24 +773,26 @@ export default function CalibrationPage() {
                         Presets not found on github or failed to fetch.
                     </div>
                 )}
-                {presetStatus && (
-                    <div style={{
-                        marginTop: "10px",
-                        padding: "8px 14px",
-                        borderRadius: "6px",
-                        fontSize: "13px",
-                        fontWeight: 500,
-                        background: presetStatus.startsWith("✅") ? "rgba(34,197,94,0.15)" : "rgba(239,68,68,0.15)",
-                        color: presetStatus.startsWith("✅") ? "#22c55e" : "#ef4444",
-                        border: `1px solid ${presetStatus.startsWith("✅") ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)"}`,
-                    }}>
-                        {presetStatus}
-                    </div>
-                )}
+            </div>}
+
+            <div className="card">
+                <div className="card-header"><div><h3>{t("Calibrate my features")}</h3>
+                    <p>{t("Show only the features you want to configure. Unset points can be finished later.")}</p></div></div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <select className="form-input" aria-label={t("Calibrate my features")} value={view}
+                        onChange={e => { setView(e.target.value); setExpandedSection(e.target.value); }}>
+                        <option value="suggested">{t("Suggested from your settings")}</option>
+                        <option value="all">{t("All calibration groups")}</option>
+                        {WORKBENCH_GROUPS.map(group => <option key={group.id} value={group.id}>{t(group.label)}</option>)}
+                    </select>
+                    <button className="btn btn-sm" disabled={!visibleGroups.length} onClick={() => showCalibrationOverview(true)}>{t("Show selected coordinates")}</button>
+                    <label><input type="checkbox" checked={showNumbers} onChange={e => setShowNumbers(e.target.checked)} /> {t("Show X / Y / W / H")}</label>
+                </div>
+                {!visibleGroups.length && <p className="form-hint">{t("Choose a feature above, or show all groups.")}</p>}
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                {CALIBRATION_GROUPS.map((group) => (
+                {visibleGroups.map((group) => (
                     <div key={group.id} className="card" style={{ padding: "0" }}>
                         <div
                             className="card-header"
@@ -632,12 +801,16 @@ export default function CalibrationPage() {
                                 cursor: "pointer",
                                 borderBottom: expandedSection === group.id ? "1px solid var(--border-color)" : "none"
                             }}
+                            role="button" tabIndex={0} aria-expanded={expandedSection === group.id}
+                            onKeyDown={event => {
+                                if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleSection(group.id); }
+                            }}
                             onClick={() => toggleSection(group.id)}
                         >
                             <div className="card-icon" style={{ borderColor: group.color }}>🎯</div>
                             <div style={{ flex: 1 }}>
-                                <h3 style={{ color: group.color }}>{group.label}</h3>
-                                <p>Click to view/edit coordinates</p>
+                                <h3 style={{ color: group.color }}>{t(group.label)}</h3>
+                                <p>{group.fields.filter(field => workbench?.states[field.key] === "unset").length} {t("not set")}</p>
                             </div>
                             <div>{expandedSection === group.id ? "▲" : "▼"}</div>
                         </div>
@@ -649,17 +822,30 @@ export default function CalibrationPage() {
                                         {t("Select the full upper bar for Fishing Bar Region. Place Mid Bar Color Sample inside that bar, on a solid color away from the timer text.")}
                                     </p>
                                 )}
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                                    {group.fields.map((field) => (
-                                        <CoordInput
-                                            key={field.key}
-                                            label={t(field.label)}
-                                            value={config[field.key]}
-                                            onChange={(val) => updateConfig(field.key, val)}
-                                            isRegion={field.isRegion}
-                                            onCalibrate={() => startCalibration(field.key, field.isRegion || false)}
-                                        />
-                                    ))}
+                                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 255px), 1fr))", gap: 12 }}>
+                                    {group.fields.map(field => {
+                                        const check = checked[field.key];
+                                        const result = check?.signature === signature(field.key) ? check.status : "";
+                                        const hint = FIELD_HINTS[field.key] ?? (field.isRegion ? "Draw around the relevant part of Roblox." : "Select the center of the control in Roblox.");
+                                        return <div key={field.key}>
+                                            {showNumbers ? <CoordInput label={t(field.label)} value={config[field.key]}
+                                                onChange={val => updateConfig(field.key, val)} isRegion={field.isRegion}
+                                                onCalibrate={() => startCalibration(field.key, !!field.isRegion)} disabled={pending || workbench?.editable === false} /> : <>
+                                                <strong>{t(field.label)}</strong>
+                                                <p className="form-hint">{t(hint)}</p>
+                                                <button className="btn btn-sm" type="button" disabled={pending || workbench?.editable === false}
+                                                    onClick={() => startCalibration(field.key, !!field.isRegion)}>{t(field.isRegion ? "Mark a region" : "Mark a point")}</button>
+                                            </>}
+                                            {field.key === "fishing_start_button_region" && workbench?.states[field.key] !== "unset" &&
+                                                <button className="btn btn-sm" type="button" disabled={pending || workbench?.editable === false}
+                                                    onClick={() => updateConfig(field.key, [0, 0, 0, 0])}>{t("Use standard Fish region")}</button>}
+                                            {CHECKABLE.has(field.key) && <button className="btn btn-sm" type="button" disabled={pending || workbench?.editable === false}
+                                                onClick={() => probe(field.key)}>{t("Check without clicking")}</button>}
+                                            <p className="form-hint" role="status">{result ? t(PROBE_TEXT[result] ?? "Could not read the Roblox window") :
+                                                [STATE_TEXT[workbench?.states[field.key] ?? ""], SOURCE_TEXT[workbench?.sources[field.key] ?? ""]]
+                                                    .filter(Boolean).map(label => t(label)).join(" · ")}</p>
+                                        </div>;
+                                    })}
                                 </div>
                             </div>
                         )}

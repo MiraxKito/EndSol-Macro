@@ -35,6 +35,8 @@ type MusicPlayerContextType = {
     settings: MusicPlayerSettings;
     currentId: string | null;
     playing: boolean;
+    loading: boolean;
+    playbackError: "load" | "play" | null;
     open: boolean;
     setOpen: (value: boolean) => void;
     playTrack: (id: string) => void;
@@ -64,6 +66,17 @@ type MusicPlayerContextType = {
 const MusicPlayerContext = createContext<MusicPlayerContextType | undefined>(undefined);
 
 const trackId = (raw: any): string => String(raw?.id || raw?.url || raw?.title || "").trim();
+
+function cachePlaybackUrl(value: unknown): string {
+    if (typeof value !== "string" || !value) return "";
+    try {
+        const url = new URL(value);
+        if (url.protocol === "file:" && !url.hostname) return url.href;
+        if (url.protocol === "http:" && url.hostname === "127.0.0.1" &&
+            !url.username && !url.password && url.pathname.startsWith("/media/")) return url.href;
+    } catch { return ""; }
+    return "";
+}
 
 const normalizeTrack = (raw: any): MusicTrack | null => {
     if (!raw || typeof raw !== "object") return null;
@@ -114,6 +127,8 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const [settingsLoaded, setSettingsLoaded] = useState(false);
     const [currentId, setCurrentId] = useState<string | null>(null);
     const [playing, setPlaying] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [playbackError, setPlaybackError] = useState<"load" | "play" | null>(null);
     const [open, setOpen] = useState(false);
     const [time, setTime] = useState(0);
     const [duration, setDuration] = useState(0);
@@ -122,6 +137,9 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     // needs a second signal.
     const [reloadToken, setReloadToken] = useState(0);
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const generation = useRef(0);
+    const loadedGeneration = useRef(-1);
+    const playAttempt = useRef(0);
     const wantsPlayback = useRef(false);
     const ownerId = "music-player";
 
@@ -157,7 +175,10 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const playTrack = useCallback((id: string) => {
         const track = trackById.get(id);
         if (!track) return;
+        const token = ++generation.current;
         wantsPlayback.current = true;
+        setLoading(true);
+        setPlaybackError(null);
         const el = audioRef.current;
         if (el) {
             try { el.pause(); } catch { /* ignore */ }
@@ -166,7 +187,7 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         setPlaying(true);
         // The loader only reacts to a changed track, so the same track has to
         // ask for a restart on its own.
-        setReloadToken((t) => t + 1);
+        setReloadToken(token);
     }, [trackById]);
 
     const stop = useCallback(() => {
@@ -178,31 +199,34 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         }
     }, []);
 
-    /** Pause and resume. A paused track keeps its position and picks up
-     *  where it left off — only a track that was never loaded (or whose file
-     *  is gone) starts from the top. */
+    const resume = useCallback(async (el: HTMLAudioElement, token: number) => {
+        const attempt = ++playAttempt.current;
+        try {
+            await el.play();
+        } catch {
+            if (generation.current !== token || playAttempt.current !== attempt || !wantsPlayback.current) return;
+            wantsPlayback.current = false;
+            setPlaying(false);
+            setPlaybackError("play");
+        }
+    }, []);
+
     const togglePlay = useCallback(() => {
         if (playing) { stop(); return; }
         const id = currentId || settings.playlist[0] || tracks[0]?.id;
         if (!id) return;
         const el = audioRef.current;
-        if (currentId && el && el.src) {
-            try {
-                wantsPlayback.current = true;
-                const p = el.play();
-                if (p && typeof (p as any).then === "function") {
-                    (p as Promise<void>)
-                        .then(() => { setPlaying(true); claimAudio(ownerId); })
-                        .catch(() => { setPlaying(false); });
-                } else {
-                    setPlaying(true);
-                    claimAudio(ownerId);
-                }
-                return;
-            } catch { /* fall through and start the track over */ }
+        if (loading) {
+            wantsPlayback.current = true;
+            setPlaying(true);
+        } else if (currentId && el && loadedGeneration.current === generation.current) {
+            wantsPlayback.current = true;
+            setPlaybackError(null);
+            void resume(el, generation.current);
+        } else {
+            playTrack(id);
         }
-        playTrack(id);
-    }, [playing, stop, currentId, settings.playlist, tracks, playTrack]);
+    }, [playing, stop, currentId, settings.playlist, tracks, loading, playTrack, resume]);
 
     const playlistTracks = useMemo(
         () => settings.playlist.map((id) => trackById.get(id)).filter(Boolean) as MusicTrack[],
@@ -294,20 +318,25 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
         setTime(0);
         setDuration(0);
         void (async () => {
-            let src = track.url;
+            let src = "";
             try {
-                const res: any = await window.pywebview?.api?.ensure_media_cached?.(track.url);
-                if (alive && res?.success && res.local_url) src = String(res.local_url);
-            } catch { /* stream it directly */ }
-            if (!alive) return;
-            el.src = src;
-            el.loop = false;
-            if (wantsPlayback.current) {
-                try { await el.play(); } catch { setPlaying(false); }
+                const result = await window.pywebview?.api?.ensure_media_cached?.(track.url);
+                if (result?.success) src = cachePlaybackUrl(result.local_url);
+            } catch { /* The same retry prompt covers cache errors and lost connections. */ }
+            if (!alive || generation.current !== reloadToken) return;
+            setLoading(false);
+            if (!src) {
+                wantsPlayback.current = false;
+                setPlaying(false);
+                setPlaybackError("load");
+                return;
             }
+            loadedGeneration.current = reloadToken;
+            el.src = src;
+            if (wantsPlayback.current) void resume(el, reloadToken);
         })();
         return () => { alive = false; };
-    }, [currentId, reloadToken]);
+    }, [currentId, reloadToken, resume]);
 
     /** Move the playhead of the current track (0..1). */
     const seekTo = useCallback((ratio: number) => {
@@ -322,20 +351,23 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     const onEnded = useCallback(() => {
         if (settings.repeat === "one") {
             const el = audioRef.current;
-            if (el) { try { el.currentTime = 0; void el.play(); } catch { /* ignore */ } }
+            if (el && wantsPlayback.current && loadedGeneration.current === generation.current) {
+                el.currentTime = 0;
+                void resume(el, generation.current);
+            }
             return;
         }
         const list = playlistTracks.length ? playlistTracks : tracks;
-        if (!list.length) { setPlaying(false); return; }
+        if (!list.length) { stop(); releaseAudio(ownerId); return; }
         const idx = list.findIndex((t) => t.id === currentId);
         if (settings.repeat === "off" && (idx < 0 || idx === list.length - 1)) {
-            wantsPlayback.current = false;
-            setPlaying(false);
+            stop();
+            releaseAudio(ownerId);
             return;
         }
         const target = idx < 0 ? list[0] : list[(idx + 1) % list.length];
         playTrack(target.id);
-    }, [settings.repeat, playlistTracks, tracks, currentId, playTrack]);
+    }, [settings.repeat, playlistTracks, tracks, currentId, playTrack, stop, resume]);
 
     // Only one sound at a time: the book players and this player share one
     // slot, so a track started somewhere else pauses this one.
@@ -361,12 +393,12 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
     }, [config, settingsLoaded, settings.autoplay, settings.playlist, settings.favorites, currentId, playTrack]);
 
     const value = useMemo<MusicPlayerContextType>(() => ({
-        settings, currentId, playing, open, setOpen,
+        settings, currentId, playing, loading, playbackError, open, setOpen,
         playTrack, togglePlay, stop, next, prev,
         time, duration, seekTo,
         isFavorite, toggleFavorite, inPlaylist, toggleInPlaylist,
         setRepeat, setVolume, setAutoplay, clearPlaylist, moveTrack, addTrack, current, tracks,
-    }), [settings, currentId, playing, open, playTrack, togglePlay, stop, next, prev,
+    }), [settings, currentId, playing, loading, playbackError, open, playTrack, togglePlay, stop, next, prev,
         time, duration, seekTo, isFavorite, toggleFavorite, inPlaylist, toggleInPlaylist,
         setRepeat, setVolume, setAutoplay, clearPlaylist, moveTrack, addTrack, current, tracks]);
 
@@ -376,8 +408,26 @@ export function MusicPlayerProvider({ children }: { children: ReactNode }) {
             <audio
                 ref={audioRef}
                 onEnded={onEnded}
-                onPlay={() => { setPlaying(true); claimAudio(ownerId); }}
-                onPause={() => { setPlaying(false); releaseAudio(ownerId); }}
+                onPlay={({ currentTarget: el }) => {
+                    if (!wantsPlayback.current || loadedGeneration.current !== generation.current) {
+                        el.pause();
+                        return;
+                    }
+                    setPlaying(true);
+                    claimAudio(ownerId);
+                }}
+                onPause={({ currentTarget: el }) => {
+                    if (!el.paused) return;
+                    if (loadedGeneration.current === generation.current) setPlaying(false);
+                    releaseAudio(ownerId);
+                }}
+                onError={({ currentTarget: el }) => {
+                    if (!el.error || loadedGeneration.current !== generation.current) return;
+                    loadedGeneration.current = -1;
+                    stop();
+                    releaseAudio(ownerId);
+                    setPlaybackError("play");
+                }}
                 onTimeUpdate={(e) => {
                     setTime(e.currentTarget.currentTime);
                     if (Number.isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration);

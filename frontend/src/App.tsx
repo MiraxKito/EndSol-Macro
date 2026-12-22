@@ -7,7 +7,7 @@ import { MusicPlayerProvider } from "./contexts/MusicPlayerContext";
 import MusicPlayerPanel from "./components/MusicPlayerPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import Sidebar from "./components/Sidebar";
-import AdoEventOverlay from "./components/AdoEventOverlay";
+import WinterOverlay from "./components/WinterOverlay";
 import HeaderBar from "./components/HeaderBar";
 import DeveloperNotice from "./components/DeveloperNotice";
 import NoticePage from "./pages/NoticePage";
@@ -354,13 +354,13 @@ function App() {
   };
 
   const eventThemeEnabled = config?.event_theme_enabled !== false;
-  const now = Date.now();
-  const adoThemeAvailable = now >= Date.UTC(2026, 10, 28) && now < Date.UTC(2027, 0, 24);
-  const adoTheme = adoThemeAvailable && eventThemeEnabled;
+  const month = new Date().getMonth();
+  const winterSeason = month === 11 || month === 0;
+  const winterTheme = winterSeason && eventThemeEnabled;
   const effectQuality = usePanelEffectQuality(
     normalizePanelEffectQuality(config?.panel_effect_quality),
     gpuAllowed ?? (config?.webview_gpu_acceleration === true),
-    isApiReady && appReady && !!config && (adoTheme || isGlitching || activeTab === "solsim"),
+    isApiReady && appReady && !!config && (winterTheme || isGlitching || activeTab === "solsim"),
   );
   const animateGlitch = isGlitching && effectQuality === "full";
   const handleEventThemeChange = (enabled: boolean) => {
@@ -398,7 +398,7 @@ function App() {
   }
 
   const appContent = (
-    <div className={`window-frame ${animateGlitch ? 'is-glitching' : ''}${adoTheme ? ' ado-theme' : ''}`}
+    <div className={`window-frame ${animateGlitch ? 'is-glitching' : ''}${winterTheme ? ' winter-theme' : ''}`}
          data-panel-effects={effectQuality}
          data-background={theme === "custom" ? customTheme.bg_type : undefined}
          data-motion={theme === "custom" ? customTheme.variables?.["--bg-animation"] : undefined}>
@@ -407,7 +407,7 @@ function App() {
       <div className="corner-bracket bl" />
       <div className="corner-bracket br" />
       <div className="app-layout" style={(!isApiReady || !appReady || !config) ? { pointerEvents: 'none', opacity: 0.62 } : {}}>
-        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} isGlitching={animateGlitch} macroVersion={macroVersion} customTheme={customTheme} adoTheme={adoTheme} />
+        <Sidebar activeTab={activeTab} onTabChange={handleTabChange} isGlitching={animateGlitch} macroVersion={macroVersion} customTheme={customTheme} winterTheme={winterTheme} />
         <div className="main-content" style={{ position: "relative" }}>
           <HeaderBar
             isRunning={controls.running}
@@ -419,7 +419,7 @@ function App() {
             setActiveTab={handleTabChange}
             offlinePaused={controls.offlinePaused}
             eventTheme={eventThemeEnabled}
-            adoThemeAvailable={adoThemeAvailable}
+            winterSeason={winterSeason}
             onEventThemeChange={handleEventThemeChange}
             hasCustomPalette={Boolean(
               config?.custom_theme_data
@@ -455,8 +455,8 @@ function App() {
           </div>
         </div>
       </div>
-      {adoTheme && isApiReady && appReady && config && (
-        <AdoEventOverlay quality={effectQuality} />
+      {winterTheme && isApiReady && appReady && config && (
+        <WinterOverlay quality={effectQuality} />
       )}
       {(!isApiReady || !appReady || !config) && (
         <div role="status" aria-live="polite" style={{ position: "absolute", inset: 0, zIndex: 3000, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(5,5,10,0.98)", color: "var(--text-primary, #fff)", cursor: "progress" }}>

@@ -1,24 +1,4 @@
-"""Biome spawn icons shipped with the macro.
-
-The icons live in `assets/biome_icons/` inside this repository and are
-published with the source code, so the panel can point Discord embeds and
-the biome lists at the project's OWN copy instead of a third-party repo.
-
-Serving them through a CDN (jsDelivr) instead of `raw.githubusercontent.com`:
-  - `raw.githubusercontent.com` is rate-limited (HTTP 403) once a few
-    hundred requests per minute come in — Discord fetches every embed
-    thumbnail separately, and the panel itself re-fetches icons on every
-    biome change;
-  - jsDelivr serves immutable, cached copies from many edge locations and
-    does not count against the GitHub rate limit.
-
-The file name inside `assets/biome_icons/` is the biome name in lower case
-(``the null's existence.png``), so a new biome only needs one new PNG.
-
-`BIOME_ICON_FILES` is the single source of truth — the default config
-(`mixin_config.py`), the config migration (`config.py`) and the Discord
-Webhook Customization page all read the map from here.
-"""
+"""Biome spawn icons shipped with the macro."""
 
 from __future__ import annotations
 
@@ -31,7 +11,7 @@ GITHUB_REPO = "MiraxKito/EndSol-Macro"
 BIOME_ICON_CDN_BASE = f"https://cdn.jsdelivr.net/gh/{GITHUB_REPO}@main/assets/biome_icons"
 #: Fallback CDN (different edge network) — used if jsDelivr is unreachable.
 BIOME_ICON_CDN_FALLBACK_BASE = f"https://cdn.statically.io/gh/{GITHUB_REPO}/main/assets/biome_icons"
-#: Direct GitHub copy (rate-limited, kept for the raw fallback).
+#: Used to recognise old links, not as a delivery mirror.
 BIOME_ICON_RAW_BASE = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/assets/biome_icons"
 
 #: Biome name -> file name inside `assets/biome_icons/`.
@@ -106,16 +86,37 @@ EXTERNAL_ICON_ENTRIES: dict[str, dict[str, str]] = {
     },
 }
 
-#: Legacy icon sources that used to ship as the default. Configs saved
-#: before the switch still point at them — they are rewritten to the
-#: project's own CDN on load. The user's OWN custom URL is never touched.
-#: All markers are lower case — URLs are compared case-insensitively.
-LEGACY_ICON_URL_MARKERS: tuple[str, ...] = (
-    "raw.githubusercontent.com/vexsyx/oysterdetector",
-    "github.com/vexsyx/oysterdetector",
-    "raw.githubusercontent.com/xvapure/noteab-macro",
-    "github.com/xvapure/noteab-macro",
-    "i.postimg.cc",
+# Defaults shipped before the switch to EndSol's icons (v1.0.6–v1.1.1).
+_OYSTER_ASSETS = "https://raw.githubusercontent.com/vexsyx/OysterDetector/main/assets"
+_OLD_ICON_URLS = {
+    name: f"{_OYSTER_ASSETS}/{quote(file)}"
+    for name, file in {
+        "AURORA": "aurora.png",
+        "BLAZING SUN": "blazing sun.png",
+        "BLOOD RAIN": "blood rain.png",
+        "CORRUPTION": "corruption.png",
+        "CYBERSPACE": "cyberspace.png",
+        "DREAMSPACE": "dreamspace.png",
+        "EGGLAND": "eggland.png",
+        "GLITCHED": "glitched.png",
+        "GRAVEYARD": "graveyard.png",
+        "HEAVEN": "heaven.png",
+        "HELL": "hell.png",
+        "NORMAL": "normal.png",
+        "NULL": "unknown_biome.png",
+        "RAINY": "windy.png",
+        "SAND STORM": "sand storm.png",
+        "SINGULARITY": "singularity.png",
+        "SNOWY": "snowy.png",
+        "STARFALL": "starfall.png",
+        "THE CITADEL OF ORDERS": "the citadel of orders.png",
+        "THE HYPERSPACE REALM": "the hyperspace realm.png",
+        "THE NULL'S EXISTENCE": "unknown_biome.png",
+        "WINDY": "windy.png",
+    }.items()
+}
+_OLD_ICON_URLS["PUMPKIN MOON"] = (
+    "https://raw.githubusercontent.com/xVapure/Noteab-Macro/main/images/pumpkin_moonv2.png"
 )
 
 #: Hosts known to be dead for embed thumbnails (checked in the Discord
@@ -163,12 +164,13 @@ def biome_icon_url(biome_name: str, base: str = BIOME_ICON_CDN_BASE) -> str:
     return f"{base.rstrip('/')}/{quote(file_name)}"
 
 
-def is_legacy_icon_url(url: str) -> bool:
-    """True when the URL points at one of the old third-party icon sources."""
-    text = str(url or "").strip().lower()
-    if not text:
-        return False
-    return any(marker in text for marker in LEGACY_ICON_URL_MARKERS)
+def is_legacy_icon_url(url: str, biome_name: str | None = None) -> bool:
+    """Match a shipped URL, including its biome when known."""
+    text = str(url or "").strip()
+    if biome_name is None:
+        return text in _OLD_ICON_URLS.values()
+    name = " ".join(str(biome_name).upper().split())
+    return bool(text and text == _OLD_ICON_URLS.get(name))
 
 
 #: The macro's own icon for the Discord embed footer. It comes from this
@@ -178,44 +180,22 @@ MACRO_FOOTER_ICON_URL = f"https://cdn.jsdelivr.net/gh/{GITHUB_REPO}@main/assets/
 
 
 def icon_url_mirrors(url: str) -> list[str]:
-    """Public mirrors of one biome icon, best first.
-
-    Discord fetches embed pictures from its own servers, so the icon has to
-    live on a public host — a local server would never be reachable. The
-    primary CDN is tried first, then the second CDN, then the raw copy, so
-    a single unreachable host does not leave the embed without an icon.
-    """
+    """Use CDN mirrors for EndSol's own bundled icons."""
     text = str(url or "").strip()
     if not text:
         return []
-    mirrors = [text]
     for base in (BIOME_ICON_CDN_BASE, BIOME_ICON_CDN_FALLBACK_BASE, BIOME_ICON_RAW_BASE):
-        prefix = base.rstrip("/") + "/"
+        prefix = base + "/"
         if text.startswith(prefix):
-            mirrors.append(prefix + text[len(prefix):])
-    # The same file on the other hosts, when the URL points at our repo.
-    for base in (BIOME_ICON_CDN_FALLBACK_BASE, BIOME_ICON_RAW_BASE):
-        for known in (BIOME_ICON_CDN_BASE, BIOME_ICON_CDN_FALLBACK_BASE, BIOME_ICON_RAW_BASE):
-            prefix = known.rstrip("/") + "/"
-            if text.startswith(prefix):
-                mirrors.append(base.rstrip("/") + "/" + text[len(prefix):])
-                break
-    seen = set()
-    out = []
-    for m in mirrors:
-        if m and m not in seen:
-            seen.add(m)
-            out.append(m)
-    return out
+            filename = text[len(prefix):]
+            if filename in {quote(file) for file in BIOME_ICON_FILES.values()}:
+                return [f"{cdn}/{filename}" for cdn in (BIOME_ICON_CDN_BASE, BIOME_ICON_CDN_FALLBACK_BASE)]
+            break
+    return [text]
 
 
 def migrate_legacy_icon_urls(overrides) -> int:
-    """Rewrite legacy third-party icon URLs to the project's own CDN.
-
-    Only URLs that still point at a known legacy source are replaced — a
-    user who typed their own image URL keeps it. Returns the number of
-    rewritten entries.
-    """
+    """Replace only the original default URL for the same biome."""
     if not isinstance(overrides, dict):
         return 0
     changed = 0
@@ -223,7 +203,7 @@ def migrate_legacy_icon_urls(overrides) -> int:
         if not isinstance(entry, dict):
             continue
         url = str(entry.get("thumbnail_url") or "")
-        if not url or not is_legacy_icon_url(url):
+        if not url or not is_legacy_icon_url(url, biome_name):
             continue
         new_url = biome_icon_url(biome_name)
         if not new_url:

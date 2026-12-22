@@ -51,7 +51,7 @@ const validN = (n: unknown) => Number.isFinite(Number(n)) && Number(n) > 0;
 const tierNames = ["Basic", "Epic", "Unique", "Legendary", "Mythic", "Exalted", "Glorious", "Transcendent", "Challenged", "Challenged+"];
 const fallbackTiers = [0, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000];
 
-function auraTier(row: AuraRow | undefined, n: number) {
+export function auraTier(row: AuraRow | undefined, n: number) {
   const name = String(row?.rarity_name ?? "").trim().toLowerCase();
   return tierNames.find(tier => name === tier.toLowerCase()) ?? tierNames[Math.max(0, fallbackTiers.filter(min => n >= min).length - 1)];
 }

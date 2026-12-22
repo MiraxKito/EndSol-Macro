@@ -112,12 +112,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         276,
         52
       ],
-      "item_name_ocr_pos": [
-        1106,
-        374,
-        390,
-        27
-      ],
+      "item_name_ocr_pos": [1105, 374, 690, 29],
       "glitched_menu_button": [
         37,
         658
@@ -248,8 +243,8 @@ export const BUILTIN_CALIBRATION_PRESETS = [
         581
       ],
       "reconnect_start_button": [
-        244,
-        1003
+        150,
+        1029
       ],
       "first_item_slot_ocr_pos": [
         805,
@@ -321,7 +316,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "chat_hover_pos": [191, 239],
       "chat_tab_ocr_pos": [5, 81, 484, 48],
       "chat_here_tab_pos": [31, 105],
-      "chat_close_button": [139, 56],
+      "chat_close_button": [140, 58],
       "chat_box_ocr_pos": [5, 125, 469, 255],
       "quest_menu": [34, 611],
       "quest1_button": [1181, 516],
@@ -339,7 +334,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "second_item_merchant_slot_pos": [0, 0],
       "merchant_close_button": [1809, 338],
       "merchant_name_ocr_pos": [747, 672, 197, 44],
-      "item_name_ocr_pos": [1106, 366, 390, 27],
+      "item_name_ocr_pos": [1105, 365, 690, 29],
       "glitched_menu_button": [37, 668],
       "glitched_settings_button": [961, 572],
       "glitched_buff_enable_button": [931, 641],
@@ -373,7 +368,7 @@ export const BUILTIN_CALIBRATION_PRESETS = [
       "search_bar": [809, 355],
       "first_item_inventory_slot_pos": [849, 463],
       "use_button": [682, 570],
-      "reconnect_start_button": [264, 927],
+      "reconnect_start_button": [150, 992],
       "first_item_slot_ocr_pos": [804, 421, 91, 90],
       "potion_items_tab": [1533, 234],
       "potion_search_bar": [1496, 276],

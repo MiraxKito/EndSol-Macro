@@ -17,6 +17,7 @@ export default function PotionCraftPage() {
     const [potion1, setPotion1] = useTextDraft(config?.potion_file_1 ?? "");
     const [potion2, setPotion2] = useTextDraft(config?.potion_file_2 ?? "");
     const [potion3, setPotion3] = useTextDraft(config?.potion_file_3 ?? "");
+    const [editingRecipe, setEditingRecipe] = useState(false);
     const [potionName, setPotionName] = useTextDraft(config?.potion_simple_name ?? "");
     const [addDelay, setAddDelay] = useTextDraft(String(config?.potion_add_wait ?? "0.9"));
     const [craftDelay, setCraftDelay] = useTextDraft(String(config?.potion_craft_wait ?? "3.5"));
@@ -35,7 +36,7 @@ export default function PotionCraftPage() {
     };
 
     if (!config) return null;
-    const enableCrafting = !!config.enable_potion_crafting;
+    const enableCrafting = config.enable_potion_crafting === true;
     const selectedPotion = config.selected_potion_file ?? "";
     const enableSwitching = !!config.enable_potion_switching;
     const switchInterval = Number(config.potion_switch_interval ?? 60);
@@ -133,51 +134,71 @@ export default function PotionCraftPage() {
                         description={t("Full mode reserves the game for crafting. Scheduled mode crafts in timed sessions.")}
                         checked={enableCrafting}
                         onChange={(v) => {
-                            if (v && craftMode === "simple" && !potionName.trim()) {
-                                alert("No potion name entered!\n\nEnter the potion name to craft before enabling Auto Craft in Simple mode.");
+                            const ready = craftMode === "simple" ? potionName.trim() : selectedPotion;
+                            if (v && !ready) {
+                                setEditingRecipe(true);
                                 return;
                             }
-                            if (v && craftMode === "recording" && !selectedPotion) {
-                                alert("No potion recipe selected!\n\nPlease select a potion recipe file before enabling Auto Craft.");
-                                return;
-                            }
+                            setEditingRecipe(false);
                             saveConfig("enable_potion_crafting", v);
                         }}
                     />
                 </div>
 
-                {!enableCrafting && <p className="form-hint">{t("Choose a recipe or enter a potion name, then enable Auto Craft.")}</p>}
-                <ToggleSwitch
-                    label="Simple crafting mode"
-                    description={t("Select a potion by name and use the calibrated crafting buttons.")}
-                    checked={craftMode === "simple"}
-                    onChange={(v) => {
-                        const mode = v ? "simple" : "recording";
-                        saveConfig("potion_craft_mode", mode);
-                    }}
-                />
+                {!enableCrafting && <button type="button" className="btn btn-secondary" aria-expanded={editingRecipe}
+                    onClick={() => setEditingRecipe(!editingRecipe)}>{t("Set up crafting")}</button>}
+                {(enableCrafting || editingRecipe) && <div style={{ borderLeft: "2px solid var(--border)", paddingLeft: 16, margin: "12px 0" }}>
+                    {!enableCrafting && <p role="status" className="form-hint">{t("Choose a recipe or enter a potion name, then enable Auto Craft.")}</p>}
+                    <label className="form-label" style={{ display: "block" }} htmlFor="potion-method">{t("Crafting method")}</label>
+                    <select className="form-input" id="potion-method" style={{ maxWidth: "100%" }} value={craftMode}
+                        onChange={event => {
+                            const mode = event.target.value;
+                            const ready = mode === "simple" ? potionName.trim() : selectedPotion;
+                            if (enableCrafting && !ready) setEditingRecipe(true);
+                            void saveSharedConfig({ ...config, potion_craft_mode: mode, enable_potion_crafting: enableCrafting && !!ready });
+                        }}>
+                        <option value="recording">{t("Recorded recipe")}</option>
+                        <option value="simple">{t("Simple crafting by name")}</option>
+                    </select>
+                    {craftMode === "simple" ? (
+                        <div className="form-group" style={{ marginTop: "12px" }}>
+                            <label className="form-label">Potion name (searched in the crafting list)</label>
+                            <input
+                                className="form-input"
+                                value={potionName}
+                                placeholder="e.g. Lucky Potion"
+                                onChange={(e) => setPotionName(e.target.value)}
+                                onBlur={() => {
+                                    if (enableCrafting && !potionName.trim() && !enableSwitching) {
+                                        setEditingRecipe(true);
+                                        void saveSharedConfig({ ...config, potion_simple_name: "", enable_potion_crafting: false });
+                                    } else saveConfig("potion_simple_name", potionName);
+                                }}
+                            />
+                        </div>
+                    ) : (
+                        <div className="form-group" style={{ marginTop: "12px" }}>
+                            <label className="form-label">Selected Recipe</label>
+                            <PotionDropdown
+                                value={selectedPotion}
+                                onChange={(v: string) => { saveConfig("selected_potion_file", v); }}
+                                placeholder="— Select a recipe file —"
+                            />
+                        </div>
+                    )}
 
-                {craftMode === "simple" ? (
-                    <div className="form-group" style={{ marginTop: "12px" }}>
-                        <label className="form-label">Potion name (searched in the crafting list)</label>
-                        <input
-                            className="form-input"
-                            value={potionName}
-                            placeholder="e.g. Lucky Potion"
-                            onChange={(e) => setPotionName(e.target.value)}
-                            onBlur={() => saveConfig("potion_simple_name", potionName)}
-                        />
+                    {craftMode === "recording" && (
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "12px" }}>
+                        <button className="btn btn-accent" onClick={openRecorder} style={{ fontSize: "12px", padding: "6px 12px" }}>
+                            ⏺ Open Potion Recorder
+                        </button>
+                        <button className="btn" onClick={refreshFiles} style={{ fontSize: "12px", padding: "6px 12px", backgroundColor: "#374151", color: "white", border: "1px solid var(--border-color)" }}>
+                            🔄 Refresh Files
+                        </button>
                     </div>
-                ) : (
-                    <div className="form-group" style={{ marginTop: "12px" }}>
-                        <label className="form-label">Selected Recipe</label>
-                        <PotionDropdown
-                            value={selectedPotion}
-                            onChange={(v: string) => { saveConfig("selected_potion_file", v); }}
-                            placeholder="— Select a recipe file —"
-                        />
-                    </div>
-                )}
+                    )}
+
+                </div>}
 
                 {enableCrafting && <>
                     <div className="form-group">
@@ -215,17 +236,6 @@ export default function PotionCraftPage() {
                         </div>
                     )}
                 </>}
-
-                {craftMode === "recording" && (
-                <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "12px" }}>
-                    <button className="btn btn-accent" onClick={openRecorder} style={{ fontSize: "12px", padding: "6px 12px" }}>
-                        ⏺ Open Potion Recorder
-                    </button>
-                    <button className="btn" onClick={refreshFiles} style={{ fontSize: "12px", padding: "6px 12px", backgroundColor: "#374151", color: "white", border: "1px solid var(--border-color)" }}>
-                        🔄 Refresh Files
-                    </button>
-                </div>
-                )}
 
                 {enableCrafting && craftMode === "simple" && (
                     <div style={{ border: "1px solid var(--border-color)", borderRadius: 6, padding: "12px", marginBottom: "12px" }}>

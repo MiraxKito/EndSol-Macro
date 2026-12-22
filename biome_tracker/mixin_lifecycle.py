@@ -1,6 +1,6 @@
 from .base_support import *
 from .coordinates import enable_dpi_awareness
-from .config import normalize_auto_pop_biomes
+from .config import IMAGES_DIR, normalize_auto_pop_biomes
 
 class LifecycleMixin:
     # `detection_running` is a generation-aware property. Background loops
@@ -198,7 +198,7 @@ class LifecycleMixin:
         self._eden_path_pending = False
         self._potion_thread_active = False
         self._fishing_busy = False
-        screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
+        screenshot_dir = str(IMAGES_DIR)
         try:
             if os.path.exists(screenshot_dir):
                 for fname in os.listdir(screenshot_dir):
@@ -280,7 +280,7 @@ class LifecycleMixin:
         self.ping_jester_var            = ConfigVar(self.config, "ping_jester", False)
         self.jester_user_id_var         = ConfigVar(self.config, "jester_user_id", "")
         self.enable_jester_exchange_var = ConfigVar(self.config, "enable_jester_exchange", False)
-        self.jester_exchange_threshold_var = ConfigVar(self.config, "jester_exchange_threshold", "3")
+        self.jester_exchange_threshold_var = ConfigVar(self.config, "jester_exchange_threshold", "1")
         self.ping_rin_var               = ConfigVar(self.config, "ping_rin", False)
         self.rin_user_id_var            = ConfigVar(self.config, "rin_user_id", "")
         self.merchant_extra_slot_var    = ConfigVar(self.config, "merchant_extra_slot", "0")

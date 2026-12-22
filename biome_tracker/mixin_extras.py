@@ -28,6 +28,15 @@ _DAILY_KEEP_DAYS = 14  # prune old day buckets so the JSON store stays small
 _RARE_AURA_THRESHOLD = 100_000  # Legendary and above
 
 
+def _runtime_intervals(value):
+    if not isinstance(value, list):
+        return
+    for interval in value:
+        if (isinstance(interval, list) and len(interval) == 2
+                and all(type(x) is int for x in interval) and 0 <= interval[0] < interval[1]):
+            yield interval
+
+
 def detection_rows(entries, key, *, now=None):
     """One UTC day for /stats and daily reports, or a rolling day at stop."""
     counts = Counter()
@@ -122,6 +131,20 @@ class ExtrasMixin:
             entry["playtime_seconds"] = 0
         return entry
 
+    def daily_activity_history(self, now=None):
+        today = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+        days = self._daily_load().get("days", {})
+        history = []
+        for i in range(_DAILY_KEEP_DAYS):
+            date = (today - timedelta(days=i)).isoformat()
+            entry = days.get(date)
+            if not isinstance(entry, dict):
+                continue
+            counts = {key: value for key in (*_DAILY_KEYS, "playtime_seconds")
+                      if type(value := entry.get(key)) is int and value >= 0}
+            history.append({"date": date, **counts})
+        return history
+
     def _daily_prune(self, payload):
         days = payload.get("days")
         if not isinstance(days, dict):
@@ -162,78 +185,101 @@ class ExtrasMixin:
         """Record one event into the persistent daily stats store."""
         self._daily_add(key, n, name=name, at=at)
 
-    def _flush_daily_fish(self):
-        """Move the fishing session counter delta into the daily store."""
-        try:
-            state = getattr(self, "_fishing_runtime_state", None) or {}
-            current_fish = int(state.get("fish_caught_count", 0) or 0)
-            last_fish = int(getattr(self, "_daily_last_fish", 0) or 0)
-            self._daily_last_fish = current_fish
-            delta = current_fish - last_fish
-            if delta > 0:
-                self._daily_add("fish", delta)
-        except Exception:
-            pass
+    def _daily_begin_runtime(self):
+        with _DAILY_LOCK:
+            self._daily_runtime_stamp = (time.time(), time.monotonic())
+            self._daily_run_seconds = 0
 
     def _flush_daily_playtime(self):
-        """Accumulate real macro runtime into today's daily stats entry."""
-        try:
-            stamp = getattr(self, "_daily_play_stamp", None)
-            now = time.time()
-            self._daily_play_stamp = now
-            if not stamp:
+        """Checkpoint the live cycle without counting time between runs."""
+        with _DAILY_LOCK:
+            stamp = getattr(self, "_daily_runtime_stamp", None)
+            if stamp is None:
                 return
-            delta = int(now - stamp)
-            if delta <= 0:
+            wall, mono = time.time(), time.monotonic()
+            self._daily_runtime_stamp = (wall, mono)
+            delta = mono - stamp[1]
+            # A suspended laptop or a wall-clock jump isn't verified runtime.
+            if delta < 0 or delta > 60 or abs((wall - stamp[0]) - delta) > 3:
                 return
-            with _DAILY_LOCK:
-                payload = self._daily_load()
-                entry = self._daily_entry(payload, self._daily_day_key())
-                entry["playtime_seconds"] = int(entry.get("playtime_seconds", 0) or 0) + delta
-                self._daily_prune(payload)
-                self._daily_save(payload)
-        except Exception:
-            pass
+            start, end = int(stamp[0]), int(wall)
+            if end <= start:
+                return
+            payload = self._daily_load()
+            if "runtime_tracked_since" not in payload:
+                payload["runtime_tracked_since"] = start
+            cutoff = end - 86400
+            intervals = payload.get("runtime_intervals")
+            intervals = [
+                [max(cutoff, a), b] for a, b in _runtime_intervals(intervals)
+                if cutoff < b <= end
+            ]
+            if intervals and intervals[-1][1] == start:
+                intervals[-1][1] = end
+            else:
+                intervals.append([start, end])
+            payload["runtime_intervals"] = intervals
+            self._daily_run_seconds += end - start
+            while start < end:
+                boundary = min(end, (start // 86400 + 1) * 86400)
+                day = datetime.fromtimestamp(start, timezone.utc)
+                entry = self._daily_entry(payload, self._daily_day_key(day))
+                entry["playtime_seconds"] = int(entry.get("playtime_seconds", 0) or 0) + boundary - start
+                start = boundary
+            self._daily_prune(payload)
+            self._daily_save(payload)
 
-    # ── daily stats webhook ─────────────────────────────────────────────
+    def _daily_stop_runtime(self):
+        with _DAILY_LOCK:
+            self._flush_daily_playtime()
+            self._daily_runtime_stamp = None
+            self._daily_run_seconds, session = 0, getattr(self, "_daily_run_seconds", 0)
+            end = int(time.time())
+            payload = self._daily_load()
+            cutoff = end - 86400
+            intervals = sorted(
+                (max(cutoff, a), min(end, b)) for a, b in _runtime_intervals(payload.get("runtime_intervals"))
+                if a < end and b > cutoff
+            )
+            previous_end = cutoff
+            total = 0
+            for a, b in intervals:
+                total += max(0, b - max(a, previous_end))
+                previous_end = max(previous_end, b)
+            tracked_since = payload.get("runtime_tracked_since")
+            partial = type(tracked_since) is not int or tracked_since > cutoff
+            return total, session, partial
+
+    # Daily stats reporting uses the existing 00:00 UTC reset.
     def start_daily_stats_loop(self):
-        if getattr(self, "_daily_stats_thread", None) and self._daily_stats_thread.is_alive():
-            return
-        self._daily_play_stamp = time.time()
-        self._daily_stats_thread = threading.Thread(
-            target=self._daily_stats_loop, name="Daily Stats", daemon=True
-        )
-        self._daily_stats_thread.start()
-
-    def _daily_stats_loop(self):
-        while getattr(self, "detection_running", False):
+        generation = getattr(self, "_detection_gen", None)
+        while self.detection_running and generation == getattr(self, "_detection_gen", None):
             try:
-                self._flush_daily_playtime()
-                self._flush_daily_fish()
+                with _DAILY_LOCK:
+                    if not self.detection_running or generation != getattr(self, "_detection_gen", None):
+                        return
+                    self._flush_daily_playtime()
                 if self.config.get("daily_stats_webhook", False):
                     now_utc = datetime.now(timezone.utc)
                     day_key = self._daily_day_key(now_utc)
-                    # Send once inside the first hour after the 00:00 UTC
-                    # reset (= 03:00 MSK). The summary always covers the
-                    # day that just finished, not the running session.
                     if now_utc.hour == 0 and getattr(self, "_daily_stats_sent_day", None) != day_key:
                         self._daily_stats_sent_day = day_key
                         self.send_daily_stats_webhook()
             except Exception as e:
                 self.error_logging(e, "daily stats loop")
-            time.sleep(20)
-        # Macro stopped — flush the remaining runtime and fish counters.
-        try:
-            self._flush_daily_playtime()
-            self._flush_daily_fish()
-        except Exception:
-            pass
+            # Leave within a second on stop instead of holding a stale worker
+            # over into the next Start.
+            for _ in range(20):
+                if not self.detection_running or generation != getattr(self, "_detection_gen", None):
+                    return
+                time.sleep(1)
 
     def send_daily_stats_webhook(self):
         """Send the summary of the last completed stats day (00:00 UTC)."""
+        from .mixin_webhook import corner_webhook_title
+
         try:
             self._flush_daily_playtime()
-            self._flush_daily_fish()
         except Exception:
             pass
         day_key = self._daily_day_key(datetime.now(timezone.utc) - timedelta(days=1))
@@ -258,7 +304,7 @@ class ExtrasMixin:
         if uname:
             lines.insert(1, f"**Player:** {uname} (main window)")
         embed = {
-            "title": "EndSol Macro — daily summary",
+            "title": corner_webhook_title("EndSol Macro — daily summary"),
             "fields": _detection_fields([entry]),
             "description": "\n".join(lines),
             "color": 0x7C5BF5,

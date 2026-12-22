@@ -3,12 +3,28 @@ from .biome_icons import BIOME_ICON_FILES, MACRO_FOOTER_ICON_URL, biome_icon_url
 from .config import is_discord_webhook_url, parse_webhook_urls
 from .aura_alerts import aura_alert, listed, rarity_number as _parse_rarity_value
 from pathlib import Path
+from collections import deque
+from .activity_quota import ActivityRun, activity_payload
 
 CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
+_CHANNEL_LOOKUP_LOCK = threading.Lock()
+_STATUS_OUTBOX_LOCK = threading.Lock()
 # SINGULARITY and THE RADIANT FOREST are rare biomes but keep their webhook
 # embed fully configurable (Message/None + custom text + custom ping) instead
 # of forcing the special rare-biome embed like GLITCHED/DREAMSPACE/CYBERSPACE.
 WEBHOOK_SPECIAL_MESSAGE_BIOMES = set(special_message_biomes) - {"SINGULARITY", "THE RADIANT FOREST"}
+
+
+def corner_webhook_title(title, *, max_length=None):
+    if not isinstance(title, str) or not title.strip() or title.strip().startswith("⌜ ") and title.strip().endswith(" ⌟"):
+        return title
+    styled = f"⌜ {title} ⌟"
+    return title if max_length is not None and len(styled) > max_length else styled
+
+
+def corner_webhook_heading(description):
+    return re.sub(r"(?m)^(> ## )([^\r\n]+)", lambda match:
+                  match[1] + corner_webhook_title(match[2]), description, count=1)
 
 
 def _delivery(sent=0, total=0):
@@ -241,7 +257,7 @@ class WebhookMixin:
                 return
             icon_url = MACRO_FOOTER_ICON_URL
             embed = {
-                "description": f"> ## {title}",
+                "description": f"> ## {corner_webhook_title(title)}",
                 "color": 0xffffff,
                 "footer": {"text": f"EndSol Macro {current_ver}", "icon_url": icon_url},
                 "timestamp": discord_timestamp()
@@ -273,8 +289,9 @@ class WebhookMixin:
         self._send_screenshot_webhook(screenshot_path, "Remote Screenshot", "remote screenshot",
                                       destinations=destinations, active=active)
 
-    def send_quest_screenshot_webhook(self, screenshot_path):
-        self._send_screenshot_webhook(screenshot_path, "Daily Quests Screenshot", "quest screenshot")
+    def send_quest_screenshot_webhook(self, screenshot_path, *, destinations=None, active=None):
+        self._send_screenshot_webhook(screenshot_path, "Daily Quests Screenshot", "quest screenshot",
+                                      destinations=destinations, active=active)
 
     def send_inventory_screenshot_webhook(self, screenshot_path):
         self._send_screenshot_webhook(screenshot_path, "Periodical Inventory Screenshot", "inventory screenshot")
@@ -311,33 +328,37 @@ class WebhookMixin:
             return ""
 
     def refresh_active_webhook_channels(self, force=False):
-        try:
-            urls = self.get_webhook_list()
-            normalized_urls = [u.strip() for u in urls if isinstance(u, str) and u.strip()]
+        """Use only the current destinations' cache. Sending does not depend on GET."""
+        urls = list(self.get_webhook_list())
+        with _CHANNEL_LOOKUP_LOCK:
+            if urls != getattr(self, "_active_webhook_channel_lookup_urls", None):
+                self._active_webhook_channel_lookup_urls = urls
+                self._active_webhook_channel_mentions = []
+                self._webhook_channel_resolve_time = None
+                self._webhook_channel_resolve_cooldown = 60
+            mentions = list(getattr(self, "_active_webhook_channel_mentions", ()))
+            if not urls:
+                return []
+            worker = getattr(self, "_webhook_lookup_worker", None)
+            if worker and worker.is_alive():
+                return mentions
+            last = getattr(self, "_webhook_channel_resolve_time", None)
+            if not force and last is not None and time.monotonic() - last < self._webhook_channel_resolve_cooldown:
+                return mentions
+            worker = threading.Thread(target=self._resolve_active_webhook_channels, args=(urls,),
+                                      name="WebhookChannels", daemon=True)
+            self._webhook_lookup_worker = worker
+            worker.start()
+            return mentions
 
-            cached_urls = getattr(self, "_active_webhook_channel_lookup_urls", [])
-            cached_mentions = getattr(self, "_active_webhook_channel_mentions", [])
-            last_resolve = getattr(self, "_webhook_channel_resolve_time", 0)
-            cooldown = getattr(self, "_webhook_channel_resolve_cooldown", 60)
-            now = time.time()
-
-            if (
-                not force
-                and isinstance(cached_urls, list)
-                and isinstance(cached_mentions, list)
-                and normalized_urls == cached_urls
-            ):
-                return list(cached_mentions)
-
-            if not force and (now - last_resolve) < cooldown:
-                return list(cached_mentions)
-
+    def _resolve_active_webhook_channels(self, normalized_urls):
+        while normalized_urls:
             mentions = []
-            got_429 = False
+            cooldown = 60
             for webhook_url in normalized_urls:
+                if normalized_urls != self.get_webhook_list():
+                    break
                 try:
-                    # 2s used to time out on most Discord round-trips; 8s +
-                    # one retry survives slow/unstable networks.
                     response = safe_get(webhook_url, timeout=8, retries=1, allow_redirects=False)
                     if response is None:
                         # Network-level failure (no response at all) - log it
@@ -345,14 +366,13 @@ class WebhookMixin:
                         print("Webhook channel lookup skipped: network unreachable.")
                         continue
                     if response.status_code == 429:
-                        got_429 = True
                         retry_after = 120
                         try:
                             data = response.json()
                             retry_after = max(int(float(data.get("retry_after", 120))), 30)
                         except Exception:
                             pass
-                        self._webhook_channel_resolve_cooldown = retry_after
+                        cooldown = retry_after
                         print(f"[Webhook] Rate limited (429), backing off for {retry_after}s")
                         break
                     if not 200 <= response.status_code < 300:
@@ -367,20 +387,21 @@ class WebhookMixin:
                 except Exception as e:
                     print(f"Webhook channel lookup failed ({type(e).__name__}).")
 
-            self._webhook_channel_resolve_time = now
-            if not got_429:
-                self._webhook_channel_resolve_cooldown = 60
-                self._active_webhook_channel_lookup_urls = normalized_urls
+            with _CHANNEL_LOOKUP_LOCK:
+                current = self._active_webhook_channel_lookup_urls
+                if current != normalized_urls:
+                    normalized_urls = current
+                    continue
+                self._webhook_channel_resolve_time = time.monotonic()
+                self._webhook_channel_resolve_cooldown = cooldown
                 self._active_webhook_channel_mentions = mentions
-            return list(getattr(self, "_active_webhook_channel_mentions", []))
-        except Exception:
-            return []
+                break
 
     def _build_active_webhook_channels_field_value(self):
         mentions = self.refresh_active_webhook_channels()
         if not mentions:
             return "- (No webhook channels resolved)"
-        return "\n".join(f"- {mention}" for mention in mentions)
+        return "\n".join(f"- {mention}" for mention in mentions)[:1024]
 
     # Custom embed messages for rare biomes — unique look & feel per biome.
     # The flavour text is written by hand, but the facts that change with
@@ -925,7 +946,7 @@ class WebhookMixin:
         if len(description) > 4000:
             suffix = f"\n\n{join_section}" if join_section else ""
             description = description[:4000 - len(suffix)].rstrip() + suffix
-        return {"description": description, "color": int(embed_color or 0) & 0xFFFFFF, "content": content}
+        return {"description": corner_webhook_heading(description), "color": int(embed_color or 0) & 0xFFFFFF, "content": content}
 
     def _post_alert_embed(self, url, content, embed, label, attachments=()):
         with_files = dict(embed)
@@ -948,6 +969,7 @@ class WebhookMixin:
                 with_files[field] = {"url": f"attachment://{filename}"}
 
         payload = {"content": content, "embeds": [embed], "allowed_mentions": webhook_allowed_mentions(content)}
+        posted_at = time.monotonic()
         if files:
             multipart = {**payload, "embeds": [with_files]}
             response = safe_post(url, data={"payload_json": json.dumps(multipart)}, files=files, timeout=15)
@@ -957,10 +979,12 @@ class WebhookMixin:
         else:
             response = safe_post(url, json=payload, timeout=10)
 
+        self._record_webhook_delivery(response)
         if response is None:
             self.append_log(f"Delivery unconfirmed for {label}")
         elif 200 <= response.status_code < 300:
-            self.append_log(f"Sent {label} to webhook")
+            elapsed_ms = round((time.monotonic() - posted_at) * 1000)
+            self.append_log(f"[Webhook] Sent {label} to webhook ({elapsed_ms} ms)")
         else:
             self.append_log(f"Webhook rejected for {label}: HTTP {response.status_code}")
         return response.status_code if response is not None else None
@@ -1019,7 +1043,8 @@ class WebhookMixin:
                 status = self._post_alert_embed(webhook_url, built["content"], alert, label, attachments) if alert else 400
                 if rare_start and status == 400:
                     link = webhook_join_link(self.config, webhook_url, self.config.get("private_server_link"), rare_biome=True)
-                    description = f"**Rare biome started: {biome_display_name(biome)}**"
+                    title = f"Rare biome started: {biome_display_name(biome)}"
+                    description = f"**{corner_webhook_title(title)}**"
                     if link:
                         description += f"\n[Join Server]({link})"
                     content = biome_webhook_content(self.config, biome, event_type, message_type)
@@ -1035,12 +1060,6 @@ class WebhookMixin:
         if not urls:
             self.append_log("Webhook URL is missing/not included in the config")
             return
-        merchant_thumbnails = {
-            "Mari": "https://i.postimg.cc/RZh2pw0j/mari.png",
-            "Jester": "https://i.postimg.cc/7PBVsdTq/jester.png",
-            "Rin": "https://i.postimg.cc/j5n9B6Km/rin.png"
-        }
-        
         # merchant_counts is incremented in Merchant_Handler (mixin_actions.py)
         if hasattr(self, "on_stats_update") and callable(self.on_stats_update):
             try:
@@ -1065,9 +1084,8 @@ class WebhookMixin:
         icon_url = MACRO_FOOTER_ICON_URL
         current_utc_time = discord_timestamp()
         embed = {
-            "description": f"> ## {merchant_name} has arrived!",
+            "description": f"> ## {corner_webhook_title(f'{merchant_name} has arrived!')}",
             "color": 11753 if merchant_name == "Mari" else (16752955 if merchant_name == "Rin" else 8595632),
-            "thumbnail": {"url": merchant_thumbnails.get(merchant_name, "")},
             "timestamp": current_utc_time,
             "fields": [
                 {"name": "Detection Source", "value": source.upper()}
@@ -1077,8 +1095,8 @@ class WebhookMixin:
                 "icon_url": icon_url
             }
         }
-        image = screenshot_path
-        if screenshot is not None:
+        image = screenshot_path if source == "teleporter" else None
+        if source == "teleporter" and screenshot is not None:
             try:
                 from io import BytesIO
                 buffer = BytesIO()
@@ -1189,7 +1207,7 @@ class WebhookMixin:
                 description = f"> ## ✨ Aura equipped: {aura_name}\n{unknown_source_line}"
         return {
             "title": "⭐ Aura Detection ⭐",
-            "description": description,
+            "description": corner_webhook_heading(description),
             "color": color,
             "rarity_value": rarity_value,
         }
@@ -1224,25 +1242,115 @@ class WebhookMixin:
             except Exception as error:
                 self.append_log(f"Could not send aura {aura_name}: {type(error).__name__}")
 
-    def send_webhook_status_async(self, status, color=None):
-        """Status embed on a worker thread.
+    def _activity_open(self, generation):
+        if self.config.get("activity_quota_webhook") is not True:
+            return
+        urls = self.get_webhook_list()
+        if not urls:
+            return
+        with self.lock:
+            if not self.detection_running or generation != self._detection_gen:
+                return
+            run = ActivityRun(urls[0], generation, time.monotonic())
+            self._activity_run = run
+            self._queue_status((run.destination,), activity_payload(run, "Active"), 3)
+        return run
 
-        Used on latency-sensitive paths (cycle start, offline parking) where a
-        webhook must never hold up the macro: a dead line used to block Start
-        for the whole retry budget of every configured URL.
-        """
-        def _run():
+    def _activity_loop(self, run):
+        while not run.done.wait(5):
+            if (self.config.get("activity_quota_webhook") is not True
+                    or run.destination not in self.get_webhook_list()):
+                run.done.set()
+                return
+            ready = bool(self._find_roblox_hwnds()) and self._game_ready_for_actions()
+            with self.lock:
+                if (run.done.is_set() or not self.detection_running
+                        or run.generation != self._detection_gen):
+                    return
+                if run.sample(time.monotonic(), ready):
+                    self._queue_status((run.destination,), activity_payload(run, "Active"), 3)
+
+    def _activity_finish(self):
+        run = getattr(self, "_activity_run", None)
+        self._activity_run = None
+        if run is None or run.done.is_set():
+            return
+        run.done.set()
+        if (self.config.get("activity_quota_webhook") is not True
+                or run.destination not in self.get_webhook_list()):
+            return
+        interrupted = getattr(self, "_activity_app_exiting", False)
+        payload = activity_payload(run, "Interrupted" if interrupted else "Stopped")
+        if not interrupted:
+            self._queue_status((run.destination,), payload, 3)
+            return
+        # A slow alert to a different channel must not hold up the exit signal.
+        sender = threading.Thread(target=self._post_status, args=((run.destination,), payload, 3),
+                                  name="ActivityExit", daemon=True)
+        self._activity_exit_sender = sender
+        sender.start()
+
+    def _record_webhook_delivery(self, response):
+        code = response.status_code if response is not None else None
+        self._last_webhook_result = (time.time(), code)
+
+    def _post_status(self, urls, payload, timeout):
+        sent = 0
+        quota_signal = any(embed.get("title") == "EndSol Activity v1" for embed in payload.get("embeds", ()))
+        for url in urls:
             try:
-                self.send_webhook_status(status, color=color)
+                if quota_signal and self.config.get("activity_quota_webhook") is not True:
+                    continue
+                if url not in self.get_webhook_list():
+                    continue
+                response = safe_post(url, json=payload, timeout=timeout)
+                self._record_webhook_delivery(response)
+                if response is not None and 200 <= response.status_code < 300:
+                    sent += 1
+                    continue
+                problem = f"HTTP {response.status_code}" if response is not None else "no response from Discord"
+            except Exception as error:
+                problem = type(error).__name__
+            try:
+                self.append_log(f"Failed to send webhook status: {problem}")
             except Exception:
                 pass
+        return _delivery(sent, len(urls))
 
-        try:
-            threading.Thread(target=_run, name="StatusWebhook", daemon=True).start()
-        except Exception:
-            pass
+    def _queue_status(self, urls, payload, timeout):
+        # Keep Start, Stop and a quick restart in that order. Snapshot times
+        # and recipients now, not after a slow previous request completes.
+        with _STATUS_OUTBOX_LOCK:
+            outbox = self.__dict__.setdefault("_status_outbox", deque())
+            if len(outbox) >= 64:
+                self.append_log("[Webhook] Status queue is full. Skipped this update.")
+                return
+            outbox.append((tuple(urls), payload, timeout))
+            worker = getattr(self, "_status_sender", None)
+            if worker and worker.is_alive():
+                return
+            self._status_sender = threading.Thread(target=self._send_status_queue, name="StatusWebhook", daemon=True)
+            self._status_sender.start()
 
-    def send_webhook_status(self, status, color=None):
+    def _send_status_queue(self):
+        while True:
+            with _STATUS_OUTBOX_LOCK:
+                if not self._status_outbox:
+                    self._status_sender = None
+                    return
+                batch = self._status_outbox.popleft()
+            try:
+                self._post_status(*batch)
+            except Exception as error:
+                try:
+                    self.error_logging(error, "Status webhook")
+                except Exception:
+                    pass
+
+    def send_webhook_status_async(self, status, color=None):
+        self.send_webhook_status(status, color=color, _background=True)
+
+    def send_webhook_status(self, status, color=None, *, _background=False):
         sent = 0
         urls = []
         try:
@@ -1265,7 +1373,7 @@ class WebhookMixin:
                 })
             current_utc_time = discord_timestamp()
             embeds = [{
-                "title": "== 🌟 Macro Status 🌟 ==",
+                "title": corner_webhook_title("== 🌟 Macro Status 🌟 =="),
                 "description": f"> ## {status}",
                 "color": embed_color,
                 "timestamp": current_utc_time,
@@ -1275,32 +1383,28 @@ class WebhookMixin:
                 },
                 "fields": fields
             }]
-            for webhook_url in urls:
-                try:
-                    response = safe_post(webhook_url, json={"embeds": embeds, "allowed_mentions": {"parse": []}}, timeout=8)
-                    if response is None:
-                        self.append_log("Failed to send webhook status: no response from Discord")
-                    elif 200 <= response.status_code < 300:
-                        sent += 1
-                    else:
-                        self.append_log(f"Failed to send webhook status: HTTP {response.status_code}")
-                except Exception as e:
-                    self.append_log(f"Failed to send webhook status: {type(e).__name__}")
+            payload = {"embeds": embeds, "allowed_mentions": {"parse": []}}
+            if _background:
+                self._queue_status(urls, payload, 8)
+            else:
+                return self._post_status(urls, payload, 8)
         except Exception as e:
             self.error_logging(e, "Error in webhook_status")
         return _delivery(sent, len(urls))
 
-    def send_macro_summary(self, last24h_seconds, reason_text="Macro stopped!"):
+    def send_macro_summary(self, last24h_seconds, reason_text="Macro stopped!", *,
+                           session_seconds=None, partial=False, _background=False):
         try:
             last24h_str = self.format_seconds_to_hhmmss(min(int(last24h_seconds), 86400))
-            session_str = self.format_seconds_to_hhmmss(int(self.current_session))
+            session_str = self.format_seconds_to_hhmmss(int(self.current_session if session_seconds is None else session_seconds))
+            tracking_note = " (since runtime tracking began)" if partial else ""
             urls = self.get_webhook_list()
             if not urls:
                 return
             icon_url = MACRO_FOOTER_ICON_URL
             current_utc_time = discord_timestamp()
             embed = {
-                "title": "== 🌟 Macro Status 🌟 ==",
+                "title": corner_webhook_title("== 🌟 Macro Status 🌟 =="),
                 "description": f"> ## {reason_text} Here is your session summary:",
                 "color": 0xff0000,
                 "timestamp": current_utc_time,
@@ -1311,7 +1415,7 @@ class WebhookMixin:
                 "fields": [
                     {
                         "name": "Session Times:",
-                        "value": f"- in the last 24 hours: {last24h_str}\n- in this session: {session_str}",
+                        "value": f"- in the last 24 hours: {last24h_str}{tracking_note}\n- in this session: {session_str}",
                         "inline": False
                     }
                 ]
@@ -1319,11 +1423,10 @@ class WebhookMixin:
             if hasattr(self, "_recent_detection_fields"):
                 embed["fields"].extend(self._recent_detection_fields())
             payload = {"embeds": [embed], "allowed_mentions": {"parse": []}}
-            for webhook_url in urls:
-                try:
-                    safe_post(webhook_url, json=payload, timeout=5)
-                except Exception:
-                    pass
+            if _background:
+                self._queue_status(urls, payload, 5)
+            else:
+                self._post_status(urls, payload, 5)
         except Exception as e:
             self.error_logging(e, "Error in send_macro_summary")
 
@@ -1339,7 +1442,7 @@ class WebhookMixin:
             mentions = webhook_allowed_mentions(content)
 
             embed = {
-                "description": f"> ## The Devourer of the Void is here...",
+                "description": f"> ## {corner_webhook_title('The Devourer of the Void is here...')}",
                 "color": 0x2f3136,
                 "timestamp": current_utc_time,
                 "thumbnail": {"url": eden_thumbnail},

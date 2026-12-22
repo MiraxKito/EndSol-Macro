@@ -1,4 +1,9 @@
 export const RU_PANEL: Record<string, string> = {
+    "Could not save this setting. Check free disk space and access to the EndSol folder, then try the change again.": "Не удалось сохранить настройку. Проверьте свободное место и доступ к папке EndSol, затем повторите изменение.",
+    "Loading track…": "Загрузка трека…",
+    "This track could not be loaded. Check your connection and press Play to retry.": "Трек не загрузился. Проверьте интернет и нажмите «Воспроизвести», чтобы повторить.",
+    "This track could not be played. Press Play to retry.": "Трек не воспроизводится. Нажмите «Воспроизвести» ещё раз.",
+    "No tracks yet. Use the ＋ button in Sol's Book to add one.": "Треков пока нет. Добавьте их кнопкой ＋ в Sol's Book.",
     "Fish in place": "Рыбалка на месте",
     "Choose how to fish before you start the macro.": "Выберите режим рыбалки перед запуском макроса.",
     "Only cast, reel in and close the result. Routes, selling, Remote Control, webhooks and all other automation stay off.": "Только заброс, вылов и закрытие результата. Маршруты, продажа, управление через Discord, вебхуки и все остальные действия отключены.",

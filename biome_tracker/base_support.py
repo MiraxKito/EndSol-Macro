@@ -24,7 +24,7 @@ else:
     import pygetwindow as gw
 kb = keyboard
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.1.9")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.2.0")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -38,7 +38,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.1.9")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.2.0")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -125,7 +125,7 @@ def biome_label_from_presence(line: str) -> str:
 # accounts was detected). The tolerant check also accepts any process whose
 # exe name or full path contains 'roblox', excluding non-client helpers.
 ROBLOX_EXE_NAMES = {"robloxplayerbeta.exe", "windows10universal.exe"}
-ROBLOX_NONCLIENT_HINTS = ("crashhandler", "launcher", "studio",
+ROBLOX_NONCLIENT_HINTS = ("crashhandler", "launcher", "studio", "installer", "bootstrapper",
                           "multiplerobloxinstances", "multipleinstances")
 
 
@@ -146,7 +146,10 @@ def is_roblox_process(info: dict) -> bool:
     exe = str(info.get("exe") or "").casefold()
     if name in ROBLOX_EXE_NAMES:
         return True
-    if any(hint in name or hint in exe for hint in ROBLOX_NONCLIENT_HINTS):
+    image = os.path.basename(exe)
+    if any(hint in name or hint in image for hint in ROBLOX_NONCLIENT_HINTS):
+        return False
+    if name.removesuffix(".exe") in {"bloxstrap", "corestrap", "fishstrap", "froststrap"}:
         return False
     if exe:
         if re.search(r"roblox[^\\/]*[\\/]versions[\\/]", exe):
@@ -206,16 +209,17 @@ def roblox_top_windows() -> list[dict]:
 
         win32gui.EnumWindows(visit, None)
         for pid, wins in by_pid.items():
-            name = ""
             try:
-                name = str(psutil.Process(pid).name() or "")
-            except Exception:
+                proc = psutil.Process(pid)
+                name = str(proc.name() or "")
+            except (psutil.Error, OSError):
                 continue
-            exe = ""
             try:
-                exe = str(psutil.Process(pid).exe() or "")
-            except Exception:
+                exe = str(proc.exe() or "")
+            except (psutil.AccessDenied, OSError):
                 exe = ""
+            except psutil.Error:
+                continue
             if not is_roblox_process({"name": name, "exe": exe}):
                 continue
             for w in wins:
@@ -388,8 +392,10 @@ def ensure_english_layout_silent() -> bool:
     return bool(switch_to_english_layout()["ok"])
 
 
-def send_game_text(text, *, paste=False):
+def send_game_text(text, *, paste=False, ready=None, whole=False):
     text = str(text)
+    if ready and not ready():
+        return False
     if sys.platform == "linux":
         return autoit.send(text, 1)
     active = get_active_keyboard_lcid()
@@ -402,10 +408,24 @@ def send_game_text(text, *, paste=False):
                 win32clipboard.SetClipboardText(text, win32clipboard.CF_UNICODETEXT)
             finally:
                 win32clipboard.CloseClipboard()
-            autoit.send("^v")
-            return
+            if ready and not ready():
+                return False
+            if autoit.send("^v") is False:
+                return False
+            return ready() if ready else None
         except Exception:
-            pass
+            if ready:
+                return False
+    if whole:
+        if (ready and not ready()) or autoit.send(text, 1) is False:
+            return False
+        return ready() if ready else True
+    if ready:
+        for char in text:
+            if not ready() or autoit.send(char, 1) is False:
+                return False
+            time.sleep(0.025)
+        return ready()
     autoit.send(text)
 
 
@@ -447,7 +467,7 @@ _SHARED_SESSION = _build_session()
 _WEBHOOK_SESSION = requests.Session()
 _WEBHOOK_SESSION.headers.update({"User-Agent": _USER_AGENT})
 _webhook_adapter = HTTPAdapter(max_retries=Retry(
-    total=1, connect=1, read=0, status=0, redirect=0, other=0,
+    total=0, connect=0, read=0, status=0, redirect=0, other=0,
     respect_retry_after_header=False,
 ))
 _WEBHOOK_SESSION.mount("https://", _webhook_adapter)
@@ -477,9 +497,7 @@ def safe_request(
     Returns the Response on success, or None if every attempt failed.
     Callers should treat None as "feature unavailable" rather than crashing.
     """
-    # While Discord is unreachable there is no point in paying a connection
-    # timeout for every queued embed: the first failure opens a short breaker
-    # (see _note_discord_down) and the rest return instantly.
+    # A channel-name lookup is optional. Its failures must never mute outgoing alerts.
     if _is_discord_url(url) and not discord_send_allowed():
         return None
     last_err = None
@@ -544,26 +562,84 @@ def safe_get(url: str, **kwargs) -> "requests.Response | None":
     return safe_request("GET", url, **kwargs)
 
 
+_WEBHOOK_SLOTS = threading.BoundedSemaphore(8)
+
+
+def _request_with_deadline(dispatch, timeout, slots, name):
+    """Bound the caller's wait even when Windows is stuck resolving a host."""
+    budget = max(0.01, float(timeout))
+    if not slots.acquire(blocking=False):
+        raise requests.exceptions.Timeout(f"All {name} workers are busy")
+    deadline = time.monotonic() + budget
+    finished = threading.Event()
+    lock = threading.Lock()
+    reply = []
+    abandoned = False
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0 or abandoned:
+            raise requests.exceptions.Timeout(f"{name} expired before dispatch")
+        return seconds
+
+    def send():
+        try:
+            result = dispatch(remaining)
+        except Exception as exc:
+            result = exc
+        finally:
+            slots.release()
+        with lock:
+            if not abandoned:
+                reply.append(result)
+                finished.set()
+                return
+        if hasattr(result, "close"):
+            result.close()
+
+    try:
+        threading.Thread(target=send, name=name, daemon=True).start()
+    except Exception:
+        slots.release()
+        raise
+    finished.wait(budget)
+    with lock:
+        if not reply:
+            abandoned = True
+            # The server may already have the event. Never replay it on a timeout.
+            raise requests.exceptions.Timeout(f"{name} deadline exceeded")
+        result = reply[0]
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def _send_webhook_once(request, timeout):
+    def dispatch(remaining):
+        settings = _WEBHOOK_SESSION.merge_environment_settings(request.url, {}, None, None, None)
+        return _WEBHOOK_SESSION.send(request, timeout=remaining(), allow_redirects=False, **settings)
+    return _request_with_deadline(dispatch, timeout, _WEBHOOK_SLOTS, "WebhookPost")
+
+
 def safe_post(url: str, *, timeout: float = _DEFAULT_TIMEOUT, **kwargs) -> "requests.Response | None":
     """Send a webhook without replaying a POST that may have been accepted."""
     from urllib.parse import urlsplit
 
     try:
         parts = urlsplit(url)
-        hostname = parts.hostname
-    except ValueError:
+    except (ValueError, TypeError):
         print("[Webhook] Invalid URL.")
         return None
-    discord = hostname in {"discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"}
-    if discord and not discord_send_allowed():
+    discord = _is_discord_url(url)
+    destination = hashlib.sha256(parts.path.encode()).digest() if discord else None
+    if discord and not discord_send_allowed(destination):
         return None
     if parts.scheme == "https" and parts.netloc.lower() == "discordapp.com":
         url = parts._replace(netloc="discord.com").geturl()
 
     try:
         request = _WEBHOOK_SESSION.prepare_request(requests.Request("POST", url, **kwargs))
-        settings = _WEBHOOK_SESSION.merge_environment_settings(request.url, {}, None, None, None)
-        response = _WEBHOOK_SESSION.send(request, timeout=timeout, allow_redirects=False, **settings)
+        response = _send_webhook_once(request, timeout)
         if discord and response.status_code == 429:
             retry_after = response.headers.get("Retry-After")
             if retry_after is None:
@@ -578,71 +654,59 @@ def safe_post(url: str, *, timeout: float = _DEFAULT_TIMEOUT, **kwargs) -> "requ
             if 0 <= wait <= 10:
                 response.close()
                 time.sleep(wait)
-                response = _WEBHOOK_SESSION.send(request, timeout=timeout, allow_redirects=False, **settings)
+                response = _send_webhook_once(request, timeout)
         if discord:
-            _note_discord_ok()
+            _note_discord_ok(destination)
         if 300 <= response.status_code < 400:
             print("[Webhook] Redirect refused.")
             response.close()
             return None
         return response
     except requests.exceptions.RequestException as error:
-        if discord and isinstance(error, requests.exceptions.ConnectionError):
-            _note_discord_down()
+        if discord and isinstance(error, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+            _note_discord_down(destination)
         print(f"[Webhook] Delivery not confirmed ({type(error).__name__}).")
         return None
 
 
-# ━━━ Discord breaker ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# A dead line used to produce a burst of 8-15 s webhook timeouts (the log for
-# 2026-11-02 shows send after send failing while every reconnect attempt also
-# waited on the network). After the first transport failure all Discord sends
-# are skipped for DISCORD_PAUSE_SECONDS, so neither the macro loop nor the UI
-# thread is held hostage by a webhook that cannot go anywhere.
+# A slow webhook must not silence another channel or the start/stop notifier.
 _DISCORD_PAUSE_LOCK = threading.Lock()
-_DISCORD_PAUSE = {"until": 0.0, "logged": False}
+_DISCORD_PAUSE = {}
 DISCORD_PAUSE_SECONDS = 45.0
 
 
 def _is_discord_url(url: str) -> bool:
+    from urllib.parse import urlsplit
     try:
-        low = str(url).lower()
-        return "discord.com" in low or "discordapp.com" in low
-    except Exception:
+        return urlsplit(url).hostname in {"discord.com", "discordapp.com", "canary.discord.com", "ptb.discord.com"}
+    except (ValueError, TypeError):
         return False
 
 
-def discord_send_allowed() -> bool:
-    """False while the breaker is open (the line just failed)."""
+def discord_send_allowed(destination=None) -> bool:
     with _DISCORD_PAUSE_LOCK:
-        return time.time() >= _DISCORD_PAUSE["until"]
+        return time.monotonic() >= _DISCORD_PAUSE.get(destination, 0.0)
 
 
-def _note_discord_ok() -> None:
+def _note_discord_ok(destination=None) -> None:
     with _DISCORD_PAUSE_LOCK:
-        _DISCORD_PAUSE["until"] = 0.0
-        _DISCORD_PAUSE["logged"] = False
+        _DISCORD_PAUSE.pop(destination, None)
 
 
-def _note_discord_down() -> None:
+def _note_discord_down(destination=None) -> None:
+    now = time.monotonic()
     with _DISCORD_PAUSE_LOCK:
-        _DISCORD_PAUSE["until"] = time.time() + DISCORD_PAUSE_SECONDS
-        first = not _DISCORD_PAUSE["logged"]
-        _DISCORD_PAUSE["logged"] = True
-    if first:
-        try:
-            import sys as _sys
-            print(
-                "[Webhook] Discord is unreachable — sends paused until the line returns.",
-                file=_sys.stderr,
-            )
-        except Exception:
-            pass
+        for key in [key for key, until in _DISCORD_PAUSE.items() if until <= now]:
+            del _DISCORD_PAUSE[key]
+        _DISCORD_PAUSE[destination] = now + (DISCORD_PAUSE_SECONDS if destination is None else 10.0)
+    if destination is not None:
+        print("[Webhook] No reply. Pausing this destination for 10 seconds.")
 
 
 def reset_discord_breaker() -> None:
-    """Called once the offline watcher sees a healthy line again."""
-    _note_discord_ok()
+    """A healthy connection is back; allow every channel to send again."""
+    with _DISCORD_PAUSE_LOCK:
+        _DISCORD_PAUSE.clear()
 
 
 # ━━━ Header network indicator ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -851,6 +915,9 @@ NETWORK_PROBE_HOSTS = [
 
 
 _PROBE_LOCAL = threading.local()
+# DNS and Windows proxy discovery aren't subject to requests' timeout.
+# Don't block the caller or pile up threads on a sustained outage.
+_PROBE_SLOTS = threading.BoundedSemaphore(12)
 
 
 def _probe_session():
@@ -877,7 +944,7 @@ def _probe_host(url: str, timeout: float = 6.0) -> bool:
     timeout does not. stream=True closes before the body is downloaded.
     """
     try:
-        r = _probe_session().get(url, timeout=timeout, verify=True, stream=True)
+        r = _probe_session().get(url, timeout=timeout, verify=True, stream=True, allow_redirects=False)
         try:
             r.close()
         except Exception:
@@ -892,17 +959,38 @@ def network_quality(hosts: list = None, timeout: float = 6.0) -> dict:
 
     The hosts are probed in parallel, so a dead line costs one timeout per
     round instead of one timeout per host."""
-    hosts = list(hosts or NETWORK_PROBE_HOSTS)
-    results = {}
-    if hosts:
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=len(hosts), thread_name_prefix="NetProbe") as pool:
-            futures = {pool.submit(_probe_host, h, timeout): h for h in hosts}
-            for future, host in futures.items():
-                try:
-                    results[host] = bool(future.result())
-                except Exception:
-                    results[host] = False
+    from queue import Empty, Queue
+
+    hosts = list(dict.fromkeys(hosts or NETWORK_PROBE_HOSTS))
+    results = dict.fromkeys(hosts, False)
+    replies = Queue()
+    timeout = max(0.01, float(timeout))
+    deadline = time.monotonic() + timeout
+
+    def probe(host):
+        try:
+            ok = bool(_probe_host(host, timeout))
+        except Exception:
+            ok = False
+        finally:
+            _PROBE_SLOTS.release()
+        replies.put((host, ok))
+
+    pending = 0
+    for host in hosts:
+        if not _PROBE_SLOTS.acquire(blocking=False):
+            break
+        try:
+            threading.Thread(target=probe, args=(host,), name="NetProbe", daemon=True).start()
+            pending += 1
+        except RuntimeError:
+            _PROBE_SLOTS.release()
+    for _ in range(pending):
+        try:
+            host, ok = replies.get(timeout=max(0.0, deadline - time.monotonic()))
+        except Empty:
+            break
+        results[host] = ok
     roblox = [h for h in hosts if "roblox.com" in h]
     return {
         "hosts": results,
@@ -914,7 +1002,7 @@ def network_quality(hosts: list = None, timeout: float = 6.0) -> dict:
 
 def is_network_available(hosts: list = None, *, rounds: int = 1, delay: float = 2.0,
                          require_roblox: bool = False, min_hosts: int = 1,
-                         timeout: float = 6.0) -> bool:
+                         timeout: float = 6.0, cancel_event=None) -> bool:
     """Connectivity check that can require several good rounds in a row.
 
     One successful probe is not stability: a flapping line answers and dies
@@ -924,13 +1012,18 @@ def is_network_available(hosts: list = None, *, rounds: int = 1, delay: float = 
     rounds = max(1, int(rounds))
     min_hosts = max(1, int(min_hosts))
     for i in range(rounds):
+        if cancel_event is not None and cancel_event.is_set():
+            return False
         quality = network_quality(hosts, timeout=timeout)
         if quality["ok_count"] < min_hosts:
             return False
         if require_roblox and not quality["roblox_ok"]:
             return False
         if i + 1 < rounds and delay > 0:
-            time.sleep(delay)
+            if cancel_event is None:
+                time.sleep(delay)
+            elif cancel_event.wait(delay):
+                return False
     return True
 
 # ── Biome category classification (based on Sol's RNG wiki data) ──
@@ -1094,12 +1187,14 @@ def fuzzy_correct_item_name(text, mapping, threshold=0.6):
     return text
 
 class SnippingWidget:
-    def __init__(self, root, config_key=None, callback=None, mode="region", detection_regions=None):
+    def __init__(self, root, config_key=None, callback=None, mode="region", detection_regions=None, bounds=None, cancel=None):
         self.root = root
         self.config_key = config_key
         self.callback = callback
         self.mode = mode
         self.detection_regions = detection_regions
+        self.bounds = bounds
+        self.cancel = cancel
         self.snipping_window = None
         self.begin_x = None
         self.begin_y = None
@@ -1116,6 +1211,15 @@ class SnippingWidget:
         self.snipping_window.bind("<Button-1>", self.on_mouse_press)
         self.snipping_window.bind("<B1-Motion>", self.on_mouse_drag)
         self.snipping_window.bind("<ButtonRelease-1>", self.on_mouse_release)
+        self.snipping_window.bind("<Escape>", self._cancel)
+        self.snipping_window.bind("<Button-3>", self._cancel)
+        if self.bounds and os.name == "nt":
+            self.snipping_window.attributes("-fullscreen", False)
+            self.snipping_window.overrideredirect(True)
+            self.snipping_window.update_idletasks()
+            handle = win32gui.GetAncestor(self.snipping_window.winfo_id(), 2)
+            if handle:
+                win32gui.SetWindowPos(handle, win32con.HWND_TOPMOST, *self.bounds, win32con.SWP_NOACTIVATE)
 
         self.canvas = tk.Canvas(self.snipping_window, bg="lightblue", highlightthickness=0)
         self.canvas.pack(fill=tk.BOTH, expand=True)
@@ -1123,6 +1227,11 @@ class SnippingWidget:
             self.canvas.bind("<Motion>", self._draw_detection_regions)
         self.snipping_window.lift()
         self.snipping_window.focus_force()
+
+    def _cancel(self, _event=None):
+        self.snipping_window.destroy()
+        if self.cancel:
+            self.cancel()
 
     def _draw_detection_regions(self, event):
         self.canvas.delete("detection_preview")
@@ -1167,6 +1276,13 @@ class SnippingWidget:
     def capture_region(self, x1, y1, x2, y2):
         if self.config_key:
             region = [x1, y1, x2 - x1, y2 - y1]
+            if self.bounds:
+                from .coordinates import valid_client_point, valid_client_region
+                check = valid_client_point if self.mode == "point" else valid_client_region
+                if not check(region[:2] if self.mode == "point" else region, self.bounds):
+                    if self.cancel:
+                        self.cancel()
+                    return
             print(f"Region for '{self.config_key}' set to {region}")
 
             if self.callback:
@@ -1189,9 +1305,9 @@ class CalibrationManager:
         self._save_fn = save_fn
         self._emit_fn = emit_fn
 
-    def request_calibration(self, config_key, window_type="point"):
+    def request_calibration(self, config_key, window_type="point", bounds=None):
         print(f"[CalibrationManager] Queued snip for '{config_key}', type: {window_type}")
-        self._queue.put({"action": "calibrate", "key": config_key, "type": window_type})
+        self._queue.put({"action": "calibrate", "key": config_key, "type": window_type, "bounds": bounds})
 
     def request_display(self, config_key, label=None, duration_ms=2500):
         self._queue.put({
@@ -1207,6 +1323,114 @@ class CalibrationManager:
             "items": items if isinstance(items, list) else [],
             "duration_ms": int(duration_ms) if duration_ms else 2500
         })
+
+    def request_overview(self, items, hint):
+        self._queue.put({"action": "overview", "items": items, "hint": hint})
+
+    @staticmethod
+    def _overview_hits(items, x, y):
+        points, regions = [], []
+        for item in items:
+            px, py, *size = item["value"]
+            if not size:
+                if (x - px) ** 2 + (y - py) ** 2 <= 11 ** 2:
+                    points.append(item)
+            elif px <= x <= px + size[0] and py <= y <= py + size[1]:
+                regions.append(item)
+        return points or sorted(regions, key=lambda item: item["value"][2] * item["value"][3])
+
+    def _render_calibration_overview(self, root, items, hint):
+        self._destroy_overlay()
+        overlay = ttk.Toplevel(root)
+        self._overlay_window = overlay
+        panel_hidden = False
+
+        def restore(event):
+            if event.widget is not overlay:
+                return
+            if self._overlay_window is overlay:
+                self._overlay_window = None
+            if panel_hidden:
+                try:
+                    self._window.show()
+                except Exception:
+                    pass
+
+        overlay.bind("<Destroy>", restore)
+        try:
+            overlay.overrideredirect(True)
+            overlay.attributes("-topmost", True)
+            overlay.attributes("-alpha", 0.58)
+            overlay.configure(bg="#111722")
+            canvas = ttk.Canvas(overlay, bg="#111722", highlightthickness=0)
+            canvas.pack(fill=tk.BOTH, expand=True)
+            overlay.geometry(f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0")
+            overlay.update_idletasks()
+            if os.name == "nt":
+                # Place the wrapper in physical virtual-desktop coordinates, including negative origins.
+                x, y, w, h = (win32api.GetSystemMetrics(index) for index in (76, 77, 78, 79))
+                wrapper = win32gui.GetAncestor(overlay.winfo_id(), 2)
+                if wrapper and w > 0 and h > 0:
+                    win32gui.SetWindowPos(wrapper, win32con.HWND_TOPMOST, x, y, w, h, win32con.SWP_NOACTIVATE)
+                    overlay.update_idletasks()
+            ox, oy = canvas.winfo_rootx(), canvas.winfo_rooty()
+            for item in sorted(items, key=lambda entry: -len(entry["value"])):
+                x, y, *size = item["value"]
+                x, y = x - ox, y - oy
+                color = item["color"]
+                if size:
+                    box = (x, y, x + size[0], y + size[1])
+                    canvas.create_rectangle(*box, outline="#000000", width=5)
+                    canvas.create_rectangle(*box, outline=color, width=2)
+                else:
+                    canvas.create_oval(x - 5, y - 5, x + 5, y + 5, outline="#000000", width=4)
+                    canvas.create_oval(x - 5, y - 5, x + 5, y + 5, outline=color, fill=color)
+
+            # Anchor the hint next to the button that opened the overlay, even on a second monitor.
+            pointer_x, pointer_y = canvas.winfo_pointerxy()
+            hint_id = canvas.create_text(pointer_x - ox, pointer_y - oy - 16, text=hint,
+                                         anchor="s", fill="#ffffff", font=("Segoe UI", 11, "bold"))
+            bounds = canvas.bbox(hint_id)
+            if bounds:
+                ax, ay, bx, by = bounds
+                canvas.move(hint_id, max(10 - ax, 0) + min(canvas.winfo_width() - 10 - bx, 0),
+                            max(10 - ay, 0) + min(canvas.winfo_height() - 10 - by, 0))
+                ax, ay, bx, by = canvas.bbox(hint_id)
+                backdrop = canvas.create_rectangle(ax - 6, ay - 4, bx + 6, by + 4, fill="#131b2b", outline="#64748b")
+                canvas.tag_lower(backdrop, hint_id)
+
+            def hover(event):
+                canvas.delete("coordinate_label")
+                hits = self._overview_hits(items, event.x_root, event.y_root)
+                if not hits:
+                    return
+                rows = [(f"{item['label']}: {', '.join(map(str, item['value']))}", item["color"]) for item in hits]
+                rows = rows[:max(1, (canvas.winfo_height() - 20) // 19)]
+                text_ids = [
+                    canvas.create_text(0, i * 19, text=line, anchor="nw", fill=color,
+                                       font=("Segoe UI", 11, "bold"), tags="coordinate_label")
+                    for i, (line, color) in enumerate(rows)
+                ]
+                ax, ay, bx, by = canvas.bbox("coordinate_label")
+                tx = min(max(8, event.x + 14), max(8, canvas.winfo_width() - (bx - ax) - 8))
+                ty = min(max(8, event.y + 16), max(8, canvas.winfo_height() - (by - ay) - 8))
+                canvas.move("coordinate_label", tx - ax, ty - ay)
+                ax, ay, bx, by = canvas.bbox("coordinate_label")
+                background = canvas.create_rectangle(ax - 6, ay - 4, bx + 6, by + 4, fill="#0b1019",
+                                                     outline="#9ba8bd", tags="coordinate_label")
+                canvas.tag_lower(background, text_ids[0])
+
+            canvas.bind("<Motion>", hover)
+            canvas.bind("<Leave>", lambda _event: canvas.delete("coordinate_label"))
+            for sequence in ("<ButtonRelease-1>", "<ButtonRelease-2>", "<ButtonRelease-3>", "<Escape>"):
+                overlay.bind(sequence, lambda _event: self._destroy_overlay())
+            if self._window is not None:
+                self._window.hide()
+                panel_hidden = True
+            overlay.focus_force()
+        except Exception:
+            self._destroy_overlay()
+            raise
 
     def _destroy_overlay(self):
         try:
@@ -1451,6 +1675,11 @@ class CalibrationManager:
                 action = req.get("action", "calibrate")
                 config_key = req.get("key")
 
+                if action == "overview":
+                    self._render_calibration_overview(root, req["items"], req["hint"])
+                    root.after(100, poll)
+                    return
+
                 if action == "display_many":
                     duration_ms = req.get("duration_ms", 2500)
                     items = req.get("items", [])
@@ -1485,6 +1714,13 @@ class CalibrationManager:
                     try: self._window.hide()
                     except: pass
 
+                def restore_panel():
+                    if self._window is not None:
+                        try:
+                            self._window.show()
+                        except Exception:
+                            pass
+
                 def on_snip(region):
                     if window_type == "point":
                         value = [region[0], region[1]]
@@ -1507,8 +1743,9 @@ class CalibrationManager:
                     options = {}
                     if window_type == "point" and config_key in DETECTION_POINT_KEYS:
                         config = dict(getattr(self._tracker, "config", {}))
-                        options["detection_regions"] = lambda point: calibration_detection_regions(config_key, point, config)
-                    snipper = SnippingWidget(root, config_key=config_key, callback=on_snip, mode=window_type, **options)
+                        options["detection_regions"] = lambda point: calibration_detection_regions(config_key, point, config, req.get("bounds"))
+                    snipper = SnippingWidget(root, config_key=config_key, callback=on_snip, mode=window_type,
+                                             bounds=req.get("bounds"), cancel=restore_panel, **options)
                     snipper.start()
                 except Exception as e:
                     print(f"[CalibrationManager] Failed to create snipping window: {e}")
@@ -1653,7 +1890,8 @@ class ActionScheduler:
             deferred = []
             try:
                 for _ in range(self._pq.qsize()):
-                    if not self._running or self.biome_action_pending() or not can_run():
+                    if (not self._running or self.biome_action_pending() or not can_run()
+                            or getattr(self.owner, "_fishing_panel_pending", None)):
                         break
                     try:
                         job = self._pq.get_nowait()
@@ -1692,6 +1930,13 @@ class ActionScheduler:
             time.sleep(0.05)
 
     def _next_action(self):
+        if getattr(self.owner, "_fishing_panel_pending", None) and self.biome_action_pending():
+            now = time.monotonic()
+            if now < getattr(self, "_next_panel_check", 0):
+                return None
+            self._next_panel_check = now + 1
+            if not self.owner._fishing_panel_clear():
+                return None
         busy_reason = getattr(self.owner, "_macro_busy_reason", None)
         if busy_reason and busy_reason(include_scheduler=False):
             return None
@@ -1707,17 +1952,34 @@ class ActionScheduler:
                     or getattr(self.owner, "_scheduled_rejoin_requested", False)):
                 return None
             fishing_mode = getattr(self.owner, "is_fishing_mode_enabled", None)
-            if not (callable(fishing_mode) and fishing_mode()):
+            fishing = callable(fishing_mode) and fishing_mode()
+            if fishing:
+                # A session waiting for Play or a missing calibration never
+                # reaches a catch boundary. Only controls with no game input
+                # may run while the fishing worker has released its lock.
+                controls = {"remote:stop", "remote:close", "remote:restart", "remote:set",
+                            "remote:toggle", "remote:rejoin", "remote:screenshot", "remote:screenshot:all"}
+                with self._pq.mutex:
+                    if not any(job[2] in controls for job in self._pq.queue):
+                        return None
+            deferred = []
+            try:
                 while True:
                     try:
                         job = self._pq.get_nowait()
                     except queue.Empty:
                         break
+                    if fishing and job[2] not in controls:
+                        deferred.append(job)
+                        continue
                     name = job[2]
                     if self._allows_action(name):
                         return job
                     self._forget_pending_flag(name)
                     self._notify_action_discarded(job[3], "The current macro mode no longer allows this command.")
+            finally:
+                for job in deferred:
+                    self._pq.put(job)
         return None
 
     def _forget_pending_flag(self, name):
@@ -1760,6 +2022,7 @@ ROBLOX_USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
 _USERNAME_CHECK_LOCK = threading.Lock()
 _USERNAME_CHECK_CACHE: dict[str, tuple[float, tuple[bool, str, str]]] = {}
 _USERNAME_CHECK_TTL = 300.0         # s a confirmed/failed result is reused
+_USERNAME_SLOTS = threading.BoundedSemaphore(3)
 _ROBLOX_USERS_LOCK = threading.Lock()
 _ROBLOX_USERS_STATE = {"last": 0.0}
 _ROBLOX_USERS_MIN_INTERVAL = 2.0    # s between two users.roblox.com lookups
@@ -1773,12 +2036,37 @@ def _roblox_users_gate() -> None:
     """Block until the next users.roblox.com lookup is allowed."""
     while True:
         with _ROBLOX_USERS_LOCK:
-            now = time.time()
+            now = time.monotonic()
             wait = _ROBLOX_USERS_STATE["last"] + _ROBLOX_USERS_MIN_INTERVAL - now
             if wait <= 0:
                 _ROBLOX_USERS_STATE["last"] = now
                 return
         time.sleep(min(max(wait, 0.05), 1.0))
+
+
+def _lookup_roblox_username(raw, timeout):
+    def dispatch(remaining):
+        _roblox_users_gate()
+        return requests.post(
+            "https://users.roblox.com/v1/usernames/users",
+            json={"usernames": [raw], "excludeBannedUsers": False},
+            headers={"User-Agent": _USER_AGENT},
+            timeout=remaining(), allow_redirects=False,
+        )
+
+    response = _request_with_deadline(dispatch, timeout, _USERNAME_SLOTS, "RobloxUsername")
+    if response is None or response.status_code != 200:
+        raise requests.exceptions.RequestException("Roblox username lookup unavailable")
+    entries = response.json().get("data")
+    if not isinstance(entries, list) or len(entries) > 1:
+        raise ValueError("Invalid Roblox username lookup")
+    if entries:
+        item = entries[0]
+        if (not isinstance(item, dict) or not isinstance(item.get("name"), str)
+                or item["name"].casefold() != raw.casefold()
+                or type(item.get("id")) is not int or item["id"] <= 0):
+            raise ValueError("Roblox did not return the requested account")
+    return entries
 
 
 def _validate_roblox_username_cached(name, timeout=6):
@@ -1813,16 +2101,10 @@ def _validate_roblox_username_uncached(raw, timeout=6):
             f"'{raw}' is not a valid Roblox username "
             "(3-20 characters: letters, digits, underscore only). "
             "Fix it on the Webhook page.")
-    _roblox_users_gate()
     try:
-        resp = requests.post(
-            "https://users.roblox.com/v1/usernames/users",
-            json={"usernames": [raw], "excludeBannedUsers": False},
-            headers={"User-Agent": _USER_AGENT},
-            timeout=timeout,
-        )
-        data = (resp.json() or {}) if resp is not None and getattr(resp, "ok", False) else {}
-        entries = data.get("data") or []
+        # Only a successful, empty lookup means the name was not found.
+        # Rate limits and proxy errors are not five-minute negative cache entries.
+        entries = _lookup_roblox_username(raw, timeout)
         hit = next((e for e in entries if str(e.get("name", "")).lower() == raw.lower()), None)
         if hit is None:
             return False, "error", (
@@ -1851,17 +2133,9 @@ def roblox_userid_for_username(name, timeout=6):
         hit = _USERNAME_ID_CACHE.get(raw)
     if hit and now - hit[1] < _USERNAME_ID_TTL:
         return hit[0]
-    _roblox_users_gate()
     uid = ""
     try:
-        resp = requests.post(
-            "https://users.roblox.com/v1/usernames/users",
-            json={"usernames": [raw], "excludeBannedUsers": False},
-            headers={"User-Agent": _USER_AGENT},
-            timeout=timeout,
-        )
-        data = (resp.json() or {}) if resp is not None and getattr(resp, "ok", False) else {}
-        for entry in data.get("data") or []:
+        for entry in _lookup_roblox_username(raw, timeout):
             if str(entry.get("name", "")).lower() == raw:
                 uid = str(entry.get("id", "") or "").strip()
                 break

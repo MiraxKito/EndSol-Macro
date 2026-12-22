@@ -1,9 +1,7 @@
 """Rejoin via the player's existing desktop handler; no launcher or account control."""
-import re
 import time
-from urllib.parse import parse_qsl, urlsplit
 
-from biome_tracker.rejoin_schedule import valid_rejoin_destination
+from biome_tracker.rejoin_schedule import rejoin_uri as game_uri
 
 from .inputs import autoit
 from .x11 import NotReady, bind_client, display, process_alive
@@ -15,25 +13,6 @@ def handler():
     if not app or app.get_id() != "org.vinegarhq.Sober.desktop" or not app.supports_uris():
         raise NotReady("Select Sober as your desktop's roblox:// link handler for rejoining.")
     return app
-
-
-def game_uri(link):
-    # Rebuild from permitted fields. Never pass arbitrary query parameters to another app.
-    raw = str(link or "").strip()
-    if len(raw) > 2048 or not valid_rejoin_destination(raw):
-        return None
-    parsed = urlsplit(raw)
-    values = {k.lower(): v for k, v in parse_qsl(parsed.query)}
-    direct = re.fullmatch(r"roblox://placeID=15532962292&linkCode=([a-z0-9_-]+)", raw, re.I)
-    if parsed.path.lower().rstrip("/") in ("/share", "/share_links"):
-        code = values.get("code", "")
-        if not re.fullmatch(r"[a-z0-9_-]+", code, re.I):
-            return None
-        return f"roblox://navigation/share_links?code={code}&type=Server"
-    code = direct[1] if direct else values.get("privateserverlinkcode", "")
-    if re.fullmatch(r"[a-z0-9_-]+", code, re.I):
-        return f"roblox://placeID=15532962292&linkCode={code}"
-    return None
 
 
 class Reconnect:
@@ -159,7 +138,7 @@ class Reconnect:
             if not self.reconnect_check_start_button(new_log_since=launched):
                 if getattr(self, "_offline_watch_active", False):
                     return False
-                raise NotReady("Couldn't confirm Equipped. Check the game and Join Button point.")
+                raise NotReady("Couldn't confirm game entry. Check the game and Join Button point.")
             if not self._launcher_recovery_active():
                 return False
             self._watch_reconnect_player(launched, mi_mode=False)

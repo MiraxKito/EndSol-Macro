@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useT } from "../../i18n";
 import ToggleSwitch from "../../components/ToggleSwitch";
 import { POTIONS } from "../../data/simMix";
+import { auraInk, biomeInk } from "./colors";
 import { NumberBox } from "./Controls";
 import { delay, display, fmt, percent, span, stamp, type SimPanel } from "./format";
 
@@ -143,10 +144,12 @@ export function Journal({ sim, runner }: SimPanel) {
         <div><small>{t("Total rolls")}</small><b>{fmt(s.rolls)}</b></div>
         <div><small>{t("Unique auras")}</small><b>{fmt(s.unique_auras.length)}</b></div>
         <div><small>{t("Time played")}</small><b>{span(s.playtime_s)}</b></div>
-        <div><small>{t("Rarest drop")}</small><b>{best ? name(best.name) + " · 1 / " + fmt(best.rarity) : "—"}</b></div>
+        <div><small>{t("Rarest drop")}</small><b>{best
+          ? <><span className="sim-ink" style={auraInk(sim.catalog, best.name, undefined, best.rarity)}>{name(best.name)}</span> · 1 / {fmt(best.rarity)}</>
+          : "—"}</b></div>
       </div>
       <div className="sim-line sim-caption">
-        {sim.sessionBest && <span>{t("Session best")}: <b>{sim.sessionBest.label}</b></span>}
+        {sim.sessionBest && <span>{t("Session best")}: <b className="sim-ink" style={auraInk(sim.catalog, sim.sessionBest.name, sim.sessionBest.tier)}>{sim.sessionBest.label}</b></span>}
         <span>{t("Jackpot coins")}: <b>{fmt(s.jackpot_coins)}</b></span>
         <span>Dark Points: <b>{fmt(s.dark_points)}</b></span>
       </div>
@@ -158,7 +161,8 @@ export function Journal({ sim, runner }: SimPanel) {
         {!s.log.length && <p>{t("Your last 25 rolls will appear here.")}</p>}
         {s.log.map((drop, i) => <details key={s.rolls - i}>
           <summary>
-            <b>{name(drop.name)}</b> · {drop.rarity ? "1 / " + fmt(drop.rarity) : drop.tier} · {drop.biome}
+            <b className="sim-ink" style={auraInk(sim.catalog, drop.name, drop.tier, drop.rarity)}>{name(drop.name)}</b>
+            {" · "}{drop.rarity ? "1 / " + fmt(drop.rarity) : drop.tier} · <span className="sim-ink" style={biomeInk(sim.catalog, drop.biome)}>{drop.biome}</span>
             <small>{stamp(drop.ts)}</small>
           </summary>
           <p>#{fmt(s.rolls - i)} · {[drop.tier, drop.mode && t(drop.mode === "honest" ? "Honest" : "Sandbox"),
@@ -170,24 +174,24 @@ export function Journal({ sim, runner }: SimPanel) {
           aria-label={t("Search by aura name")} onChange={e => setQuery(e.target.value)} />
         <div className="sim-list">
           {!collected.length && <p>{s.unique_auras.length ? t("No matching auras.") : t("No auras collected yet.")}</p>}
-          {collected.map(key => <div key={key} className="sim-line sim-spread"><span>{name(key)}</span><b>×{fmt(s.counts[key] ?? 0)}</b></div>)}
+          {collected.map(key => <div key={key} className="sim-line sim-spread"><span className="sim-ink" style={auraInk(sim.catalog, key)}>{name(key)}</span><b>×{fmt(s.counts[key] ?? 0)}</b></div>)}
         </div>
       </>}
       {page === "Biomes" && <>
         <div className="sim-line sim-caption">
-          {Object.entries(s.biome_visits).map(([biome, visits]) => <span key={biome}>{biome} · {fmt(visits)}</span>)}
+          {Object.entries(s.biome_visits).map(([biome, visits]) => <span key={biome}><span className="sim-ink" style={biomeInk(sim.catalog, biome)}>{biome}</span> · {fmt(visits)}</span>)}
         </div>
         <div className="sim-list">
           {!s.biome_log.length && <p>{t("No biome visits yet.")}</p>}
           {s.biome_log.slice(-50).reverse().map((entry, i) =>
             <div className="sim-line sim-spread" key={entry.ts + ":" + i}>
-              <b>{entry.name}</b><span>{entry.forced ? t("Forced") : t("Natural")} · {stamp(entry.ts)}</span>
+              <b className="sim-ink" style={biomeInk(sim.catalog, entry.name)}>{entry.name}</b><span>{entry.forced ? t("Forced") : t("Natural")} · {stamp(entry.ts)}</span>
             </div>)}
         </div>
       </>}
       <div className="sim-subgroup">
         {confirm ? <>
-          <p>{t("Clear all simulator stats, talisman stacks and the current run? Your gear and preferences will stay. This cannot be undone.")}</p>
+          <p className="sim-reset-warning">{t("Clear all simulator stats, talisman stacks and the current run? Your gear and preferences will stay. This cannot be undone.")}</p>
           <div className="sim-line">
             <button className="btn" onClick={() => setConfirm(false)}>{t("Keep my data")}</button>
             <button className="btn btn-stop" onClick={() => { setConfirm(false); runner.run(s => s.reset(), true); }}>{t("Reset stats")}</button>

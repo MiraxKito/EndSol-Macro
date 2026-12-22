@@ -935,6 +935,12 @@ def launched_pid_account(pid: int) -> str:
     return ""
 
 
+def profile_log_bindings() -> dict:
+    """PID-to-log proof recorded after a confirmed launch, for the local detector only."""
+    with _LOCK:
+        return {pid: entry for pid, entry in _PID_ACCOUNT.items() if len(entry) == 4}
+
+
 def profile_binding_evidence() -> dict[int, tuple[str, float]]:
     """Read-only identities from verified launcher joins; no filenames or session data."""
     with _LOCK:
@@ -972,7 +978,7 @@ def _track_launched_pid(username: str, userid: str, before: set[int], started_at
             players = {pid: created_at for pid, created_at in _new_player_pids(started_at).items() if pid not in before}
             if not players:
                 continue
-            logs = mi._map_logs_to_pids(list(players), new_player_since=started_at)
+            logs = mi._map_logs_to_pids(list(players), new_player_since=started_at, require_match=True)
             matches = [pid for pid, path in logs.items() if mi._log_userid(path) == userid]
             if len(matches) != 1:
                 continue
@@ -1518,12 +1524,14 @@ def _roblox_pids() -> list[int]:
     one."""
     try:
         import psutil
+        from .windows_process import in_runtime_session
+
         out: list[int] = []
         for proc in psutil.process_iter(["pid", "name"]):
             try:
                 info = proc.info or {}
                 name = str(info.get("name") or "").lower()
-                if ("robloxplayerbeta" in name or "windows10universal" in name) and not any(
+                if in_runtime_session(info.get("pid")) and ("robloxplayerbeta" in name or "windows10universal" in name) and not any(
                     word in name for word in ("crashhandler", "studio", "launcher")
                 ):
                     out.append(int(info.get("pid")))
@@ -1545,6 +1553,9 @@ def _strip_singleton_pass(pids: list[int]) -> dict[str, Any]:
     """
     if os.name != "nt":
         return {"ok": False, "note": "Windows only", "closed": 0, "pids": []}
+    from .windows_process import in_runtime_session
+
+    pids = [pid for pid in pids if in_runtime_session(pid)]
     ntdll = _ntdll()
     k32 = _kernel32()
     closed = 0

@@ -12,6 +12,7 @@ import json
 import math
 import tempfile
 import os
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -534,7 +535,7 @@ def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
                     point = coordinates
                 if not valid_client_point(point, rect):
                     return False
-                autoit.mouse_move(*point, speed=0)
+                autoit.mouse_move(*point, speed=1)
                 if not can_run() or tuple(autoit.mouse_get_pos()) != point:
                     return False
                 btn = str(event.get("button") or "").lower()

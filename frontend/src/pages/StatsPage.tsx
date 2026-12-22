@@ -4,6 +4,7 @@ import { useToast } from "../contexts/ToastContext";
 import { useT } from "../i18n";
 import { isTrackedBiome } from "../data/biomes";
 import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
+import { isLinuxDesktop } from "../utils/desktop";
 
 const GLITCH_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()[]{}<>?/\\|~`";
 
@@ -34,6 +35,68 @@ const CATEGORY_LABELS: Record<BiomeCategoryKey, string> = {
 };
 
 const CATEGORY_ORDER: BiomeCategoryKey[] = ["weather", "biome", "rare", "event", "concert", "admin", "other"];
+
+const activityMetrics = {
+    biomes: "Biomes", auras: "Auras", merchants: "Merchants", fish: "Fish caught", mm_pairs: "Memory Match pairs",
+};
+type ActivityDay = { date: string } & Partial<Record<keyof typeof activityMetrics, number>>;
+
+function ActivityHistory() {
+    const t = useT();
+    const [days, setDays] = useState<ActivityDay[]>([]);
+    const [range, setRange] = useState(7);
+    const [busy, setBusy] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const refresh = async () => {
+        if (busy) return;
+        setBusy(true);
+        setFailed(false);
+        try {
+            const result = await window.pywebview?.api?.get_daily_activity_history?.();
+            if (!Array.isArray(result?.days)) throw new Error("History unavailable");
+            setDays(result.days);
+        } catch {
+            setFailed(true);
+        } finally {
+            setBusy(false);
+        }
+    };
+    const first = new Date(Date.now() - (range - 1) * 86400000).toISOString().slice(0, 10);
+    const selected = days.filter(day => day.date >= first);
+
+    return <details className="card" onToggle={event => { if (event.currentTarget.open) void refresh(); }}>
+        <summary>{t("Activity by day")}</summary>
+        <div className="setting-row" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <select className="form-input" value={range} aria-label={t("Activity period")}
+                onChange={event => setRange(Number(event.target.value))}>
+                <option value={1}>{t("Today (UTC)")}</option>
+                <option value={7}>{t("Last 7 days")}</option>
+                <option value={14}>{t("Last 14 days")}</option>
+            </select>
+            <button type="button" className="btn btn-secondary" disabled={busy}
+                onClick={() => void refresh()}>{t(busy ? "Loading…" : "Refresh")}</button>
+        </div>
+        {failed && <p role="status">{t("Could not load activity history.")}</p>}
+        {!selected.length && !busy && !failed && <p>{t("No activity recorded for this period.")}</p>}
+        {!!selected.length && <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", textAlign: "center", borderSpacing: "10px 6px" }}>
+                <thead><tr><th scope="col">{t("Date (UTC)")}</th>
+                    {Object.values(activityMetrics).map(label => <th scope="col" key={label}>{t(label)}</th>)}
+                </tr></thead>
+                <tbody>{selected.map(day => <tr key={day.date}>
+                    <th scope="row">{day.date}</th>
+                    {(Object.keys(activityMetrics) as Array<keyof typeof activityMetrics>).map(key =>
+                        <td key={key}>{(day[key] ?? 0).toLocaleString()}</td>)}
+                </tr>)}</tbody>
+                {selected.length > 1 && <tfoot><tr><th scope="row">{t("Total")}</th>
+                    {(Object.keys(activityMetrics) as Array<keyof typeof activityMetrics>).map(key => <td key={key}>
+                        {selected.reduce((sum, day) => sum + (day[key] ?? 0), 0).toLocaleString()}
+                    </td>)}
+                </tr></tfoot>}
+            </table>
+        </div>}
+    </details>;
+}
 
 const FALLBACK_BIOME_COLORS: Record<string, string> = {
     "WINDY": "#9ae5ff",
@@ -193,6 +256,8 @@ export default function StatsPage({ active = true }: { active?: boolean }) {
                 <h2>{t("Stats")}</h2>
                 <p>{t("Session statistics and biome encounter history")}</p>
             </div>
+
+            {active && !isLinuxDesktop && !!window.pywebview?.api?.get_daily_activity_history && <ActivityHistory />}
 
             <div className="card">
                 <div className="card-header">

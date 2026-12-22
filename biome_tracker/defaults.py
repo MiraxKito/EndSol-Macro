@@ -10,6 +10,13 @@ def _default_biome_overrides() -> dict:
     return default_biome_overrides()
 
 
+def detailed_log_enabled(config, category):
+    if not config.get("detailed_logs", False):
+        return False
+    excluded = config.get("detailed_logs_excluded")
+    return not isinstance(excluded, list) or category not in excluded
+
+
 SOL_BOOK_CACHE_DEFAULT_MB = 300
 SOL_BOOK_CACHE_MIN_MB = 50
 SOL_BOOK_CACHE_MAX_MB = 5 * 1024
@@ -27,6 +34,31 @@ def normalize_panel_effect_quality(value):
     return value if value in ("auto", "full", "light", "static") else "auto"
 
 
+DEFAULT_GAME_LOAD_SECONDS = 360
+
+
+def normalize_game_load_seconds(value):
+    if isinstance(value, str):
+        value = value.strip()
+        if value.isascii() and value.isdigit() and len(value) <= 3:
+            value = int(value)
+    if type(value) is int and 60 <= value <= 900:
+        return value
+    return DEFAULT_GAME_LOAD_SECONDS
+
+
+def normalize_crafting_settings(cfg):
+    # Old profiles may store the switch as text. A nonempty "false" must not start crafting.
+    enabled = cfg.get("enable_potion_crafting")
+    cfg["enable_potion_crafting"] = (enabled is True or type(enabled) is int and enabled == 1
+                                     or isinstance(enabled, str) and enabled.strip().lower() in {"1", "true", "on", "yes"})
+    if cfg.get("potion_craft_mode") not in ("recording", "simple"):
+        cfg["potion_craft_mode"] = "recording"
+    for key in ("potion_simple_name", "selected_potion_file"):
+        if not isinstance(cfg.get(key), str):
+            cfg[key] = ""
+
+
 DEFAULT_CONFIG: dict = {
     **JAKE_CALIBRATIONS,
     # ── Webhook / Private server (user must fill) ────────────────────
@@ -42,8 +74,10 @@ DEFAULT_CONFIG: dict = {
     # ── Anti-AFK ──────────────────────────────────────────────────────
     "anti_afk": True,
     "anti_afk_interval": "5",
+    "idle_anti_afk_respect_input": False,
     "auto_roblox_fullscreen": True,
     "min_graphics_on_reconnect": False,
+    "zoom_out_on_reconnect": True,
     "roblox_graphics_ocr_region": [0, 0, 0, 0],
     "rare_biome_confirmation_popup": False,
     "auto_chat_close": True,
@@ -65,7 +99,9 @@ DEFAULT_CONFIG: dict = {
 
     # ── Auto-reconnect ──────────────────────────────────────────────
     "detailed_logs": False,
+    "detailed_logs_excluded": [],
     "auto_reconnect": False,
+    "reconnect_game_wait_seconds": DEFAULT_GAME_LOAD_SECONDS,
     "scheduled_rejoin_enabled": False,
     "scheduled_rejoin_mode": "interval",
     "scheduled_rejoin_minutes": 180,
@@ -114,6 +150,7 @@ DEFAULT_CONFIG: dict = {
 
     # ── Optional extras (all OFF by default) ─────────────────────────
     "daily_stats_webhook": False,
+    "activity_quota_webhook": False,
 
     # ── Merchant ─────────────────────────────────────────────────────
     "ping_jester": False,
@@ -122,7 +159,7 @@ DEFAULT_CONFIG: dict = {
     "jester_user_id": "",
     "jester_exchange_button": [847, 942],
     "enable_jester_exchange": False,
-    "jester_exchange_threshold": "3",
+    "jester_exchange_threshold": "1",
     "jester_exchange_scroll_amount": 6,
     "Jester_Exchange_Items": {},
 
@@ -178,7 +215,7 @@ DEFAULT_CONFIG: dict = {
     "equip_aura_button": [623, 637],
     "first_aura_slot_pos": [821, 437],
     "first_item_slot_ocr_pos": [805, 433, 87, 89],
-    "item_name_ocr_pos": [1106, 374, 390, 27],
+    "item_name_ocr_pos": [1105, 374, 690, 29],
     "inventory_click_delay": "0",
     "inventory_close_button": [1413, 301],
     "inventory_menu": [32, 515],
@@ -200,7 +237,7 @@ DEFAULT_CONFIG: dict = {
     "multiple_instances_enabled": False,
     "custom_webhook_messages": {},
 
-    # ── Selected safe built-in calibration template ───────────────────
+    # ── Selected built-in calibration preset ───────────────────
     "calibration_preset_resolution": "1920x1080",
     "calibration_preset_scale": "100%",
     "calibration_preset_mode": "Fullscreen",
@@ -221,6 +258,7 @@ DEFAULT_CONFIG: dict = {
 
     # ── Fishing calibration (calibrated for 1920x1080) ─────────────────
     "fishing_bar_region": [757, 762, 405, 21],
+    "fishing_start_button_region": [0, 0, 0, 0],
     "fishing_detect_pixel": [1176, 836],
     "fishing_click_position": [862, 843],
     "fishing_midbar_sample_pos": [955, 767],
@@ -385,12 +423,13 @@ DEFAULT_CONFIG: dict = {
     "teleport_portable_crack": False,
     "portable_crack_interval": "3",
     "eden_detection": False,
-    "reconnect_start_button": [244, 1003],
+    "reconnect_start_button": [150, 1029],
     "macro_idle_mode": False,
 
     # ── Merchants ─────────────────────────────────────────────────────
     "merchant_ocr": False,
     "merchant_ocr_interval": "60",
+    "merchant_cache_hint": False,
     "auto_merchant_in_limbo": False,
     "mari_user_id": "",
     "rin_user_id": "",
@@ -431,7 +470,7 @@ DEFAULT_CONFIG: dict = {
 
     # ── Customization ─────────────────────────────────────────────────
     "selected_theme": "midnight",
-    # Seasonal overlay (Halloween today, any event theme later). Independent
+    # Seasonal overlay. Independent
     # from the colour preset so turning it off never changes the palette.
     "event_theme_enabled": True,
     "custom_background_image": "",

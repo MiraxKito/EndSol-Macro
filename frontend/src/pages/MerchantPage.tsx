@@ -1,3 +1,4 @@
+import { isLinuxDesktop } from "../utils/desktop";
 import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useState } from "react";
@@ -175,6 +176,13 @@ export default function MerchantPage() {
                 />
                 {config.merchant_ocr && (
                     <div className="info-banner" style={{ marginTop: "10px", marginBottom: "10px" }}>
+                        {!isLinuxDesktop && <ToggleSwitch
+                            id="merchant-cache-hint"
+                            label="Use Roblox cache hints"
+                            description="Check chat sooner when the local cache shows fresh merchant activity. The cache is never changed, and chat still has to confirm each arrival."
+                            checked={config.merchant_cache_hint === true}
+                            onChange={enabled => updateConfig("merchant_cache_hint", enabled)}
+                        />}
                         <strong>Reminder:</strong> This only detects the merchant and pings you if found on Roblox chat, so you have to interact with the merchant yourself.
                         <div className="form-row" style={{ marginTop: "10px" }}>
                             <div className="form-group">
@@ -246,7 +254,7 @@ export default function MerchantPage() {
                             <input
                                 className="form-input"
                                 type="number"
-                                value={config.jester_exchange_threshold ?? "3"}
+                                value={config.jester_exchange_threshold ?? "1"}
                                 min="1"
                                 onChange={(e) => updateConfig("jester_exchange_threshold", e.target.value)}
                                 style={{ width: "90px" }}

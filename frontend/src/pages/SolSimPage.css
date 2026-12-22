@@ -91,7 +91,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(175deg, #070a13cb, #070a1375 38%, #070a13ca 72%, #070a13f2);
+  background: linear-gradient(175deg, #070a13f5, #070a13b8 38%, #070a13dc 72%, #070a13f2);
   z-index: -1;
 }
 .sim-art > img { position: absolute; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
@@ -105,6 +105,14 @@
 }
 .sim-world-info strong { letter-spacing: .06em; font-weight: 700; }
 .sim-clock { font-size: 11px; font-weight: 600; }
+.sim-clock[data-phase="day"] { color: #ffda78; }
+.sim-clock[data-phase="night"] { color: #b7bcff; }
+/* World art always has a dark scrim. Journal cards follow the user's palette. */
+.sim-page .sim-art .sim-ink {
+  color: color-mix(in srgb, var(--sim-ink) 54%, white);
+  color: oklch(from var(--sim-ink) max(l, .8) c h);
+  text-shadow: 0 1px 3px #070a13;
+}
 .sim-clock::before { content: attr(title) " · "; }
 .sim-result { margin-top: auto; padding-top: 12px; }
 .sim-result b { display: block; font-size: clamp(19px, 3.2cqi, 30px); line-height: 1.2; margin-block: 2px; }
@@ -155,6 +163,7 @@
 .sim-page .sim-forecast strong { font-size: 15px; }
 .sim-page .sim-feedback { margin-bottom: 7px; }
 .sim-page .sim-warn { margin-block: 4px; border-color: #bf812f; }
+.sim-page .sim-reset-warning { color: #f87171; }
 .sim-page .sim-toast {
   position: sticky;
   top: 8px;
@@ -170,7 +179,7 @@
 .sim-page .sim-list > * { padding-block: 7px; border-bottom: 1px solid var(--border); }
 .sim-page .sim-list > :last-child { border-bottom: none; }
 .sim-page .sim-list summary small { float: right; padding-left: 8px; }
-.sim-page .sim-list summary b { color: var(--text-primary); }
+.sim-page .sim-ink { color: color-mix(in srgb, var(--sim-ink) 38%, var(--text-primary)); }
 .sim-page .sim-math { font-size: 14px; }
 .sim-history {
   display: flex;

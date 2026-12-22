@@ -112,6 +112,13 @@ export default function MusicPlayerPanel() {
                             </div>}
                         </div>
                     </div>
+                    {(player.loading || player.playbackError) && (
+                        <p className="music-load-status" role="status">
+                            {t(player.loading ? "Loading track…" : player.playbackError === "load"
+                                ? "This track could not be loaded. Check your connection and press Play to retry."
+                                : "This track could not be played. Press Play to retry.")}
+                        </p>
+                    )}
                     <input type="range" className="music-seek" min={0} max={100} step={0.1} value={progress}
                         aria-label={t("Seek")} aria-valuetext={fmtTime(player.time)} disabled={!canSeek}
                         onChange={(e) => player.seekTo(e.currentTarget.valueAsNumber / 100)}
@@ -194,9 +201,9 @@ export default function MusicPlayerPanel() {
                 }} style={{ overflowY: "auto", padding: "0 8px 10px", minHeight: 110, flex: 1 }}>
                     {visible.length === 0 && (
                         <div className="form-hint" style={{ padding: 12 }}>
-                            {player.tracks.length === 0
-                                ? "No tracks yet — add them from a music player in Sol's Book (the ＋ button)."
-                                : "Nothing here."}
+                            {t(player.tracks.length === 0
+                                ? "No tracks yet. Use the ＋ button in Sol's Book to add one."
+                                : "Nothing here.")}
                         </div>
                     )}
                     {visible.map(track => (

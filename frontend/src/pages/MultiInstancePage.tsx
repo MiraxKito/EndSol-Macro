@@ -113,7 +113,7 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
     try {
       if (!api?.set_multi_instance_main) { setMessage(t("API bridge is not ready yet — wait a second and try again.")); return; }
       const result = await api.set_multi_instance_main(pid);
-      if (!result?.success) { setMessage(result?.error || t("Failed to set the main window.")); return; }
+      if (!result?.success) { setMessage(t(result?.error || "Failed to set the main window.")); return; }
       await refreshConfig();
       setMessage(pid ? t("Main window set to PID") + " " + pid + "." : t("Main window set to automatic."));
       await refresh();
@@ -276,7 +276,7 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
         </select></label></div>
         <p className="muted multi-current-main">{state.main_pid
           ? t("Resolved main window") + ": " + (instanceFor(state.main_pid)?.username ? "@" + instanceFor(state.main_pid)?.username + " / " : "") + "PID " + state.main_pid
-          : t("All full macro features run on the main window.")}</p>
+          : t(state.enabled ? "Waiting for a confirmed window and Player log for the configured Roblox account." : "All full macro features run on the main window.")}</p>
         {state.windows.length ? <div className="window-list">{state.windows.map((item, index) => {
           const inst = instanceFor(item.pid);
           const isMain = inst?.main || item.pid === state.main_pid;

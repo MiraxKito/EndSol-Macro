@@ -1,11 +1,12 @@
-from .field_input import select_field_text
+from .field_input import replace_field_text
 from .base_support import *
-from .defaults import DEFAULT_CONFIG
+from .defaults import DEFAULT_CONFIG, detailed_log_enabled
 from .diagnostics import redact_log
 from .rejoin_schedule import RejoinSchedule
-from .config import APPDATA_BASE
+from .config import APPDATA_BASE, IMAGES_DIR
 from .merchant import merchant_point_configured
 from .book_catalog import fandom_wikitext, media_url_allowed, valid_aura_index, valid_biome_index
+from secrets import token_hex
 from urllib.parse import quote
 from copy import deepcopy
 from queue import Full, Queue
@@ -32,6 +33,12 @@ SERVER_ACCEPTED_RE = re.compile(
     rb"^([0-9T:.-]+Z),(?:[^,\r\n]*,){3}Info \[DFLog::NetworkClient\] Connection accepted(?:\s|$)",
     re.MULTILINE,
 )
+# The first transport timeout can still recover on RakNet. Only the final
+# NetworkClient failure is conclusive.
+JOIN_FAILURE_RE = re.compile(
+    rb"^[0-9T:.-]+Z,(?:[^,\r\n]*,){3}\w+ \[DFLog::NetworkClient\] "
+    rb"Failed to connect to server\b[^\r\n]*\bDisconnect code: \d+", re.MULTILINE,
+)
 IN_GAME_DROP_MARKERS = (
     b"[FLog::Network] Lost connection",
     b"Client:Disconnect",
@@ -50,6 +57,28 @@ MENU_AUTO_START_RE = re.compile(
 CLIENT_STATE_MAX_DELTA = 8 * 1024 * 1024
 
 
+def _aura_recipe_lines(text):
+    """Only read the aura's Recipe table. Crafting lists what consumes it."""
+    header = re.search(r"(?im)^={2,4}\s*Recipe\s*={2,4}\s*$", text)
+    if not header:
+        return []
+    section = re.split(r"(?m)^==|^\|\}|</table-progress-tracking>", text[header.end():], maxsplit=1)[0]
+    rows = re.split(r"(?m)^\|-\s*$", section)
+    if not re.search(r"!\s*(Quantity|Amount)\b", rows[0], re.I):
+        return []
+    lines = []
+    for row in rows[1:]:
+        cells = re.split(r"\|\||\n\s*\|", row.strip().lstrip("|"))
+        if len(cells) < 2:
+            return []
+        item = re.search(r"\{\{(?:Aura|Items?)\|([^|{}]+)", cells[0], re.I)
+        amount = re.sub(r"</?center>", "", cells[1], flags=re.I).strip()
+        if not item or not re.fullmatch(r"[1-9]\d*(?:,\d{3})*", amount):
+            return []
+        lines.append(f"{amount} × {item[1].strip()}")
+    return lines
+
+
 def _client_session_events(data):
     """Positions are byte offsets, including when a Player log contains non-ASCII text."""
     events = []
@@ -59,6 +88,7 @@ def _client_session_events(data):
             events.append((match.start(), "in_game"))
         elif state == b"in main menu":
             events.append((match.start(), "menu"))
+    events.extend((match.start(), "disconnect") for match in JOIN_FAILURE_RE.finditer(data))
     for marker in IN_GAME_DROP_MARKERS:
         pos = data.rfind(marker)
         if pos >= 0:
@@ -209,6 +239,8 @@ class DetectionMixin:
             data = {}
             try:
                 for fandom_url in fandom_urls:
+                    if getattr(self, "_offline_watch_active", False):
+                        break
                     fandom_response = fandom_get(fandom_url, timeout=15, allow_redirects=False)
                     if fandom_response is None or not fandom_response.ok:
                         continue
@@ -344,7 +376,7 @@ class DetectionMixin:
             # The imageinfo call is a network round-trip too: skip it when the
             # caller asked for an offline-only load (startup path), and let the
             # md5 fallback below fill the preview URLs.
-            if wanted and allow_network:
+            if wanted and allow_network and not getattr(self, "_offline_watch_active", False):
                 titles = "|".join("File:" + _f.replace(" ", "_") for _bn, _f in wanted)
                 resp = fandom_get(
                     "https://sol-rng.fandom.com/api.php?action=query&titles="
@@ -441,6 +473,16 @@ class DetectionMixin:
         return data
 
     def error_logging(self, exception, custom_message=None, max_log_size=3 * 1024 * 1024):
+        try:
+            self._write_error_log(exception, custom_message, max_log_size)
+        except Exception as error:
+            # A locked/full log folder must not take the worker down as well.
+            try:
+                print(f"[Log] Could not write diagnostics ({type(error).__name__}).")
+            except Exception:
+                pass
+
+    def _write_error_log(self, exception, custom_message, max_log_size):
         log_file = APPDATA_BASE / "logs" / "error_logs.txt"
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         error_type = type(exception).__name__
@@ -492,22 +534,24 @@ class DetectionMixin:
             )
             inventory_close_button = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
             if aura_menu and aura_menu[0]:
-                try:
-                    autoit.mouse_click("left", aura_menu[0], aura_menu[1], 1, speed=3)
-                    time.sleep(0.67)
-                    autoit.mouse_click("left", search_bar[0], search_bar[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(aura_menu[0], aura_menu[1])
-                    except Exception:
-                        pass
+                hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+
+                def aura_input_ready():
+                    return (force or self.detection_running) and not self.reconnecting_state
+
+                if not self._ensure_chat_closed_for_aura(hwnd=hwnd, can_input=aura_input_ready):
+                    return
+                if not self.Global_MouseClick(*aura_menu, before_click=aura_input_ready, expected_hwnd=hwnd):
+                    return
+                time.sleep(0.67)
+                self.Global_MouseClick(*search_bar, before_click=aura_input_ready, expected_hwnd=hwnd)
                 time.sleep(0.67)
                 try:
-                    screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
+                    screenshot_dir = str(IMAGES_DIR)
                     os.makedirs(screenshot_dir, exist_ok=True)
                     filename = os.path.join(screenshot_dir, f"aura_screenshot_{int(time.time())}.png")
                     sent = False
-                    if not self.is_roblox_focused():
+                    if not self._roblox_input_ready(hwnd):
                         self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
                     else:
                         img = self._capture_game_for_notification()
@@ -522,8 +566,8 @@ class DetectionMixin:
                 except Exception as e:
                     self.error_logging(e, "Error taking/sending forced aura screenshot")
                 finally:
-                    if self.is_roblox_focused():
-                        autoit.mouse_click("left", inventory_close_button[0], inventory_close_button[1], 1, speed=3)
+                    if self._roblox_input_ready(hwnd):
+                        self.Global_MouseClick(*inventory_close_button, before_click=lambda: self._roblox_input_ready(hwnd), expected_hwnd=hwnd)
                         time.sleep(0.67)
         except Exception as e:
             self.error_logging(e, "Error in take_aura_screenshot_now")
@@ -729,38 +773,56 @@ class DetectionMixin:
             except Exception:
                 pass
             return False
-        with getattr(self, "lock", threading.Lock()):
-            if expected_start is not None and getattr(self, "_panel_start_ticket", None) is not expected_start:
+        lock = getattr(self, "lock", threading.Lock())
+        deadline = time.monotonic() + 4
+        while True:
+            with lock:
+                if (getattr(self, "_remote_idle_ticket", None) is not None
+                        or getattr(self, "_remote_app_restart_ticket", None) is not None):
+                    return False
+                if expected_start is not None and getattr(self, "_panel_start_ticket", None) is not expected_start:
+                    return False
+                if getattr(self, "_spot_fishing_active", False) or self.config.get("fishing_on_spot") is True:
+                    return False
+                if self.detection_running:
+                    return
+                stopping = getattr(self, "_status_stop_pending", None)
+                if stopping is None or stopping.is_set():
+                    now = datetime.now()
+                    self.detection_running = True
+                    # An offline handoff already owns the loading screen.
+                    self.reconnecting_state = bool(getattr(self, "_join_pending", False))
+                    if not getattr(self, "_offline_restart_allowed", False):
+                        self._reconnect_launcher_started_at = None
+                        self._reconnect_launcher_baseline = None
+                        self._reconnect_launcher_retry_sent = False
+                        self._rejoin_camera_ticket = None
+                    self._reconnect_in_progress = False
+                    self._waiting_for_pinned_main = False
+                    self._reconnect_wait = None
+                    self._launcher_reconnect_blocked = False
+                    self._reconnect_account = self._reconnect_candidate = self._reconnect_bound_player = None
+                    self._pinned_main_auto_due = None
+                    self._pinned_main_seen = False
+                    self._pinned_main_confirming = False
+                    self.has_sent_disconnected_message = False
+                    # Old workers leave when they see the new run generation.
+                    generation = self._detection_gen = getattr(self, "_detection_gen", 0) + 1
+                    run_id = token_hex(6)
+                    self._journal_run_id = run_id
+                    break
+            # Finish local cleanup and queue Stop before a new Start. No
+            # Discord response is needed, and another F2 can cancel this start.
+            if not stopping.wait(max(0.0, deadline - time.monotonic())):
+                self.append_log("[Start] The previous run is still stopping. Press Start again.")
                 return False
-            if getattr(self, "_spot_fishing_active", False) or self.config.get("fishing_on_spot") is True:
-                return False
-            if self.detection_running: return
-            now = datetime.now()
-            self.detection_running = True
-            # A fresh run clears the previous reconnect flag, but the offline
-            # watcher's rejoin must keep features blocked until the new client
-            # is in the game (anti-AFK/items would click the menu).
-            self.reconnecting_state = bool(getattr(self, "_join_pending", False))
-            if not getattr(self, "_offline_restart_allowed", False):
-                self._reconnect_launcher_started_at = None
-                self._reconnect_launcher_baseline = None
-                self._reconnect_launcher_retry_sent = False
-            self._reconnect_in_progress = False
-            self.has_sent_disconnected_message = False
-            # New run generation: zombie loop threads left over from a quick
-            # Stop->Start keep sleeping with their old generation and will
-            # see detection_running == False and exit instead of duplicating
-            # this run's work (see the property in mixin_lifecycle).
-            self._detection_gen = getattr(self, "_detection_gen", 0) + 1
-            generation = self._detection_gen
-            # The old "skip the first detected aura" suppression is gone.
-            # It assumed the first detection is the aura already worn, but with
-            # nothing equipped it stayed armed and ATE the first REAL roll of
-            # the session ( a mid-session aura never
-            # reached the webhook). Every detection is announced now.
 
-        self.start_time = now
-        self.current_session = 0
+        with self.lock:
+            if not self.detection_running or generation != self._detection_gen:
+                return False
+            self._daily_begin_runtime()
+            self.start_time = now
+            self.current_session = 0
         self.has_started_once = True
         self._session_window_reset_performed = False
         self.stop_sent = False
@@ -788,6 +850,12 @@ class DetectionMixin:
         self._client_state_cache = None
         self._in_game_state_cache = None
         self._latest_log_cache = None
+        self._no_client_log_since = None
+        self._no_client_log_warned = False
+        self._quiet_player_log_owner = None
+        self._previous_player_account = None
+        self._next_visible_menu_check = 0.0
+        self._visible_menu_notice = None
         self._ingame_lost_since = 0.0
         self._last_in_game_probe = 0.0
         self._farm_client_seen_at = 0.0
@@ -819,6 +887,7 @@ class DetectionMixin:
         self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
         # Never block the cycle start on Discord (see send_webhook_status_async).
         self.send_webhook_status_async("Macro started!", color=0x64ff5e)
+        activity_run = self._activity_open(generation)
         # Multi-instance mode: an extra line in the MAIN webhook stream so
         # the user always sees at cycle start that secondary windows are
         # being watched, and how many there are right now.
@@ -829,7 +898,7 @@ class DetectionMixin:
                 _mi_main = multi_instance.get_main_pid()
                 _mi_user = multi_instance.main_username()
                 _mi_secondary = max(0, _mi_count - 1)
-                self.send_webhook_status(
+                self.send_webhook_status_async(
                     f"Multi-instance enabled — {_mi_count} Roblox window(s) detected"
                     + (f" (1 main" + (f" ({_mi_user})" if _mi_user else "") + (f" + {_mi_secondary} secondary" if _mi_secondary else "")
                        if _mi_secondary else " (main only" + (f", account {_mi_user})" if _mi_user else ")"))
@@ -890,11 +959,18 @@ class DetectionMixin:
             (self.start_daily_stats_loop, "Daily Stats"),
         ]
 
+        if activity_run is not None:
+            threads.append((lambda: self._activity_loop(activity_run), "Activity Quota"))
+
         def _run_loop(thread_func, name):
             self._register_loop_thread()
             try:
                 if self.detection_running and generation == self._detection_gen:
                     thread_func()
+            except Exception as error:
+                if self.detection_running and generation == self._detection_gen:
+                    self.append_log(f"[Session] {name} stopped unexpectedly ({type(error).__name__}).")
+                    self.error_logging(error, name)
             finally:
                 self._unregister_loop_thread()
 
@@ -958,7 +1034,7 @@ class DetectionMixin:
             except Exception:
                 pass
 
-        print("Biome detection started.")
+        self.append_log(f"[Session] [Run {run_id}] Biome detection started.")
 
     def stop_detection(self):
         with getattr(self, "lock", threading.Lock()):
@@ -968,7 +1044,17 @@ class DetectionMixin:
                 spot_stop.set()
                 return
             if not getattr(self, "detection_running", False): return
+            run_id = getattr(self, "_journal_run_id", "")
+            self._status_stop_pending = stopped = threading.Event()
             self.detection_running = False
+            self._rejoin_camera_ticket = None
+        try:
+            self._finish_detection_stop(run_id)
+        finally:
+            stopped.set()
+
+    def _finish_detection_stop(self, run_id):
+        self._activity_finish()
         self._mm_play_pending = False
         scheduler = getattr(self, "_action_scheduler", None)
         if scheduler is not None:
@@ -978,6 +1064,13 @@ class DetectionMixin:
         # Stop -> Start and block every feature
         try:
             self.reconnecting_state = False
+            self._waiting_for_pinned_main = False
+            self._reconnect_wait = None
+            self._launcher_reconnect_blocked = False
+            self._reconnect_account = self._reconnect_candidate = self._reconnect_bound_player = None
+            self._pinned_main_auto_due = None
+            self._pinned_main_seen = False
+            self._pinned_main_confirming = False
             self._reconnect_in_progress = False
             self._join_pending = False
             self._fishing_rejoin_requested = False
@@ -1008,7 +1101,7 @@ class DetectionMixin:
                 pass
 
         try:
-            self.append_log("Macro stopped.")
+            self.append_log(f"[Session] [Run {run_id}] Macro stopped." if run_id else "Macro stopped.")
         except Exception: pass
 
         now = datetime.now()
@@ -1021,20 +1114,13 @@ class DetectionMixin:
             else:
                 elapsed_time = 0
 
-        session_seconds = elapsed_time
-
-        if self.session_window_start and (now - self.session_window_start).total_seconds() >= 86400:
-            last24h_seconds = session_seconds
-        else:
-            last24h_seconds = self.saved_session + elapsed_time
-            if last24h_seconds > 86400:
-                last24h_seconds = 86400
+        rolling_seconds, run_seconds, partial = self._daily_stop_runtime()
 
         self.saved_session += elapsed_time
         self.start_time = None
         self.stop_sent = True
         self.set_title_threadsafe(f"EndSol Macro {current_ver} (Stopped)")
-        self.send_macro_summary(last24h_seconds)
+        self.send_macro_summary(rolling_seconds, session_seconds=run_seconds, partial=partial, _background=True)
         print("closed", self.current_session)
         self.save_config()
         print("Biome detection stopped.")
@@ -1054,12 +1140,34 @@ class DetectionMixin:
         if (isinstance(cached, tuple) and len(cached) == 3 and cached[2] == owner
                 and 0 <= now - float(cached[1]) < (2.0 if cached[0] else 0.75)
                 and not self._log_rejected_for(cached[0], owner[0])):
-            return cached[0]
+            if not owner[1] or not cached[0]:
+                return cached[0]
+            from .windows_process import scopes_windows_sessions
+            if not scopes_windows_sessions():
+                return cached[0]
+            from . import multi_instance
+            if multi_instance.get_main_log_path() == cached[0]:
+                return cached[0]
         try:
             path = self._resolve_latest_log_file()
         except FileNotFoundError:
             path = None
+        if path and sys.platform == "win32" and getattr(self, "logs_dir", None):
+            path = self._verified_player_log(path)
         self._latest_log_cache = (path, now, owner)
+        if path:
+            if getattr(self, "_no_client_log_warned", False):
+                self.append_log("[Session] Found the Roblox Player log. Checking the game state.")
+            self._no_client_log_since = None
+            self._no_client_log_warned = False
+        elif getattr(self, "detection_running", False) and not getattr(self, "reconnecting_state", False):
+            missing = getattr(self, "_no_client_log_since", None)
+            if missing is None:
+                self._no_client_log_since = now
+            elif now - missing >= 10 and not getattr(self, "_no_client_log_warned", False):
+                self._no_client_log_warned = True
+                self.append_log("[Session] Could not match the open Roblox window to its Player log. "
+                                "Check the selected account if you have several clients open.")
         return path
 
     def _log_rejected_for(self, path, target):
@@ -1096,8 +1204,12 @@ class DetectionMixin:
                                 "Multi-Instances page and the roblox_username setting.")
                         return None
                     return main_log
+                from .windows_process import scopes_windows_sessions
+                if scopes_windows_sessions():
+                    return None
         except Exception:
-            pass
+            if multiple_instances:
+                return None
         files = self._client_log_files()
         latest_file = None
         latest_mtime = -1
@@ -1151,15 +1263,19 @@ class DetectionMixin:
             target = str(target_username or self._get_target_roblox_username() or "").strip().lower()
             multiple = bool((getattr(self, "config", {}) or {}).get("multiple_instances_enabled"))
             previous = getattr(self, "_logs_before_dispatch", None)
+            candidate = getattr(self, "_reconnect_candidate", None)
+            active_launch = candidate and candidate[0] == since
             candidates = []
             for f in self._client_log_files():
+                if sys.platform == "win32" and "_player_" not in os.path.basename(f).casefold():
+                    continue
                 if (previous and previous[0] == since and f in previous[1]) or self._log_rejected_for(f, target):
                     continue
                 try:
                     ctime = os.path.getctime(f)
                 except OSError:
                     continue
-                if ctime + 1.0 < since:
+                if ctime + 1.0 < since or (active_launch and ctime < candidate[2]):
                     continue
                 candidates.append((ctime, f))
             if not candidates:
@@ -1167,15 +1283,26 @@ class DetectionMixin:
             candidates.sort(reverse=True)
             from . import multi_instance
             mapped = multi_instance.get_main_log_path() if multiple else None
+            if active_launch:
+                if not multiple:
+                    mapped = multi_instance._map_logs_to_pids([candidate[1]], require_match=True).get(candidate[1])
+                candidates = [(stamp, path) for stamp, path in candidates if path == mapped]
+                if not candidates:
+                    self._trace_reconnect(since, "wait_ownership",
+                                          "Fresh log found, but it does not uniquely match this Player.")
+                    return None
             if not target:
                 return next((f for _, f in candidates if not multiple or f == mapped), None)
-            target_uid, configured = multi_instance.get_configured_identity()
+            target_uid = self._log_target_userid(target)
             unmarked = []
             for _, f in candidates:
                 if mapped and f != mapped:
                     continue
                 uid, name = multi_instance._log_identity(f)
-                match = multi_instance.identity_matches(uid, name, target_uid if configured == target else "", target)
+                match = multi_instance.identity_matches(uid, name, target_uid, target)
+                if active_launch and match is False:
+                    self._trace_reconnect(since, "wait_account_mismatch",
+                                          "Fresh log belongs to another account. Input blocked.")
                 if match is True:
                     return f
                 if match is None and (not multiple or f == mapped):
@@ -1185,13 +1312,17 @@ class DetectionMixin:
             return None
 
     def _client_log_files(self):
-        from .multi_instance import _is_client_log_name
+        from . import multi_instance
 
         try:
-            # Studio and CrashHandler can update more recently than Roblox Player.
+            if not getattr(self, "logs_dir", None):
+                # Before the log directory is ready, use the open Players' logs.
+                pids = [window["pid"] for window in multi_instance._windows()]
+                return list(multi_instance._map_logs_to_pids(pids).values())
+            # Read new Player logs even before the game window appears.
             return [os.path.join(self.logs_dir, f) for f in os.listdir(self.logs_dir)
-                    if _is_client_log_name(f)]
-        except Exception:
+                    if multi_instance._is_client_log_name(f)]
+        except (AttributeError, OSError):
             return []
 
     def _get_target_roblox_username(self):
@@ -1202,6 +1333,123 @@ class DetectionMixin:
             return str(raw).strip().lower()
         except Exception:
             return ""
+
+    def _log_target_userid(self, target):
+        from . import multi_instance
+        multiple = bool(self.config.get("multiple_instances_enabled"))
+        if multiple or sys.platform != "win32":
+            uid, name = multi_instance.get_configured_identity()
+        else:
+            uid, name = multi_instance.get_configured_identity(self)
+            previous = getattr(self, "_previous_player_account", None)
+            if uid and previous and uid != previous[2]:
+                self._previous_player_account = None
+            if (not uid and previous and previous[:2] == (getattr(self, "_detection_gen", None), target)
+                    and self._get_target_roblox_username() == target):
+                return previous[2]
+        return uid if name == target else ""
+
+    def _remember_previous_player(self, pid, born):
+        # Offline fallback for a relaunch. Only a paired engine ticket in this
+        # exact live Player can identify the account. Never reuse its game state.
+        from . import multi_instance
+        target = self._get_target_roblox_username()
+        if not target or sys.platform != "win32" or self.config.get("multiple_instances_enabled"):
+            return
+        generation = getattr(self, "_detection_gen", None)
+        path = multi_instance._map_logs_to_pids([pid], require_match=True).get(pid)
+        if not path or self._log_rejected_for(path, target) or not self._owns_quiet_player_log(path, refresh=True):
+            return
+        observed, name = multi_instance._log_identity(path)
+        if not observed or name != target or psutil.Process(pid).create_time() != born:
+            return
+        with open(path, "rb") as stream:
+            # One bounded read, before closing the old window.
+            data = stream.read(1024 * 1024)
+        for line in data.splitlines():
+            if b"UgcExperienceController" not in line or not multi_instance._engine_ticket(line.decode(errors="ignore")):
+                continue
+            pair = re.search(rb'UserId"?%3a(\d+)%2c"UserName"?%3a"([A-Za-z0-9_]{1,20})"', line, re.I)
+            if (pair and pair[1].decode() == observed and pair[2].decode().lower() == target
+                    and generation == getattr(self, "_detection_gen", None)):
+                self._previous_player_account = generation, target, observed
+                break
+
+    def _owns_quiet_player_log(self, log_path, *, refresh=False, since=None):
+        """A sleeping log is usable only with a live, unambiguous owner."""
+        if sys.platform != "win32" or not log_path:
+            return False
+        try:
+            from . import multi_instance
+            from .windows_process import process_session
+
+            candidates = self._find_roblox_hwnds()
+            hwnd = self._preferred_main_hwnd(candidates)
+            if hwnd not in candidates:
+                return False
+            pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+            session = process_session()
+            if not session or process_session(pid) != session:
+                return False
+            player = psutil.Process(pid)
+            born = player.create_time()
+            who = psutil.Process().username().casefold()
+            if not who or player.username().casefold() != who or not player.is_running():
+                return False
+
+            key = (os.path.normcase(os.path.abspath(log_path)), pid, born)
+            now = time.monotonic()
+            cached = getattr(self, "_quiet_player_log_owner", None)
+            if since and born < since:
+                return False
+            candidate = getattr(self, "_reconnect_candidate", None)
+            if since and candidate and candidate[0] == since and candidate[1:] != (pid, born):
+                return False
+            if not refresh and cached and cached[0] == key and 0 <= now - cached[1] < 2:
+                return cached[2]
+
+            if (getattr(self, "config", {}) or {}).get("multiple_instances_enabled"):
+                matched = multi_instance.get_main_log_path()
+            else:
+                matched = multi_instance._map_logs_to_pids([pid], require_match=True).get(pid)
+            allowed = (bool(matched) and os.path.normcase(os.path.abspath(matched)) == key[0]
+                       and win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                       and psutil.Process(pid).create_time() == born)
+            self._quiet_player_log_owner = (key, now, allowed)
+            return allowed
+        except Exception:
+            return False
+
+    def _verified_player_log(self, path, since=None, *, refresh=False):
+        """Check the selected log against the live Player, including quiet sessions."""
+        from .windows_process import scopes_windows_sessions
+        if not path or not scopes_windows_sessions():
+            return path
+        if not self._owns_quiet_player_log(path, refresh=refresh, since=since):
+            if since is not None:
+                self._trace_reconnect(since, "wait_owner", "Player process and fresh log not uniquely matched.")
+            return None
+        from . import multi_instance
+        target = self._get_target_roblox_username()
+        if self._log_rejected_for(path, target):
+            return None
+        if target:
+            uid, username = multi_instance._log_identity(path)
+            wanted_uid = self._log_target_userid(target)
+            identity = multi_instance.identity_matches(uid, username, wanted_uid, target)
+            if identity is False or ((refresh or since is not None) and identity is None):
+                if since is not None:
+                    if identity is False:
+                        self._trace_reconnect(since, "wait_account_mismatch",
+                                              "Fresh log belongs to another account. Input blocked.")
+                    elif uid and not wanted_uid:
+                        self._trace_reconnect(since, "wait_target",
+                                              "Player log matched. Waiting to verify the configured account ID.")
+                    else:
+                        self._trace_reconnect(since, "wait_identity",
+                                              "Player log matched. Waiting for the client's account record.")
+                return None
+        return path
 
     def is_in_game_now(self, force: bool = False) -> bool:
         """True when the newest client log says the client is in the game.
@@ -1221,16 +1469,22 @@ class DetectionMixin:
         except Exception:
             log_path = None
         cache = getattr(self, "_in_game_state_cache", None)
-        if (not force and isinstance(cache, tuple) and cache[0] == log_path
+        scan = getattr(self, "_client_state_scan", None) or {}
+        # A newer reconnect poll trumps the one-second shortcut, even when
+        # Roblox stays in the same process and keeps writing the same file.
+        if (not force and isinstance(cache, tuple) and cache[0] == log_path == scan.get("path")
+                and bool(cache[2]) == (scan.get("state") == "in_game")
                 and 0 <= now - float(cache[1]) < 1.0):
             return bool(cache[2])
         state = False
         if log_path and os.path.exists(log_path):
             try:
-                # A dead session's last state is also Equipped - only trust a
-                # log that is still being written.
+                # A dead log can end in Equipped as well. A live Player may
+                # write nothing for minutes, so accept an old log only if
+                # it belongs to the window EndSol is actually using.
                 fresh = (now - os.path.getmtime(log_path)) <= 600.0
-                state = fresh and self._scan_client_session_state(log_path) == "in_game"
+                state = ((fresh or self._owns_quiet_player_log(log_path))
+                         and self._scan_client_session_state(log_path) == "in_game")
             except OSError:
                 state = False
         try:
@@ -1250,7 +1504,9 @@ class DetectionMixin:
         """
         now = time.time()
         cache = getattr(self, "_client_state_cache", None)
-        if isinstance(cache, tuple) and 0 <= now - float(cache[0]) < 1.0:
+        scan = getattr(self, "_client_state_scan", None) or {}
+        if (isinstance(cache, tuple) and cache[1] == scan.get("state")
+                and 0 <= now - float(cache[0]) < 1.0):
             return str(cache[1])
         state = self._scan_client_session_state()
         try:
@@ -1293,6 +1549,7 @@ class DetectionMixin:
             size = stat.st_size
             identity = (stat.st_dev, stat.st_ino)
         except Exception:
+            self._client_state_scan = None
             return "unknown"
 
         scan = getattr(self, "_client_state_scan", None)
@@ -1311,14 +1568,28 @@ class DetectionMixin:
         else:
             start = int(scan.get("offset", 0) or 0)
 
-        scan.update(identity=identity, size=size, modified=stat.st_mtime_ns)
-        if start >= size:
+        if not reset and start >= size:
             return str(scan.get("state") or "unknown")
         try:
             with open(log_path, "rb") as f:
+                # The client can truncate and refill the same file between two
+                # polls. A larger size and the same inode do not imply append.
+                suffix = scan.get("tail", b"")
+                if suffix:
+                    f.seek(start - len(suffix))
+                    if f.read(len(suffix)) != suffix:
+                        start = max(0, size - CLIENT_STATE_INIT_BYTES)
+                        scan = {"path": log_path, "offset": start, "state": "unknown"}
+                        self._client_state_scan = scan
+                        self._client_state_cache = None
+                        suffix = b""
+                scan.update(identity=identity, size=size, modified=stat.st_mtime_ns)
+                if start >= size:
+                    return str(scan.get("state") or "unknown")
                 f.seek(start)
-                data = f.read()
+                data = f.read(size - start)
         except OSError:
+            self._client_state_scan = None
             return "unknown"
 
         cut = data.rfind(b"\n")
@@ -1326,8 +1597,9 @@ class DetectionMixin:
             return str(scan.get("state") or "unknown")
         data = data[:cut + 1]
         scan["offset"] = start + len(data)
+        scan["tail"] = (suffix + data[-96:])[-96:]
         events = _client_session_events(data)
-        if (getattr(self, "config", {}) or {}).get("detailed_logs"):
+        if detailed_log_enabled(getattr(self, "config", {}) or {}, "reconnect"):
             accepted = SERVER_ACCEPTED_RE.search(data)
             if accepted and "server_accepted_at" not in scan:
                 try:
@@ -1355,6 +1627,7 @@ class DetectionMixin:
             pos, event = events[-1]
             if event == "in_game":
                 scan.pop("menu_auto_start_at", None)
+            scan["disconnected"] = event == "disconnect"
             scan["state"] = "menu" if event == "disconnect" else event
             scan["menu_marker"] = (log_path, start + pos) if event == "menu" else None
         return str(scan.get("state") or "unknown")
@@ -1408,8 +1681,8 @@ class DetectionMixin:
             if not target_username:
                 return True
             try:
-                from .multi_instance import identity_matches, get_configured_identity
-                target_uid = get_configured_identity()[0]
+                from .multi_instance import identity_matches
+                target_uid = self._log_target_userid(target_username)
             except Exception:
                 identity_matches = None
                 target_uid = ""
@@ -1714,6 +1987,9 @@ class DetectionMixin:
                     if src.get("obtainment_type") and not entry.get("obtainment_type"):
                         entry["obtainment_type"] = src["obtainment_type"]
                     touched = True
+                if src.get("recipe_lines") and "craftable" in (src.get("flags") or []):
+                    entry["recipe_lines"] = list(src["recipe_lines"])
+                    touched = True
                 override = str(src.get("_fandom_title") or "").strip()
                 if override:
                     entry["_fandom_title"] = override
@@ -1855,7 +2131,7 @@ class DetectionMixin:
                 pass
 
     def _request_biome_refresh(self, *, unknown=False):
-        if not self.config.get("auto_update_biome_data", True):
+        if getattr(self, "_offline_watch_active", False) or not self.config.get("auto_update_biome_data", True):
             return
         lock = self._biome_refresh_lock
         if not lock.acquire(blocking=False):
@@ -1962,7 +2238,10 @@ class DetectionMixin:
         if isinstance(_fcm_mut, dict):
             # The raw key is a wiki-link artifact; give the record its real
             # display name (the craftable mutated form, NOT the base aura).
-            _fcm_mut.setdefault("name", "Calamity of the Crimson Moon (紅月の災厄)")
+            _fcm_mut["name"] = "Calamity of the Crimson Moon (紅月の災厄)"
+            _fcm_mut["_fandom_title"] = "Calamity of the Crimson Moon"
+            _fcm_mut["obtainment_type"] = "craftable"
+            _fcm_mut["flags"] = ["craftable"]
             if not str(_fcm_mut.get("obtainment", "")).strip():
                 _fcm_mut["obtainment"] = "Crafted at Jake's Workshop"
                 _fcm_mut["obtainment_type"] = "craftable"
@@ -2578,6 +2857,9 @@ class DetectionMixin:
             info["image_urls"] = urls
         info["fandom_page"] = "https://sol-rng.fandom.com/wiki/" + str(aura_name or "").replace("_", " ").replace(" ", "_")
         info["_metadata_source"] = "fandom_article"
+        recipe = _aura_recipe_lines(text)
+        if recipe:
+            info["recipe_lines"] = recipe
         info["_metadata_quality"] = "verified_article_fields"
         return info
 
@@ -2590,6 +2872,9 @@ class DetectionMixin:
         key = next((k for k in (name, name.replace(" ", "_"), name.replace("_", " "))
                     if k in catalog), None)
         if key is None:
+            key = next((k for k, row in catalog.items() if isinstance(row, dict)
+                        and row.get("_fandom_title") == name.replace("_", " ")), None)
+        if key is None:
             return {"error": "Aura not found in the index"}
         cached = getattr(self, "_fandom_aura_detail_cache", {}).get(key)
         if cached and not cached.get("error"):
@@ -2598,7 +2883,9 @@ class DetectionMixin:
         entry.setdefault("name", key)
         if (getattr(self, "config", None) or {}).get("auto_update_biome_aura_data", True):
             titles = [entry.get("_fandom_title"), key.replace("_", " ")]
-            if "_" in key:
+            if "|" in key and entry.get("_fandom_title"):
+                titles = [entry["_fandom_title"]]
+            elif "_" in key:
                 left, right = key.split("_", 1)
                 titles.append(left + " : " + right.replace("_", " "))
             self._schedule_aura_detail_refresh(key, [x for x in titles if x])
@@ -2647,6 +2934,8 @@ class DetectionMixin:
                 entry = dict(catalog.get(name) or {})
                 for field, value in parsed.items():
                     if value is None or value in ("", [], ["None", 1]):
+                        continue
+                    if field == "recipe_lines" and "craftable" not in (entry.get("flags") or []):
                         continue
                     if field in {"obtainment_type", "obtainment"} and (entry.get("limited")
                             or entry.get("obtainment_type") in {
@@ -3932,14 +4221,15 @@ class DetectionMixin:
 
             def _job():
                 try:
-                    if not self.detection_running:
-                        return
-                    if getattr(self, "reconnecting_state", False):
+                    if (not self.detection_running or self.reconnecting_state
+                            or self.config.get("enable_idle_mode") or not self.config.get("auto_roll_biome_enabled")
+                            or not self._game_ready_for_actions()):
                         return
                     selected = {str(b).strip().upper() for b in (self.config.get("auto_roll_biome_list") or [])}
                     biome_now = str(getattr(self, "current_biome", "") or "")
                     if not biome_now:
                         return
+                    should_be_off = biome_now.strip().upper() in selected
                     region = self.config.get("autoroll_status_region") or []
                     button = self.config.get("autoroll_toggle_button") or []
                     if len(region) != 4 or not all(float(v) > 0 for v in region[2:]):
@@ -3948,19 +4238,19 @@ class DetectionMixin:
                         return
                     if not self.activate_roblox_window():
                         return
-                    should_be_off = biome_now.strip().upper() in selected
-                    text = (self.extract_text_winocr(tuple(int(v) for v in region)) or "")
-                    norm = re.sub(r"[^a-z]", "", (text or "").lower())
-                    if "off" in norm:
+                    text = self.extract_text_winocr(tuple(int(v) for v in region)) or ""
+                    norm = re.sub(r"[^a-z]", "", text.lower())
+                    if norm in ("off", "autorolloff"):
                         status = "off"
-                    elif "on" in norm:
+                    elif norm in ("on", "autorollon"):
                         status = "on"
                     else:
                         # OCR read nothing usable - never blind-click.
                         self.append_log(f"[Auto-Roll] {biome_now}: status OCR unreadable - skipped.")
                         return
                     bx, by = int(button[0]), int(button[1])
-                    if self.current_biome != biome_now:
+                    if (self.current_biome != biome_now or not self.detection_running
+                            or not self._game_ready_for_actions() or not self.config.get("auto_roll_biome_enabled")):
                         return
                     if should_be_off and status == "on" and self.Global_MouseClick(bx, by):
                         self.append_log(f"[Auto-Roll] {biome_now}: Auto-Roll was ON - disabled.")
@@ -4045,8 +4335,7 @@ class DetectionMixin:
         if not self.is_roblox_focused():
             return None
         try:
-            directory = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
-                                     "EndSolMacro", "images")
+            directory = str(IMAGES_DIR)
             os.makedirs(directory, exist_ok=True)
             path = os.path.join(directory, f"rare_biome_{biome.lower()}_{int(time.time())}.png")
             self._capture_game_for_notification().save(path)
@@ -4060,8 +4349,12 @@ class DetectionMixin:
             queue = getattr(self, "_biome_webhook_queue", None)
             if queue is None:
                 self._biome_webhook_queue = queue = Queue(maxsize=128)
-                threading.Thread(target=self._send_biome_webhooks, args=(queue,),
-                                 name="BiomeWebhooks", daemon=True).start()
+            worker = getattr(self, "_biome_webhook_worker", None)
+            if worker is None or not worker.is_alive():
+                worker = threading.Thread(target=self._send_biome_webhooks, args=(queue,),
+                                          name="BiomeWebhooks", daemon=True)
+                worker.start()
+                self._biome_webhook_worker = worker
             try:
                 queue.put_nowait((biome, message_type, phase, screenshot_path))
             except Full:
@@ -4073,7 +4366,10 @@ class DetectionMixin:
             try:
                 self.send_webhook(biome, message_type, phase, screenshot_path=screenshot_path)
             except Exception as error:
-                self.error_logging(error, f"Could not send {biome} - {phase} webhook")
+                try:
+                    self.error_logging(error, f"Could not send {biome} - {phase} webhook")
+                except Exception:
+                    pass
             finally:
                 queue.task_done()
 
@@ -4176,10 +4472,9 @@ class DetectionMixin:
                 self.check_biome_in_logs()
                 self._request_biome_refresh()
                 self.update_session_time()
-                time.sleep(1)
-
             except Exception as e:
                 self.error_logging(e, "Error in biome_loop_check function.")
+            time.sleep(1)
 
     def aura_loop_check(self):
         session = getattr(self, "_aura_session", None)
@@ -4207,10 +4502,9 @@ class DetectionMixin:
             try:
                 with self.lock:
                     self.auto_biome_change()
-                time.sleep(1)
-
             except Exception as e:
                 self.error_logging(e, "Error in biome_itemchange_loop function.")
+            time.sleep(1)
 
     def _mark_station_return_needed(self):
         if self.config.get("enable_idle_mode") or self.is_fishing_mode_enabled():
@@ -4221,11 +4515,32 @@ class DetectionMixin:
             self._jake_return_to_station = True
 
     def _resume_timer_after_reconnect(self):
+        # The monitor and a pending launch can observe the same entry together.
+        gate = self.__dict__.setdefault("_resume_input_gate", threading.Lock())
+        if not gate.acquire(blocking=False):
+            return
         try:
+            if not getattr(self, "detection_running", True):
+                return
+            generation = getattr(self, "_detection_gen", None)
+            recovery = getattr(self, "_reconnect_generation", 0)
+            if getattr(self, "_camera_adjusting", None) is not None:
+                return
+            if getattr(self, "reconnecting_state", False) and hasattr(self, "_arm_rejoin_camera"):
+                self._arm_rejoin_camera()
+                if getattr(self, "_rejoin_camera_ticket", None) is not None:
+                    self._latest_log_cache = None
+                    self._adjust_camera_after_rejoin()
+                elif self.config.get("zoom_out_on_reconnect", True) is not True:
+                    self.append_log("[Camera] Zoom-out skipped: disabled.")
+                if (not self.detection_running or generation != getattr(self, "_detection_gen", None)
+                        or recovery != getattr(self, "_reconnect_generation", 0)):
+                    return
             if (self.config.get("min_graphics_on_reconnect") is True
                     and self.detection_running and self.reconnecting_state):
                 self._apply_min_graphics_after_reconnect()
-                if not self.detection_running:
+                if (not self.detection_running or generation != getattr(self, "_detection_gen", None)
+                        or recovery != getattr(self, "_reconnect_generation", 0)):
                     return
             if getattr(self, "timer_paused_by_disconnect", False):
                 self.start_time = datetime.now()
@@ -4260,6 +4575,8 @@ class DetectionMixin:
             self.save_config()
         except Exception as e:
             self.error_logging(e, "_resume_timer_after_reconnect")
+        finally:
+            gate.release()
 
     def fallback_reconnect(self, current_attempt):
         print(f"Attempting fallback reconnect from attempt {current_attempt}...")
@@ -4272,12 +4589,11 @@ class DetectionMixin:
                 self._enter_offline_mode("Fallback reconnect needed but the internet connection is down.")
                 return
             ok = bool(self._run_reconnect_cycle(current_attempt))
-            if not ok and getattr(self, "detection_running", False) and not self._mode_reconnect_is_parked():
-                # The game was not confirmed - keep the feature gate closed
-                # so nothing clicks into the main menu.
-                self.append_log(
-                    "[Reconnect] Fallback cycle did not confirm the game - "
-                    "keeping the macro locked until a real rejoin.")
+            if (not ok and self.detection_running and not self._mode_reconnect_is_parked()
+                    and not getattr(self, "_offline_watch_active", False)
+                    and not getattr(self, "_reconnect_in_progress", False)
+                    and not getattr(self, "_waiting_for_pinned_main", False)):
+                self._stop_launcher_reconnect("Fallback reconnect could not confirm game entry.")
         finally:
             if not getattr(self, "detection_running", False):
                 self.reconnecting_state = False
@@ -4458,33 +4774,35 @@ class DetectionMixin:
                 self.config.get("search_bar", DEFAULT_CONFIG["search_bar"]),
             )
             if aura_menu and aura_menu[0]:
-                try:
-                    autoit.mouse_click("left", aura_menu[0], aura_menu[1], 1, speed=3)
-                    time.sleep(0.67)
-                    autoit.mouse_click("left", search_bar[0], search_bar[1], 1, speed=3)
-                except Exception:
-                    try:
-                        self.Global_MouseClick(aura_menu[0], aura_menu[1])
-                        time.sleep(0.67)
-                        self.Global_MouseClick(search_bar[0], search_bar[1])
-                    except Exception:
-                        pass
+                hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
+
+                def aura_input_ready():
+                    return self.detection_running and not self.reconnecting_state and not self._is_fishing_blocked()
+
+                if not self._ensure_chat_closed_for_aura(hwnd=hwnd, can_input=aura_input_ready):
+                    return
+                if not self.Global_MouseClick(*aura_menu, before_click=aura_input_ready, expected_hwnd=hwnd):
+                    return
+                time.sleep(0.67)
+                self.Global_MouseClick(*search_bar, before_click=aura_input_ready, expected_hwnd=hwnd)
                 time.sleep(0.67)
                 try:
-                    screenshot_dir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EndSolMacro", "images")
+                    screenshot_dir = str(IMAGES_DIR)
                     os.makedirs(screenshot_dir, exist_ok=True)
                     filename = os.path.join(screenshot_dir, f"aura_screenshot_{int(time.time())}.png")
-                    if not self.is_roblox_focused():
+                    if not self._roblox_input_ready(hwnd):
                         self.append_log("[Aura Screenshot] Roblox not focused, skipping screenshot")
                     else:
                         img = self._capture_game_for_notification()
                         img.save(filename)
                         self.send_aura_screenshot_webhook(filename)
                     self.last_aura_screenshot_time = datetime.now()
-                    autoit.mouse_click("left", inventory_close_button[0], inventory_close_button[1], 1, speed=3)
-                    time.sleep(0.67)
                 except Exception as e:
                     self.error_logging(e, "Error taking/sending aura screenshot")
+                finally:
+                    if self._roblox_input_ready(hwnd):
+                        self.Global_MouseClick(*inventory_close_button, before_click=lambda: self._roblox_input_ready(hwnd), expected_hwnd=hwnd)
+                        time.sleep(0.67)
         except Exception as e:
             self.error_logging(e, "Error in perform_periodic_aura_screenshot_sync")
 
@@ -4508,11 +4826,12 @@ class DetectionMixin:
     def _merchant_teleporter_impl(self):
         self._last_merchant_sequence_ran = False
         self._last_merchant_sequence_requires_reset = False
+        self._last_merchant_visit_completed = False
         if getattr(self, "_jake_full_owns_game", lambda: False)():
             return
-        fishing = bool(getattr(self, "_fishing_br_sc_override", False))
         if getattr(self, "_br_sc_running", False) or getattr(self, "_mt_running", False):
             return
+        fishing = self._owns_fishing_callback()
         if self.is_fishing_mode_enabled() and not fishing:
             return
         if getattr(self, "_eden_running", False) or self._potion_owns_game():
@@ -4520,98 +4839,43 @@ class DetectionMixin:
         if not self._game_ready_for_actions():
             return
         if time.time() - (getattr(self, "last_merchant_interaction", 0) or 0) < 300:
+            self._log_item_postponed("Merchant Teleporter", "visit cooldown")
             return
 
         self._mt_running = True
-        inventory_open = False
-        inventory_close = self.config.get("inventory_close_button", DEFAULT_CONFIG["inventory_close_button"])
-
-        def cancelled():
-            return (not self.detection_running or self.reconnecting_state
-                    or self.auto_pop_state or self.on_auto_merchant_state or not self.is_roblox_focused()
-                    or getattr(self, "_jake_full_owns_game", lambda: False)())
-
-        def wait(seconds):
-            return self._merchant_wait(seconds, cancelled)
-
         try:
-            if not self.detection_running or self.reconnecting_state or self._biome_action_pending():
-                return
-            self.activate_roblox_window()
-            if cancelled():
-                return
-            ensure_english_layout_silent()
-            if cancelled():
-                return
-            delay = int(self.config.get("inventory_click_delay", "0")) / 1000.0
-            menu = self.config.get("inventory_menu", DEFAULT_CONFIG["inventory_menu"])
-            items = self.config.get("items_tab", DEFAULT_CONFIG["items_tab"])
-            search = self.config.get("search_bar", DEFAULT_CONFIG["search_bar"])
-            slot = self.config.get("first_item_inventory_slot_pos", DEFAULT_CONFIG["first_item_inventory_slot_pos"])
-            amount = self.config.get("amount_box", DEFAULT_CONFIG["amount_box"])
-            use = self.config.get("use_button", DEFAULT_CONFIG["use_button"])
-            if not all(merchant_point_configured(point) for point in (menu, items, search, slot, amount, use, inventory_close)):
-                self.append_log("[Merchant] Inventory calibration is incomplete; skipping the teleporter.")
-                return
+            def allowed():
+                return (self.detection_running and not self.reconnecting_state
+                        and not self.auto_pop_state and not self.on_auto_merchant_state
+                        and (self._fishing_item_allowed() if fishing else not self._biome_action_pending())
+                        and not getattr(self, "_jake_full_owns_game", lambda: False)())
 
-            self.Global_MouseClick(*menu)
-            inventory_open = True
-            if not wait(0.6 + delay): return
-            self.Global_MouseClick(*items)
-            if not wait(0.45 + delay): return
-            if not self.Global_MouseClick(*search):
+            if self._biome_action_pending() or not allowed():
+                self._log_item_postponed("Merchant Teleporter", "biome or handoff active")
                 return
-            if not wait(0.25 + delay): return
-            if not select_field_text(autoit.send, lambda: not cancelled()):
+            self._merchant_detail("Looking for Merchant Teleporter in inventory.")
+            used = self._use_inventory_item("merchant teleporter", allowed=allowed, fishing=fishing,
+                                            replace=replace_field_text)
+            if not used:
+                self._merchant_detail("Merchant Teleporter use did not complete.")
                 return
-            self._safe_type_text("merchant teleporter")
-            if not wait(0.65 + delay): return
-
-            if not self._ocr_first_slot_matches("merchant teleporter", strict=True):
-                if not wait(0.4 + delay): return
-                if not self._ocr_first_slot_matches("merchant teleporter", strict=True):
-                    self.append_log("[Merchant] Merchant Teleporter was not confirmed in the first inventory slot.")
-                    return
-            if cancelled(): return
-            self.Global_MouseClick(*slot)
-            if not wait(0.4 + delay): return
-            if not self.Global_MouseClick(*amount):
-                return
-            if not wait(0.15 + delay): return
-            if not select_field_text(autoit.send, lambda: not cancelled()):
-                return
-            self._safe_type_text("1")
-            if not wait(0.2 + delay): return
-
-            if cancelled():
-                return
-            # A missing shop does not prove the player stayed at the fishing spot.
-            self._last_merchant_sequence_requires_reset = fishing
+            self._merchant_detail("Merchant Teleporter use sent; waiting to talk to the merchant.")
             self._last_merchant_sequence_ran = True
-            self.Global_MouseClick(*use)
-            if not wait(0.45 + delay): return
-            self.Global_MouseClick(*inventory_close)
-            inventory_open = False
-            if not wait(1.25 + delay): return
-
-            if self._biome_action_pending():
+            self._last_merchant_sequence_requires_reset = fishing
+            if (getattr(self, "_fishing_panel_pending", None) or self._biome_action_pending()
+                    or not self._merchant_wait(1.25, lambda: not allowed() or not self.is_roblox_focused())
+                    or self._biome_action_pending() or not self._game_ready_for_actions()):
                 return
-            completed = self.Merchant_Handler()
-            if not completed:
+            self._last_merchant_visit_completed = bool(self.Merchant_Handler())
+            if not self._last_merchant_visit_completed:
                 self.append_log("[Merchant] Shop visit not completed after using the teleporter.")
-            if not fishing and not cancelled() and not self._biome_action_pending():
+            if not fishing and allowed():
                 limbo = getattr(self, "auto_merchant_in_limbo_var", None)
                 if limbo is not None and limbo.get():
                     self._teleport_crack_impl()
         except Exception as e:
             self.error_logging(e, "Error in use_merchant_teleporter function.")
         finally:
-            if inventory_open and not self.reconnecting_state and self.is_roblox_focused():
-                try:
-                    if self._owned_window_close_visible(inventory_close):
-                        autoit.mouse_click("left", *inventory_close, speed=3)
-                except Exception:
-                    pass
             self._mt_running = False
             self._cancel_next_actions_until = datetime.min
 

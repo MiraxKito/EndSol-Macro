@@ -26,12 +26,12 @@ class RecorderMixin:
         else:
             start_x, start_y = rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
         end_y = min(start_y + max(1, round(rect[3] * 75 / 1080)), rect[1] + rect[3] - 1)
-        autoit.mouse_move(start_x, start_y, 0)
+        autoit.mouse_move(start_x, start_y, speed=3)
         autoit.mouse_down("right")
         try:
             if wait(delay) is False or win32gui.GetForegroundWindow() != hwnd:
                 return False
-            autoit.mouse_move(start_x, end_y, 0)
+            autoit.mouse_move(start_x, end_y, speed=3)
             return wait(delay) is not False
         finally:
             autoit.mouse_up("right")
@@ -54,7 +54,7 @@ class RecorderMixin:
         for point in points:
             if not window_ready():
                 return {"success": False, "error": "The Roblox window changed during camera alignment."}
-            autoit.mouse_click("left", *point, speed=0)
+            autoit.mouse_click("left", *point, speed=3)
             time.sleep(0.3)
 
         if not window_ready() or not self._drag_roblox_camera(points[-1], time.sleep, 0.1):
@@ -279,7 +279,7 @@ class RecorderMixin:
 
             typ = event.get("type", "")
             if typ == "mouse_move":
-                autoit.mouse_move(int(event.get("x", 0)), int(event.get("y", 0)), speed=0)
+                autoit.mouse_move(int(event.get("x", 0)), int(event.get("y", 0)), speed=1)
             elif typ in ("mouse_down", "mouse_up"):
                 getattr(autoit, typ)(event.get("button", "left"))
             elif typ == "mouse_wheel":

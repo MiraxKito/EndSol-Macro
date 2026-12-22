@@ -79,6 +79,10 @@ const GAME_BIOMES = [
 export default function MiscPage({ active = true }: { active?: boolean } = {}) {
   const { config, saveCalibration, saveConfig, error, biomeCatalog } = useConfig();
   const t = useT();
+  const savedWait = String(config?.reconnect_game_wait_seconds ?? 360);
+  const [gameWait, setGameWait] = useState(savedWait);
+  useEffect(() => { setGameWait(savedWait); }, [savedWait]);
+  const validWait = /^\d{2,3}$/.test(gameWait) && Number(gameWait) >= 60 && Number(gameWait) <= 900;
   const gameBiomes = [...new Set([...GAME_BIOMES, ...Object.keys(biomeCatalog)])].filter(isTrackedBiome);
   const [ocrStatus, setOcrStatus] = useState<{
     installed: boolean;
@@ -502,11 +506,31 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
         />
         {(config.auto_reconnect || config.scheduled_rejoin_enabled) && (
           <>
+            <div className="form-group" style={{ margin: "8px 0 16px 16px" }}>
+              <label className="form-label" htmlFor="game-load-wait">{t("Wait for game to load")}</label>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <input id="game-load-wait" className="form-input" type="number" min={60} max={900} step={1}
+                  style={{ width: 100 }} value={gameWait} aria-invalid={!validWait} aria-describedby="game-load-hint"
+                  onChange={event => setGameWait(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === "Enter") event.currentTarget.blur();
+                    if (event.key === "Escape") setGameWait(savedWait);
+                  }}
+                  onBlur={() => {
+                    if (validWait && gameWait !== savedWait) updateConfig("reconnect_game_wait_seconds", Number(gameWait));
+                  }} />
+                <span>{t("seconds")}</span>
+              </div>
+              <p id="game-load-hint" className="form-hint" role={validWait ? undefined : "alert"}>
+                {validWait ? t("Maximum per relaunch after the game window is ready. 60–900 seconds, default 360.")
+                  : t("Enter a whole number from 60 to 900. Your previous value is still saved.")}
+              </p>
+            </div>
             <div
               className="form-hint"
               style={{ marginTop: "6px", marginBottom: "8px" }}
             >
-              Private server code links and Roblox share links work here. Calibrate Start on the game's landing screen after opening Roblox in the same mode you will use for reconnect.
+              {t("Private server code links and Roblox share links work here. Calibrate Start on the game's landing screen after opening Roblox in the same mode you will use for reconnect.")}
             </div>
             <div
               style={{

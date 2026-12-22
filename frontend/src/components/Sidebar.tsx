@@ -4,7 +4,7 @@ interface SidebarProps {
   isGlitching: boolean;
   macroVersion: string;
   customTheme?: any;
-  adoTheme?: boolean;
+  winterTheme?: boolean;
 }
 import { useGlitchText } from "../hooks/useGlitchText";
 import { useEffect, useRef } from "react";
@@ -60,7 +60,7 @@ export default function Sidebar({
   isGlitching,
   macroVersion,
   customTheme,
-  adoTheme,
+  winterTheme,
 }: SidebarProps) {
   const t = useT();
   const labels = customTheme?.custom_labels || {};
@@ -119,7 +119,7 @@ export default function Sidebar({
         <div>
           <h1>{title}</h1>
           <div className="version">{version}</div>
-          {adoTheme && <div className="ado-theme-banner">Ado’s Takeover</div>}
+          {winterTheme && <div className="winter-banner"><span aria-hidden="true">❄</span>{t("New Year")}</div>}
         </div>
       </div>
 

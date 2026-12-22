@@ -8,7 +8,7 @@ else:
     import autoit
     import win32gui
 
-from .field_input import select_field_text
+from .field_input import replace_field_text
 from .calibration_detection import BUTTON_PROBES, button_probe_region, clip_probe_region
 from .coordinates import get_client_rect_screen, valid_client_point
 from .custom_path_manager import load_path_for_feature_meta, resolve_walk_multiplier
@@ -21,6 +21,8 @@ JAKE_FULL_PRIORITY = 20
 JAKE_FULL_ACTIONS = {
     JAKE_ACTION, "biome", "merchant_ocr", "secondary_antiafk",
     "remote:use", "remote:rejoin", "remote:screenshot", "remote:screenshot:all",
+    # These only manage the macro and run after the current craft finishes.
+    "remote:stop", "remote:restart", "remote:close", "remote:set", "remote:toggle",
 }
 
 
@@ -223,15 +225,14 @@ class JakeCraftMixin:
 
                 if not (click("jake_search_bar") and wait(0.45)):
                     return True, moved
-                if not select_field_text(autoit.send, available):
-                    return True, moved
-                if not wait(0.2):
-                    return True, moved
-                autoit.send("{BACKSPACE}")
-                if not wait(0.2):
-                    return True, moved
                 query = JAKE_JAPANESE_TITLES.get(recipe, "Ragnar" if recipe == "Ragnaröker" else recipe)
-                self._safe_type_text(query)
+
+                def search_delay():
+                    return wait(0.2)
+
+                if not replace_field_text(autoit.send, self._safe_type_text, query, available,
+                                          before_clear=search_delay, before_type=search_delay):
+                    return True, moved
                 if not wait(0.5):
                     return True, moved
                 autoit.send("{ENTER}")

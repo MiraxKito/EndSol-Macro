@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 export default function DeveloperNotice() {
     const t = useT();
     const dialog = useRef<HTMLDialogElement>(null);
+    const [confirming, setConfirming] = useState(false);
     const [saving, setSaving] = useState(false);
     const [saveFailed, setSaveFailed] = useState(false);
 
@@ -25,8 +26,18 @@ export default function DeveloperNotice() {
         return () => { active = false; };
     }, []);
 
-    const dismiss = async () => {
+    const showConfirmation = (value: boolean) => {
         if (saving) return;
+        setSaveFailed(false);
+        setConfirming(value);
+    };
+
+    useEffect(() => {
+        if (dialog.current?.open) dialog.current.querySelector("h2")?.focus();
+    }, [confirming]);
+
+    const dismiss = async () => {
+        if (!confirming || saving) return;
         setSaving(true);
         setSaveFailed(false);
         try {
@@ -45,24 +56,66 @@ export default function DeveloperNotice() {
             ref={dialog}
             className="developer-notice"
             aria-labelledby="developer-notice-title"
-            onCancel={e => e.preventDefault()}
+            onKeyDown={e => {
+                // A native dialog cancel event can be non-cancelable in WebView.
+                if (e.key === "Escape") {
+                    e.preventDefault();
+                    if (confirming) showConfirmation(false);
+                }
+            }}
+            onCancel={e => {
+                e.preventDefault();
+                if (confirming) showConfirmation(false);
+            }}
         >
-            <h2 id="developer-notice-title" tabIndex={-1}>{t("A note from the developer")}</h2>
-            <p>{t("I’m still working on EndSol Macro and adding features. We now have an EndSol Discord where you can follow updates and report bugs directly to me. I read the reports there and use them to work on fixes.")}</p>
-            <p>{t("I maintain EndSol Macro on my own. If you’d like to support my work, you can send Robux through my Roblox profile.")}</p>
-            <div className="developer-notice-links">
-                <a className="btn" href={COMMUNITY_URL} target="_blank" rel="noreferrer">{t("EndSol Discord")}</a>
-                <a className="btn" href={ROBLOX_PROFILE} target="_blank" rel="noreferrer">{t("Send Robux")}</a>
+            {["tl", "tr", "bl", "br"].map(pos => <span key={pos} className={`corner-bracket ${pos}`} aria-hidden="true" />)}
+            <div className="developer-notice-body">
+                <header>
+                    <svg width="40" height="40" viewBox="-20 -20 40 40" fill="none" stroke="currentColor"
+                        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        {[0, 60, 120, 180, 240, 300].map(angle =>
+                            <path key={angle} transform={`rotate(${angle})`} d="M0 -18V-6L5.2 -3M-4 -14L0 -10L4 -14" />)}
+                    </svg>
+                    <div>
+                        <span>{t("A note from the developer")}</span>
+                        <h2 id="developer-notice-title" tabIndex={-1}>
+                            {confirming ? t("Are you sure you want to close this notice?") : t("EndSol’s winter update")}
+                        </h2>
+                    </div>
+                </header>
+                {confirming ? <>
+                    <p>{t("This notice won’t appear the next time you start EndSol.")}</p>
+                    {saveFailed && <p role="alert">{t("Could not save your choice. Please try again.")}</p>}
+                </> : <>
+                    <p>{t("The default calibrations have changed. If you use a standard 1920×1080 display at 100% scaling, I recommend reapplying the preset for your Roblox window mode.")}</p>
+                    <ol>
+                        <li>{t("Macro Calibrations")} <span>→</span> {t("Built-in calibration presets")}</li>
+                        <li>1920×1080 <span>·</span> 100% <span>·</span> {t("Windowed")} / {t("Fullscreen")}</li>
+                        <li>{t("Preview preset")} <span>→</span> {t("Apply calibration")}</li>
+                    </ol>
+                    <p>{t("Your saved points won’t change automatically.")}</p>
+                    <div className="developer-notice-links">
+                        <a href={COMMUNITY_URL} target="_blank" rel="noreferrer">{t("EndSol Discord")}</a>
+                        <a href={ROBLOX_PROFILE} target="_blank" rel="noreferrer">{t("Send Robux")}</a>
+                    </div>
+                </>}
             </div>
-            <p>{t("Thanks for using EndSol Macro and helping me improve it!")}</p>
-            {saveFailed && <p role="alert">{t("Could not save your choice. Please try again.")}</p>}
-            <div className="developer-notice-actions">
-                <button className="developer-notice-skip" type="button" disabled={saving} onClick={() => dialog.current?.close()}>
-                    {t("Skip this time")}
-                </button>
-                <button className="btn btn-accent" type="button" disabled={saving} onClick={dismiss}>
-                    {t("Close message")}
-                </button>
+            <div className="developer-notice-actions" key={confirming ? "confirmation" : "notice"}>
+                {confirming ? <>
+                    <button className="btn" type="button" disabled={saving} onClick={() => showConfirmation(false)}>
+                        {t("Cancel")}
+                    </button>
+                    <button className="btn btn-accent" type="button" disabled={saving} onClick={dismiss}>
+                        {t("Close")}
+                    </button>
+                </> : <>
+                    <button className="btn developer-notice-skip" type="button" onClick={() => dialog.current?.close()}>
+                        {t("Skip this time")}
+                    </button>
+                    <button className="btn btn-accent" type="button" onClick={() => showConfirmation(true)}>
+                        {t("Close and don’t show again")}
+                    </button>
+                </>}
             </div>
         </dialog>
     );

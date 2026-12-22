@@ -112,7 +112,7 @@ class SpotFishing:
                 autoit.mouse_move(*point, speed=3)
             if not owned() or win32gui.GetCursorPos() != point:
                 return False
-            autoit.mouse_click("left", *point, speed=0)
+            autoit.mouse_click("left", *point, speed=3)
             return True
         except Exception:
             self.next_check = 0.0

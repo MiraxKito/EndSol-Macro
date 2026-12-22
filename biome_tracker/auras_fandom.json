@@ -15095,7 +15095,7 @@
     "description": "Eclipse is a Legendary tier aura, and can only be obtained via crafting in Jake's Workshop. Its rarity is displayed as \"Legendary crafted\". It gives 100,032 stat upon crafting.",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Eclipse",
     "rarity": null,
-    "rarity_name": null,
+    "rarity_name": "Legendary",
     "native_rarity": null,
     "exclusive_biome": [
       "None",
@@ -15147,7 +15147,13 @@
         "caption": "Chat Opening."
       }
     ],
-    "_fandom_title": "Eclipse"
+    "_fandom_title": "Eclipse",
+    "recipe_lines": [
+      "1 × Lunar",
+      "1 × Solar",
+      "1 × Divinus"
+    ],
+    "obtainment_type": "craftable"
   },
   "Cell_Asteroides": {
     "music_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Richard_Philip_Birdsall_-_Jurassic_Lands.mp3",
@@ -15155,7 +15161,7 @@
     "description": "Cell Asteroides is a Exalted tier aura that was added in Eon 1-20. It is a craftable aura and worth 13,770,000 Collected Stat.",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Cell_Asteroides",
     "rarity": null,
-    "rarity_name": null,
+    "rarity_name": "Exalted",
     "native_rarity": null,
     "exclusive_biome": [
       "None",
@@ -15212,7 +15218,18 @@
         "caption": "Earth & Moon"
       }
     ],
-    "_fandom_title": "Cell Asteroides"
+    "_fandom_title": "Cell Asteroides",
+    "recipe_lines": [
+      "1 × Gravitational",
+      "25 × Comet",
+      "35 × Starlight",
+      "40 × Lunar",
+      "40 × Solar",
+      "500 × Magnetic",
+      "750 × Atomic",
+      "1000 × Hydrogen"
+    ],
+    "obtainment_type": "craftable"
   },
   "Chromatic_Hyper": {
     "music_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9b/Quaoar.mp3/revision/latest?cb=20250816160129",
@@ -15221,7 +15238,7 @@
     "_fandom_title": "Chromatic : Hyper",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Chromatic_:_Hyper",
     "rarity": null,
-    "rarity_name": null,
+    "rarity_name": "Exalted",
     "native_rarity": null,
     "exclusive_biome": [
       "None",
@@ -15269,7 +15286,19 @@
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/HyperChroma_Bugged.gif",
         "caption": "when bugged."
       }
-    ]
+    ],
+    "recipe_lines": [
+      "3 × Chromatic",
+      "1 × Hyper-Volt",
+      "1 × Astral",
+      "30 × Ruby",
+      "25 × Topaz",
+      "25 × Emerald",
+      "25 × Sapphire",
+      "20 × Aquamarine",
+      "10 × Quartz"
+    ],
+    "obtainment_type": "craftable"
   },
   "Abyssal_Hunter_Awakened": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/2/23/AwakenedShift.mp4/revision/latest?cb=20260531030947",
@@ -15281,7 +15310,7 @@
     "_fandom_title": "Abyssal Hunter : Awakened",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Abyssal_Hunter_:_Awakened",
     "rarity": null,
-    "rarity_name": null,
+    "rarity_name": "Transcendent",
     "native_rarity": null,
     "exclusive_biome": [
       "None",
@@ -15337,7 +15366,17 @@
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/AwakenedAnchor.png",
         "caption": "'s anchor close up."
       }
-    ]
+    ],
+    "recipe_lines": [
+      "1 × Abyssal Hunter",
+      "5 × Aquaria",
+      "10 × Sailor",
+      "15 × Sharkyn",
+      "50 × Poseidon",
+      "50 × Evanescent",
+      "5,000 × Aquatic"
+    ],
+    "obtainment_type": "craftable"
   },
   "Matrix_Steampunk": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/5/52/SteampunkOpening.mp4/revision/latest?cb=20250911180720",
@@ -15349,7 +15388,7 @@
     "_fandom_title": "Matrix : Steampunk",
     "fandom_page": "https://sol-rng.fandom.com/wiki/Matrix_:_Steampunk",
     "rarity": null,
-    "rarity_name": null,
+    "rarity_name": "Transcendent",
     "native_rarity": null,
     "exclusive_biome": [
       "None",
@@ -15404,7 +15443,17 @@
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SteampunkIcon.png",
         "caption": "alt=The icon of MATRIX : STEAMPUNK in the Aura Storage.|The OLD icon of  in the Aura Storage."
       }
-    ]
+    ],
+    "recipe_lines": [
+      "9 × Matrix",
+      "375 × Magnetic : Reverse Polarity",
+      "175 × Virtual",
+      "10 × Zeus",
+      "50 × Hyper-Volt",
+      "6,000 × Powered",
+      "100,000 × Gilded"
+    ],
+    "obtainment_type": "craftable"
   },
   "MasterHand": {
     "video_url": "https://static.wikia.nocookie.net/sol-rng/images/9/9f/MasterHandCraft.mp4/revision/latest?cb=20260330003157",
@@ -15415,7 +15464,7 @@
     "description": "MasterHand is a Dimensional tier aura that was added in Eon 1-16 and can be crafted in Jake’s Workshop. It gives 7,625,999,900 Collected Stat when crafted.",
     "fandom_page": "https://sol-rng.fandom.com/wiki/MasterHand",
     "rarity": null,
-    "rarity_name": null,
+    "rarity_name": "Dimensional",
     "native_rarity": null,
     "exclusive_biome": [
       "None",
@@ -15471,11 +15520,23 @@
         "caption": "'s global message."
       }
     ],
-    "_fandom_title": "MasterHand"
+    "_fandom_title": "MasterHand",
+    "recipe_lines": [
+      "4 × Atlas",
+      "15 × Harnessed : Elements",
+      "100 × Velocity",
+      "50 × Hyper-Volt",
+      "150 × Hades",
+      "200 × Aquatic : Flame",
+      "600 × Rage : Brawler",
+      "20,000 × Copper",
+      "50,000 × Rage : Heated"
+    ],
+    "obtainment_type": "craftable"
   },
   "Fragments_of_the_Crimson_Moon|紅月の災厄": {
     "rarity": null,
-    "rarity_name": null,
+    "rarity_name": "Challenged+",
     "native_rarity": null,
     "exclusive_biome": [
       "None",
@@ -15485,7 +15546,7 @@
       "None",
       1
     ],
-    "obtainment": "Craftable (recipe at the Workshop)",
+    "obtainment": "Crafted at Jake's Workshop",
     "luck_exempt": false,
     "flags": [
       "craftable"
@@ -15496,7 +15557,33 @@
     "_metadata_source": "fandom",
     "name": "Calamity of the Crimson Moon (紅月の災厄)",
     "description": "",
-    "_fandom_title": "Calamity of the Crimson Moon"
+    "_fandom_title": "Calamity of the Crimson Moon",
+    "recipe_lines": [
+      "50 × Cursed Fragment",
+      "5 × Cursed Crystal",
+      "1 × Fragments of the Crimson Moon"
+    ],
+    "obtainment_type": "craftable",
+    "fandom_page": "https://sol-rng.fandom.com/wiki/Calamity_of_the_Crimson_Moon",
+    "image_ingame_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/COTCM-Ingame.gif",
+    "image_urls": [
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CotcmCollection.gif",
+        "caption": "Collection icon"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/COTCM-Ingame.gif",
+        "caption": "In-game preview"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CalamitySneakPeak.gif",
+        "caption": "Teaser"
+      },
+      {
+        "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CalamityCraftedMessage.jpeg",
+        "caption": "Crafted Message"
+      }
+    ]
   },
   "True_Jade": {
     "video_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/TrueJadeCutscene.mp4",
@@ -28235,6 +28322,18 @@
         "url": "https://sol-rng.fandom.com/wiki/Special:FilePath/CraftlasSatellite.png",
         "caption": "The satellite that orbits around ."
       }
+    ],
+    "recipe_lines": [
+      "1 × Atlas",
+      "1 × Overseer",
+      "2 × Virtual : Fatal Error",
+      "1 × Origin",
+      "5 × Gravitational",
+      "10 × Aether",
+      "10 × Starlight",
+      "30 × Magnetic",
+      "40 × Ash",
+      "4 × Forbidden"
     ]
   },
   "Aegis_EGGIS": {

@@ -12,8 +12,39 @@ export default function NoticePage() {
         </a>
       </p>
     </div>
+    <div className="card" data-no-i18n>
+      <div className="card-header"><div><h3>v1.2.0 — New Year, Sol’s Book and reconnects</h3><p>A winter panel, the classic Sol's Book layout, and better recovery when Roblox is slow to start.</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>New Year</b> dresses the panel in winter colours and snow. Turn it off under Macro Theme → Event themes.</li>
+        <li><b>Auto Reconnect</b> lets you set how long to wait for the game to load after each relaunch.</li>
+        <li>Open the current Roblox log from Status on Windows.</li>
+        <li>Choose <b>Daily Quests</b> in <b>/screenshot</b> to see your list at any time without rerolling or changing the automatic schedule.</li>
+        <li>On Windows, Remote Control can take screenshots, equip an aura or use an item without starting the cycle. Stop the cycle and use <b>/restart_app confirm:True</b> to reopen EndSol without closing Roblox.</li>
+        <li><b>Sol’s Book</b> now lists ingredients and quantities for craftable auras.</li>
+        <li>On Windows, you can preview a support report before saving it and choose a small camera zoom-out after rejoining.</li>
+        <li>Idle Mode can wait for a pause in typing or mouse activity before Anti-AFK switches windows.</li>
+        <li>Optional faster merchant alerts on Windows help you spot arrivals sooner.</li>
+        <li>EndSol Activity can send a silent quota signal to your first enabled Discord webhook. Turn it on under Other Features.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>✨ Changes</h4><ul>
+        <li><b>Sol's Book</b> brings back the classic archive layout.</li>
+        <li>Choose a recorded recipe or simple crafting by name under Auto Craft.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Sol’s Sim</b> shows aura names in their rarity colours again. Day, night and biome names are easier to tell apart.</li>
+        <li>Multi-instance keeps the same main account when Roblox reconnects or its window closes. A secondary window never takes over.</li>
+        <li>If Roblox takes too long to start, EndSol pauses automatic launches and resumes when you enter the game. You can still press Stop.</li>
+        <li>Slow Discord deliveries no longer delay every channel. Pending remote actions are cancelled when you stop the macro.</li>
+        <li>Merchant alerts show the shop when EndSol can confirm its stock. Mari checks all five slots and skips unclear item names.</li>
+        <li>Jester Exchange runs after shopping even when there is nothing to buy.</li>
+        <li>Aura Storage closes Roblox chat before opening, so chat can't block the search or a screenshot.</li>
+        <li>The stop summary now counts tracked runtime over a rolling 24 hours. Full fishing adds each confirmed catch to Daily Stats, even if you sell the fish.</li>
+        <li>Remote Control checks that the chosen quest changed before sending the updated list. It won’t spend a second reroll if the result is unclear.</li>
+        <li>Sol's Book loads the selected picture before the rest of the gallery.</li>
+      </ul></div>
+    </div>
     <div className="card">
-      <div className="card-header"><div><h3>v1.1.9 — Scheduled rejoins, Sol's Sim and alerts</h3></div></div>
+      <div className="card-header"><div><h3>v1.1.9 — Scheduled rejoins, Sol's Sim and alerts</h3><p>Set when Roblox rejoins, try more builds in Sol's Sim, and choose which aura alerts reach Discord.</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Scheduled rejoin:</b> pick an interval or a daily time in Other Features &gt; Game &amp; Controls. EndSol waits for a break in the current action.</li>
         <li><b>Aura exclusions:</b> mute the ping or skip the Discord report for selected auras. Type a name to get suggestions, then separate entries with commas.</li>
@@ -281,7 +312,7 @@ export default function NoticePage() {
       <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
         <li><b>Memory Match:</b> fixed tile matching and tolerance thresholds so matching items are correctly paired and not prematurely discarded.</li>
         <li><b>Donation link:</b> fixed Boosty URL to end in /donate.</li>
-        <li><b>Sol's Book media saving:</b> fixed saving cutscene videos (the save button passed a local cache path instead of the wiki URL) and added a Save button to theme music players — music and media can be downloaded again.</li>
+        <li><b>Sol's Book:</b> fixed cutscene downloads and added a Save button for theme music.</li>
         <li><b>Auto-Start after inactivity:</b> the idle timeout was silently clamped to a 5-minute minimum, so shorter values (e.g. 2 minutes) never triggered. The configured timeout is now honored (1–1440 minutes).</li>
         <li><b>Sol's Book performance:</b> removed mini GIF icons from all selection lists (Items, Gauntlets, Auras, Biomes) — lists now render instantly as text with rarity color dots; previews remain only in the detail pane and Media tab as static thumbnails.</li>
       </ul></div>
@@ -312,15 +343,15 @@ export default function NoticePage() {
         <li>The macro now uses its own GitHub repository for updates and data files.</li>
       </ul></div>
     </div>
-    <div className="card"><div className="card-header"><div><h3>v1.0.5 — Soft-disconnect reconnect, Memory Match & Quest Board fixes, localization</h3><p>Reconnects on silent internet drops; smarter Memory Match matching; Quest Board accepts damaged OCR names; EN/RU panel language</p></div></div>
+    <div className="card"><div className="card-header"><div><h3>v1.0.5 — Soft-disconnect reconnect, Memory Match & Quest Board fixes, localization</h3><p>Reconnects on silent internet drops; smarter Memory Match matching; Quest Board recognises more quest names; EN/RU panel language</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Panel localization (EN / RU)</b> with a language switcher in Other Features → System Settings.</li>
         <li><b>Reconnect on silent internet drops</b> and a Remote Access help panel with bot setup steps.</li>
         <li><b>Sol's Book rarity colors:</b> aura entries are colored by rarity type instead of a single yellow; stats reset now asks for confirmation.</li>
       </ul></div>
       <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
-        <li><b>Quest Board</b> no longer skips Breakthrough quests when OCR heavily damages the quest name.</li>
-        <li><b>Memory Match</b> matching made reliable on semi-transparent tiles: background-normalized signatures, smarter candidate choice, and multi-attempt quantity OCR.</li>
+        <li><b>Quest Board</b> recognises more Breakthrough quests.</li>
+        <li><b>Memory Match</b> matches cards more reliably when the game shows through the tiles.</li>
       </ul></div>
     </div>
 

@@ -9,6 +9,12 @@ import { PANEL_EFFECT_QUALITIES, PanelEffectsContext, normalizePanelEffectQualit
 import "./OtherFeaturesPage.css";
 
 const EFFECT_QUALITY_LABELS = { auto: "Auto", full: "Full", light: "Light", static: "Static" };
+const LOG_DETAIL_CATEGORIES = {
+    fishing: "Fishing",
+    fish_sales: "Fish sales",
+    merchants: "Merchants and Jester Exchange",
+    reconnect: "Roblox reconnect and camera",
+} as const;
 
 const sections = {
     system: { title: "System", note: "Diagnostics, updates and reports", icon: "M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4" },
@@ -204,10 +210,27 @@ export default function OtherFeaturesPage() {
                 <ToggleSwitch
                     id="detailed-logs"
                     label={t("Detailed logs")}
-                    description={t("Record fishing, fish sales and Roblox reconnect steps in the local log.")}
+                    description={t("Choose what to record in detail. Basic events and errors are always logged.")}
                     checked={config.detailed_logs === true}
                     onChange={(val) => updateConfig("detailed_logs", val)}
                 />
+                {config.detailed_logs === true && (
+                    <fieldset className="detail-log-categories">
+                        <legend>{t("Detailed log categories")}</legend>
+                        {Object.entries(LOG_DETAIL_CATEGORIES).map(([key, label]) => {
+                            const excluded: string[] = Array.isArray(config.detailed_logs_excluded) ? config.detailed_logs_excluded : [];
+                            return <label key={key}>
+                                <input type="checkbox" checked={!excluded.includes(key)} onChange={(event) => {
+                                    const next = new Set(excluded);
+                                    if (event.currentTarget.checked) next.delete(key);
+                                    else next.add(key);
+                                    updateConfig("detailed_logs_excluded", [...next]);
+                                }} />
+                                {t(label)}
+                            </label>;
+                        })}
+                    </fieldset>
+                )}
                 <div className="setting-row other-setting-line">
                     <div>
                         <div style={{ fontWeight: 600, color: 'var(--text-bright)' }}>Open AppData Folder</div>
@@ -254,6 +277,12 @@ export default function OtherFeaturesPage() {
                     description={t("Send the day’s totals to Discord after the midnight UTC reset. Counts survive restarts.")}
                     checked={config.daily_stats_webhook || false}
                     onChange={(val) => updateConfig("daily_stats_webhook", val)}
+                />
+                <ToggleSwitch
+                    label={t("EndSol Activity quota")}
+                    description={t("Send a quota signal every 5 minutes to the first enabled Discord webhook. Put your Activity channel first. Takes effect on the next macro start.")}
+                    checked={config.activity_quota_webhook === true}
+                    onChange={(val) => updateConfig("activity_quota_webhook", val)}
                 />
             </SettingsSection>
 
@@ -337,6 +366,13 @@ export default function OtherFeaturesPage() {
                     onChange={(val) => updateConfig("min_graphics_on_reconnect", val)}
                 />
 
+                {!isLinuxDesktop && <ToggleSwitch
+                    label={t("Zoom out after rejoining")}
+                    description={t("After Roblox rejoins, scroll out three steps if the game view under the cursor is clear. EndSol does not move your cursor or turn the camera.")}
+                    checked={config.zoom_out_on_reconnect !== false}
+                    onChange={(val) => updateConfig("zoom_out_on_reconnect", val)}
+                />}
+
                 <ToggleSwitch
                     label="AZERTY Keyboard Mode (experimental)"
                     description={t("Paste text instead of typing it on an AZERTY keyboard.")}
@@ -405,6 +441,12 @@ export default function OtherFeaturesPage() {
                     checked={config.enable_idle_mode || false}
                     onChange={(val) => updateConfig("enable_idle_mode", val)}
                 />
+                {!isLinuxDesktop && config.enable_idle_mode && <ToggleSwitch
+                    label="Wait for a pause before Anti-AFK switches windows"
+                    description="In Idle Mode, Anti-AFK waits while you type or move the mouse in another window."
+                    checked={!!config.idle_anti_afk_respect_input}
+                    onChange={(val) => updateConfig("idle_anti_afk_respect_input", val)}
+                />}
                 <h4 className="other-settings-group">{t("Rare Biome Actions")}</h4>
                 <ToggleSwitch
                     label="Enable buff when Glitched/Dreamspace"

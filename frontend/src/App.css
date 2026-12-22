@@ -420,62 +420,106 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-.ado-theme .sidebar-brand {
-  background: radial-gradient(ellipse at 86% 90%, #193b88b8, transparent 74%), var(--bg-sidebar);
+.window-frame.winter-theme {
+  --winter-frost: #a1def6;
+  --winter-seam: color-mix(in srgb, var(--winter-frost) 22%, var(--border));
+  border-color: var(--winter-seam);
 }
 
-.ado-theme .main-content {
+.winter-theme .sidebar {
   background:
-    radial-gradient(ellipse 65% 26% at 88% 2%, #244cb84a, transparent),
-    radial-gradient(ellipse 28% 60% at 100% 65%, #16327d36, transparent),
+    linear-gradient(90deg, transparent 82%, #9cddf809),
+    radial-gradient(ellipse at 0% 40%, #6ccae71a, transparent 72%),
+    radial-gradient(ellipse at 100% 100%, #72dbff20, transparent 56%),
+    var(--bg-sidebar);
+  border-right-color: var(--winter-seam);
+}
+
+.winter-theme .sidebar-brand {
+  background:
+    radial-gradient(ellipse at 0% 10%, #52cffe33, transparent 72%),
+    linear-gradient(115deg, transparent 60%, #9ce8ff0a 60% 75%, transparent 75%);
+  border-bottom-color: var(--winter-seam);
+}
+
+.winter-theme .sidebar-footer {
+  border-top-color: var(--winter-seam);
+}
+
+.winter-theme .header-bar {
+  background:
+    linear-gradient(90deg, transparent, #bceaff50 49%, #7fd7f51c 82%, transparent) bottom / 100% 1px no-repeat,
+    linear-gradient(104deg, #7fd7f518, transparent 55%, #c1eaff1a),
+    var(--bg-sidebar);
+  border-bottom-color: var(--winter-seam);
+}
+
+.winter-theme .main-content {
+  background:
+    radial-gradient(ellipse 75% 38% at 90% 0%, #72dbff26, transparent),
+    radial-gradient(ellipse 48% 72% at 100% 84%, #78bdf418, transparent),
+    radial-gradient(ellipse 80% 34% at 4% 100%, #93dff41a, transparent),
+    radial-gradient(circle at 76% -8%, var(--ambient-glow, rgba(124, 91, 245, 0.17)), transparent 42%),
     var(--bg-main);
 }
 
-.ado-theme-banner {
-  margin-top: 8px;
-  padding: 4px 8px;
-  border-left: 2px solid #83adff;
-  border-right: 1px solid #5793ff80;
-  background: radial-gradient(ellipse at 66% 47%, #213975, #090f33 76%);
-  color: #edf4ff;
-  font-family: Georgia, serif;
-  font-size: 11px;
-  letter-spacing: .11em;
-  text-shadow: 0 0 3px #143064, 0 0 8px #6098ff;
+.winter-theme .page-header {
+  background: linear-gradient(90deg, #a1def64d, #a1def614 42%, transparent 76%) bottom / 100% 1px no-repeat;
+  padding-bottom: 8px;
 }
 
-.ado-event-overlay {
+.winter-theme :where(.page-content) .card:not(:hover) {
+  border-top-color: var(--winter-seam);
+}
+
+.winter-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  color: color-mix(in srgb, #55c5ff 45%, var(--text-primary));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.winter-banner span { font-size: 16px; line-height: 1; }
+.winter-banner::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, currentColor, transparent);
+}
+
+.winter-snow {
   position: absolute;
   inset: 0;
   z-index: 75;
   overflow: hidden;
   pointer-events: none;
+  color: color-mix(in srgb, #83d8ff 55%, var(--text-primary));
 }
 
-.ado-event-waves {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+.winter-snow svg { position: absolute; }
+@media (prefers-reduced-motion: no-preference) {
+  .window-frame:not([data-panel-effects="static"]) .winter-snow svg {
+    top: -24px !important;
+    animation-name: winter-fall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+}
+@keyframes winter-fall {
+  from { transform: translate(-10px, 0) rotate(0deg); }
+  45% { transform: translate(15px, 47vh) rotate(90deg); }
+  to { transform: translate(-10px, calc(100vh + 48px)) rotate(200deg); }
 }
 
 .window-frame[data-panel-effects="light"] .sim-fx,
 .window-frame[data-panel-effects="light"] .sim-fx::before,
 .window-frame[data-panel-effects="light"] .sim-fx::after {
   animation: none;
-}
-
-.ado-theme-rose {
-  position: absolute;
-  top: 39%;
-  left: 77%;
-  width: 60px;
-  height: 42px;
-  transform: translate(-50%, -50%) rotate(-12deg) scale(5.6);
-  opacity: .38;
-  background: linear-gradient(125deg, #132659b0, #4788ed90 52%, #1c3d86);
-  clip-path: path(evenodd, "M 7 21 Q 7 14 15 12 Q 13 7 24 6 Q 29 1 36 7 Q 45 5 48 13 Q 56 15 54 22 Q 58 31 48 34 Q 42 42 33 39 Q 26 41 20 35 Q 11 34 10 28 Q 5 26 7 21 Z M 16 14 Q 19 9 26 10 Q 20 13 20 17 Q 19 22 25 26 Q 16 23 16 14 Z M 23 19 Q 22 12 31 10 Q 40 9 44 16 Q 37 13 32 15 Q 26 16 29 21 Q 31 23 35 20 Q 35 18 32 19 Q 34 15 38 19 Q 41 23 34 26 Q 25 27 23 19 Z M 39 28 Q 46 23 44 16 Q 53 24 44 31 Q 38 36 29 33 Q 35 33 39 28 Z M 12 24 Q 19 28 27 29 Q 23 31 23 34 Q 15 33 12 24 Z");
-  pointer-events: none;
 }
 
 .sidebar-brand h1 {
@@ -2001,7 +2045,7 @@ body[data-theme="custom"] .main-content::before {
 }
 
 .rarity-text--challenged {
-  background-image: linear-gradient(90deg, #ffffff, #141414, #ffffff, #4a4a4a, #ffffff);
+  background-image: linear-gradient(90deg, #ffffff, #a4a2bb, #ffffff, #bcbacd, #ffffff);
   animation: rarity-shimmer-bw 2.8s linear infinite;
 }
 
@@ -2011,11 +2055,11 @@ body[data-theme="custom"] .main-content::before {
 }
 
 .rarity-text--glorious {
-  background-image: linear-gradient(90deg, #c52425, #9d1514);
+  background-image: linear-gradient(90deg, #ff9898, #ff6969);
 }
 
 .rarity-text--dev {
-  background-image: linear-gradient(90deg, #2e1065, #7c3aed, #2e1065);
+  background-image: linear-gradient(90deg, #aa8cff, #dfc5ff, #aa8cff);
 }
 
 @keyframes rarity-shimmer-bw {
@@ -2160,61 +2204,108 @@ body[data-theme="custom"] .main-content::before {
 }
 
 .developer-notice {
-  width: min(530px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
+  --ice: color-mix(in srgb, #299ecb 52%, var(--text-primary));
+  --corner-color: var(--ice);
+  width: min(546px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
   margin: auto;
-  padding: 24px;
-  overflow-y: auto;
-  background: var(--bg-card);
+  padding: 0;
+  overflow: hidden;
   color: var(--text-primary);
+  background: linear-gradient(120deg, #48c8ff12, transparent 48%), var(--bg-card);
   border: 1px solid var(--border);
-  border-top: 2px solid var(--accent);
-  border-radius: var(--radius-md);
   box-shadow: 0 18px 48px rgba(0, 0, 0, .45);
 }
 
+.developer-notice[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 .developer-notice::backdrop {
-  background: rgba(0, 0, 0, .65);
+  background: rgba(3, 10, 23, .68);
+}
+
+.developer-notice-body {
+  padding: 21px 24px 16px;
+  overflow-y: auto;
+}
+
+.developer-notice header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--ice);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.developer-notice svg {
+  flex-shrink: 0;
 }
 
 .developer-notice h2 {
+  margin-top: 3px;
+  color: var(--text-primary);
   font-size: 19px;
+  line-height: 1.24;
+  letter-spacing: normal;
+  text-transform: none;
   outline: none;
 }
 
 .developer-notice p {
   margin-top: 12px;
-  color: var(--text-secondary);
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 1.5;
+}
+
+.developer-notice ol {
+  margin-top: 12px;
+  padding: 9px 10px 9px 32px;
+  list-style: decimal;
+  background: #38adf012;
+  border-left: 2px solid var(--ice);
+  font-size: 12.5px;
+  line-height: 1.8;
+  font-weight: 600;
+}
+
+.developer-notice li::marker,
+.developer-notice li span,
+.developer-notice-links a {
+  color: var(--ice);
 }
 
 .developer-notice-links {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
+  gap: 18px;
+  margin-top: 12px;
+  font-size: 12px;
+  text-underline-offset: 3px;
 }
 
 .developer-notice-actions {
-  display: grid;
-  justify-items: end;
-  gap: 6px;
-  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 24px 18px;
+  border-top: 1px solid var(--border);
 }
 
-.developer-notice-skip {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
+.developer-notice-actions .btn {
+  justify-content: center;
+  padding: 8px 13px;
+  white-space: normal;
 }
 
-.developer-notice-skip:hover {
-  text-decoration: underline;
+@media (max-width: 500px) {
+  .developer-notice-actions .btn {
+    flex: 1 1 100%;
+  }
 }
 
 /* One media surface: fullscreen moves it instead of decoding a second copy. */

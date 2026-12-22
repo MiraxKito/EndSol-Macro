@@ -1,5 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./SolsBook.css";
+import { RARITY_COLORS } from "../data/rarityColors";
+import { useT } from "../i18n";
 import type { ReactNode } from "react";
 import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
 import { useMusicPlayer } from "../contexts/MusicPlayerContext";
@@ -36,23 +38,8 @@ const rarityClass = (value: any) => {
   return "BASIC";
 };
 
-/**
- * Accent color per aura rarity type. Colors mirror the in-game inventory
- * display, sourced from the wiki's Module:Rarity/data.
- */
-const RARITY_COLORS: Record<string, string> = {
-  "Basic": "#FFFFFF",
-  "Epic": "#C57ED3",
-  "Unique": "#BE7418",
-  "Legendary": "#F7F917",
-  "Mythic": "#F554EF",
-  "Exalted": "#3F62D8",
-  "Glorious": "#C52425",
-  "Transcendent": "#7EC8FF",
-  "Challenged": "#E8E8E8",
-  "Challenged+": "#E8E8E8",
-  "Event": "#21FF11",
-  "Dev Exclusive": "#5B2AA8",
+const ENTRY_COLORS: Record<string, string> = {
+  ...RARITY_COLORS,
   "Right Hand": "#818cf8",
   "Left Hand": "#c084fc",
   "Pocket Lantern": "#facc15",
@@ -81,16 +68,16 @@ const entryAccent = (info: Entry | undefined | null, section: string) => {
   const type = entryRarityType(info);
   if (type === "Event" && isEventAura(info)) {
     const tier = canonicalRarity(rarityClass(info?.rarity));
-    return RARITY_COLORS[tier] || RARITY_COLORS["Event"];
+    return ENTRY_COLORS[tier] || ENTRY_COLORS["Event"];
   }
-  return RARITY_COLORS[type] || RARITY_COLORS[info?.category] || "#94a3b8";
+  return ENTRY_COLORS[type] || ENTRY_COLORS[info?.category] || "#94a3b8";
 };
 
 const auraFlags = (e: Entry | null | undefined) => Array.isArray(e?.flags) ? e.flags : [];
 const isEventAura = (e: Entry | null | undefined) =>
   !!e && (entryRarityType(e) === "Event" || auraFlags(e).includes("limited") || !!e.limited);
 const isCraftableAura = (e: Entry | null | undefined) =>
-  !!e && auraFlags(e).includes("craftable") && !e.rarity_is_potion;
+  !!e && (auraFlags(e).includes("craftable") || e.obtainment_type === "craftable") && !e.rarity_is_potion;
 const isPotionAura = (e: Entry | null | undefined) => !!e && !!e.rarity_is_potion;
 
 const RARITY_ORDER = [
@@ -145,6 +132,15 @@ const shelves = [
   ["gauntlets", "Gauntlets"], ["achievements", "Achievements"], ["npcs", "NPCs"],
 ] as const;
 type Shelf = typeof shelves[number][0];
+const shelfMarks: Record<Shelf, string> = {
+  auras: "✧",
+  biomes: "☁︎",
+  items: "🎒",
+  gauntlets: "🥊",
+  achievements: "🏆",
+  npcs: "👤",
+};
+
 const groupTitles = { available: "Available now", unavailable: "Unavailable", admin: "Admin only" };
 type Group = keyof typeof groupTitles;
 const groups: Group[] = ["available", "unavailable", "admin"];
@@ -261,11 +257,8 @@ const sourceLabel = (value: any) => {
 
 const auraRarityText = (e: Entry) => {
   if (!e) return "Unknown";
-  if (isCraftableAura(e) || isPotionAura(e)) {
-    const rn = e.rarity_name ? canonicalRarity(e.rarity_name) : "";
-    const kind = isCraftableAura(e) ? "Crafted" : "Fixed chance";
-    return `${rn ? rn + " · " : ""}${kind}`;
-  }
+  if (isCraftableAura(e)) return "Crafted";
+  if (isPotionAura(e)) return "Fixed chance";
   const global = Number(e.rarity);
   if (e.is_exclusive && !(global > 0)) return "Exclusive";
   if (Number.isFinite(global) && global > 0) return `1 in ${fmtNum(global)}`;
@@ -273,7 +266,7 @@ const auraRarityText = (e: Entry) => {
 };
 
 const searchableText = (name: string, info: Entry) => {
-  const bits = [prettyName(name)];
+  const bits = [prettyName(name.includes("|") && info?._fandom_title ? info._fandom_title : name)];
   if (info?.display_name) bits.push(String(info.display_name));
   const named = String(info?.name ?? "").trim();
   if (named) bits.push(named.toLowerCase());
@@ -291,6 +284,7 @@ const searchableText = (name: string, info: Entry) => {
 };
 
 export default function SolsBookPage({ active }: { active?: boolean }) {
+  const t = useT();
   const effects = useContext(PanelEffectsContext);
   const lightMedia = effects !== "full";
   const [biomes, setBiomes] = useState<MapData>({});
@@ -316,8 +310,8 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
   // Search stays responsive on huge datasets: the input updates instantly,
   // the actual filter runs debounced.
   useEffect(() => {
-    const t = window.setTimeout(() => setQuery(queryInput), 150);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setQuery(queryInput), 150);
+    return () => window.clearTimeout(timer);
   }, [queryInput]);
 
   const articleRef = useRef<HTMLDivElement>(null);
@@ -510,7 +504,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
     return () => { alive = false; window.clearTimeout(timer); };
   }, [active, section, selected, entryBase]);
 
-  const sub = shelves.find(([id]) => id === section)![1];
+  const sub = t(shelves.find(([id]) => id === section)![1]);
   const icon = entry?.thumbnail_url || (section === "auras" ? "" : entry?.image_url);
   const title = entryDisplayName(selected, entry);
   const clips = Array.isArray(entry?.aftermath_videos)
@@ -537,60 +531,81 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
 
   return <div className="page-container fade-in book-reader" data-no-i18n>
     <div className="page-header book-heading">
-      <h2>Sol’s Book</h2>
-      <button className="btn" onClick={() => void load()} disabled={loading}>{loading ? "Updating…" : "Refresh"}</button>
+      <div>
+        <h2>Sol’s Book</h2>
+        <p>{t("Discover the secrets behind the auras and biomes of Sol’s RNG.")}</p>
+      </div>
+      <button className="btn" onClick={() => void load()} disabled={loading}>{t(loading ? "Updating…" : "Refresh")}</button>
     </div>
 
     <div className="book-tome">
       <div className="book-tome__page">
-      <nav className="book-shelves" aria-label="Book sections">
+      <div className="book-panel book-titlepage">
+        <p>{t("The EndSol Reference Archive")}</p>
+        <h3>{t("The Almanac of Chance")}</h3>
+        <ul className="book-totals" aria-label={t("Catalog totals")}>
+          {shelves.map(([id, label]) => <li key={id} data-shelf={id}>
+            <strong>{Object.keys(catalogs[id]).length.toLocaleString()}</strong> {t(label)}
+          </li>)}
+        </ul>
+      </div>
+      <div className="book-toolbar">
+      <nav className="book-shelves" aria-label={t("Book sections")}>
         {shelves.map(([id, label]) => (
-          <button type="button" key={id} onClick={() => setShelf(id)} aria-pressed={section === id}>
-            {label}<span>{Object.keys(catalogs[id]).length || "·"}</span>
+          <button type="button" className="btn" key={id} onClick={() => setShelf(id)} aria-pressed={section === id}>
+            <span className="book-tab-glyph" aria-hidden="true">{shelfMarks[id]}</span>{t(label)}
           </button>
         ))}
       </nav>
       <div className="book-tools">
         <input type="search" className="form-input" value={queryInput} onChange={e => setQueryInput(e.target.value)}
-          aria-label={"Search " + sub} placeholder={"Search " + (section === "npcs" ? sub : sub.toLowerCase()) + "…"} />
-        <select className="form-input" aria-label="Category" value={category} onChange={e => setCategory(e.target.value)}>
-          <option value="all">All categories</option>
+          aria-label={t("Search") + " " + sub} placeholder={t("Search") + " · " + sub + "…"} />
+        <select className="form-input" aria-label={t("Category")} value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="all">{t("All categories")}</option>
           {categories.map(value => <option key={value} value={value}>{value}</option>)}
         </select>
-        <span aria-live="polite">{entries.length} of {Object.keys(data).length}</span>
+      </div>
       </div>
       {unavailable.includes(section) && !loading && <div role="status" className="book-warning">
-        {Object.keys(data).length ? "Couldn’t refresh this section. Showing the last saved entries." : "This section didn’t load."}
-        <button type="button" className="btn" onClick={() => void load()}>Try again</button>
+        {t(Object.keys(data).length ? "Couldn’t refresh this section. Showing the last saved entries." : "This section didn’t load.")}
+        <button type="button" className="btn" onClick={() => void load()}>{t("Try again")}</button>
       </div>}
       <div className="book-layout">
         <BookList key={JSON.stringify([section, query, category])} entries={entries} section={section}
           selected={selected} onSelect={selectEntry} loading={loading} />
         <div className="book-article" ref={articleRef}>
-          {!entry && !loading && !unavailable.includes(section) && <div className="form-hint">Try a shorter name or choose another category.</div>}
+          {!entry && !loading && !unavailable.includes(section) && <div className="form-hint">{t("Try a shorter name or choose another category.")}</div>}
           {active !== false && entry && <>
             <header className="book-entry-heading">
-              {icon && <div className="book-panel book-entry-art">
-                <CachedThumb requireStill staticOnly url={String(icon)} alt={title}
+              <div className="book-panel book-entry-art">
+                {icon ? <CachedThumb requireStill staticOnly url={String(icon)} alt={title}
                   style={{ width: "100%", height: "100%", objectFit: "contain", padding: 4 }}
-                  placeholder={<span>{title.charAt(0)}</span>} />
-              </div>}
-              <div>
-                <div className="book-meta">
-                  <span className={rarityTextClass(entryRarityType(entry))}>{entryRarityType(entry)}</span>
-                  {grouped(section) && <span data-book-group={groupOf(entry)}>{groupTitles[groupOf(entry)]}</span>}
-                  {section === "auras" && isCraftableAura(entry) && <span>Crafting</span>}
-                  {section === "auras" && isPotionAura(entry) && <span>Potion</span>}
-                  {section === "gauntlets" && entry.limited && <span>Limited</span>}
+                  placeholder={<span className="book-shelf-glyph" aria-hidden="true">{shelfMarks[section]}</span>} />
+                  : <span className="book-shelf-glyph" aria-hidden="true">{shelfMarks[section]}</span>}
+              </div>
+              <div className="book-identity">
+                <div className={"book-entry-kind " + (section === "auras" ? rarityTextClass(entryRarityType(entry)) : "")} style={{ color: accent }}>
+                  {t(String(section === "biomes" ? entry.category || "Biome"
+                    : section === "gauntlets" ? entry.slot || entry.hand || "Gauntlet"
+                    : section === "items" ? entry.category || "Item"
+                    : section === "achievements" ? entry.category || "Achievement"
+                    : section === "npcs" ? entry.group || "NPC" : entryRarityType(entry)))}
                 </div>
-                <h3>{title}</h3>
-                <div className="book-source">{sourceLabel(entry._metadata_source || entry.metadata_source)}{detailLoading ? " · loading…" : ""}</div>
+                <div className="book-entry-title">
+                  <h3>{title}</h3>
+                  {section === "auras" && isEventAura(entry) && <span className="book-badge book-badge-event">{t("Event")}</span>}
+                  {section === "auras" && isCraftableAura(entry) && <span className="book-badge book-badge-craft">{t("Crafting")}</span>}
+                  {section === "auras" && isPotionAura(entry) && <span className="book-badge book-badge-potion">{t("Potion")}</span>}
+                  {section === "auras" && entry.luck_exempt && !isPotionAura(entry) && <span className="book-badge">{t("Fixed chance")}</span>}
+                  {section === "gauntlets" && entry.limited && <span className="book-badge book-badge-event">{t("Limited")}</span>}
+                </div>
+                <div className="book-source">{t(sourceLabel(entry._metadata_source || entry.metadata_source))}{detailLoading && " · " + t("Loading…")}</div>
               </div>
             </header>
             {(section === "auras" || section === "biomes") && (
               <div className="book-switch">
-                <button className={detailTab === "info" ? "btn btn-accent" : "btn"} aria-pressed={detailTab === "info"} onClick={() => setDetailTab("info")}>Info</button>
-                <button className={detailTab === "media" ? "btn btn-accent" : "btn"} aria-pressed={detailTab === "media"} onClick={() => setDetailTab("media")}>Media{mediaCount > 0 ? " (" + mediaCount + ")" : ""}</button>
+                <button className={detailTab === "info" ? "btn btn-accent" : "btn"} aria-pressed={detailTab === "info"} onClick={() => setDetailTab("info")}>{t("Info")}</button>
+                <button className={detailTab === "media" ? "btn btn-accent" : "btn"} aria-pressed={detailTab === "media"} onClick={() => setDetailTab("media")}>{t("Media")}{mediaCount > 0 ? " (" + mediaCount + ")" : ""}</button>
               </div>
             )}
 
@@ -694,14 +709,22 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                 </div>
               )}
               <div className="book-facts">
-                <Fact label="Rarity" value={auraRarityText(entry)} />
-                {entry.luck_exempt && <Fact label="Luck" value="Fixed chance" />}
+                <Fact label={t("Rarity class")} value={t(entryRarityType(entry))} />
+                <Fact label={t("Rarity")} value={t(auraRarityText(entry))} />
               </div>
               {auraHowToGet && (
                 <Section title={groupOf(entry) === "unavailable" ? "Past availability" : "How to get it"}>
                   <p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{auraHowToGet}</p>
                 </Section>
               )}
+              {isCraftableAura(entry) && <Section title={t("Crafting recipe")}>
+                {Array.isArray(entry.recipe_lines) && entry.recipe_lines.length
+                  ? <ul className="book-recipe">{entry.recipe_lines.map((line: string, i: number) => {
+                      const [amount, ...name] = line.split(" × ");
+                      return <li key={i}>{name.length ? <><b>{amount} ×</b><span>{name.join(" × ")}</span></> : line}</li>;
+                    })}</ul>
+                  : recipe || t("No verified recipe is available for this aura yet.")}
+              </Section>}
               {(entry.description || entry.notes) && (
                 <Section title="Profile"><p style={{ color: "var(--text-secondary)", lineHeight: 1.7, fontSize: 13 }}>{String(entry.description || entry.notes)}</p></Section>
               )}
@@ -798,7 +821,8 @@ type MediaLoad = { key: string; src: string; state: "idle" | "loading" | "ready"
 const mediaRequests = new Map<string, Promise<MediaResult>>();
 
 function useCachedMedia(remoteUrl?: string, thumbnail = false, size = 288, requireStill = false) {
-  const key = remoteUrl ? (thumbnail ? `thumb:${size}:${requireStill}:` : "full:") + remoteUrl : "";
+  const requestKey = remoteUrl ? (thumbnail ? `thumb:${size}:` : "full:") + remoteUrl : "";
+  const key = requestKey ? `${requireStill}:${requestKey}` : "";
   const [load, setLoad] = useState<MediaLoad>({ key: "", src: "", state: "idle" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -809,12 +833,12 @@ function useCachedMedia(remoteUrl?: string, thumbnail = false, size = 288, requi
     }
     let alive = true;
     setLoad({ key, src: "", state: "loading" });
-    let request = mediaRequests.get(key);
+    let request = mediaRequests.get(requestKey);
     if (!request) {
       const api = window.pywebview?.api;
       request = Promise.resolve().then(() => thumbnail ? api?.ensure_media_thumbnail?.(remoteUrl, size) : api?.ensure_media_cached?.(remoteUrl)).then((res: MediaResult | undefined) => res || {});
-      mediaRequests.set(key, request);
-      void request.finally(() => mediaRequests.delete(key)).catch(() => {});
+      mediaRequests.set(requestKey, request);
+      void request.finally(() => mediaRequests.delete(requestKey)).catch(() => {});
     }
     void request.then(result => {
       if (!alive) return;
@@ -827,19 +851,22 @@ function useCachedMedia(remoteUrl?: string, thumbnail = false, size = 288, requi
       if (alive) setLoad({ key, src: "", state: "failed" });
     });
     return () => { alive = false; };
-  }, [key, remoteUrl, thumbnail, size, requireStill, attempt]);
+  }, [key, requestKey, remoteUrl, thumbnail, size, requireStill, attempt]);
   const current = key === load.key ? load : { key, src: "", state: key ? "loading" as const : "idle" as const, error: undefined };
   return { ...current, retry: () => setAttempt(a => a + 1) };
 }
 
-function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false, staticOnly = false, previewSize = 288, requireStill = false }: {
+function CachedImage({ url, alt, style, onClick, placeholder, thumbnail = false, staticOnly = false, previewSize = 288, requireStill = false, onSettled }: {
   url?: string; alt?: string; style?: React.CSSProperties; onClick?: () => void;
-  placeholder?: React.ReactNode; thumbnail?: boolean; staticOnly?: boolean; previewSize?: number; requireStill?: boolean;
+  placeholder?: React.ReactNode; thumbnail?: boolean; staticOnly?: boolean; previewSize?: number; requireStill?: boolean; onSettled?: () => void;
 }) {
   const { src, state, error, retry } = useCachedMedia(url, thumbnail, previewSize, requireStill || staticOnly);
   const [failedSource, setFailedSource] = useState("");
   useEffect(() => { setFailedSource(""); }, [url]);
   const loading = state === "loading";
+  useEffect(() => {
+    if (state === "ready" || state === "failed") onSettled?.();
+  }, [state, onSettled]);
   const effective = src !== failedSource ? src : "";
   const failed = state === "failed" || (!!src && failedSource === src);
   if (!url || !effective) {
@@ -1255,6 +1282,10 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
   useEffect(() => { releaseAudio(VIDEO_OWNER); }, [activeVideoUrl, originalRequested]);
   useEffect(() => { setVideoFailed(false); }, [activeVideoUrl]);
   const videoSrc = videoFailed ? "" : videoCached.src;
+  const imageKey = active?.kind === "image" ? `${stillImage}:${active.url}` : "";
+  const [settledImage, setSettledImage] = useState("");
+  const onImageSettled = useCallback(() => setSettledImage(imageKey), [imageKey]);
+  const showThumbs = !imageKey || imageKey === settledImage;
 
   if (!items.length && !musicUrl) {
     return <div className="form-hint" style={{ padding: 18 }}>No media available for this entry.</div>;
@@ -1316,6 +1347,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
       url={active.url}
       thumbnail={stillImage} staticOnly={!originalRequested} requireStill={stillImage} previewSize={lightweight ? 512 : 1024}
       alt={`${name} media ${idx + 1}`}
+      onSettled={onImageSettled}
       style={{
         width: "100%",
         height: "100%",
@@ -1410,7 +1442,7 @@ function AuraMediaViewer({ lightweight, images, videoUrl, videoKind, aftermathVi
               title={item.caption}
               style={{ padding: 0, position: "relative", border: i === idx ? `2px solid ${accent}` : "2px solid transparent", background: "rgba(255,255,255,.06)", cursor: "pointer", lineHeight: 0, borderRadius: "4px", overflow: "hidden" }}
             >
-              {item.kind === "video" ? <div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} /> : <CachedThumb url={item.url} alt={item.caption} staticOnly requireStill={lightweight}
+              {item.kind === "video" ? <div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} /> : <CachedThumb url={showThumbs ? item.url : undefined} alt={item.caption} staticOnly requireStill={lightweight}
                 placeholder={<div style={{ width: "100%", height: 84, background: "rgba(0,0,0,.55)" }} />}
                 style={{ width: "100%", height: 84, objectFit: "cover", background: "rgba(255,255,255,.05)" }} />}
               <span style={{ position: "absolute", top: 3, left: 3, fontSize: 8.5, letterSpacing: ".05em", textTransform: "uppercase", padding: "1px 5px", borderRadius: 3, background: "rgba(10,8,20,.78)", color: accent, fontWeight: 600, lineHeight: 1.5 }}>
@@ -1452,27 +1484,26 @@ const BookRow = memo(function BookRow({ name, info, active, section, onSelect }:
 function BookList({ entries, section, selected, onSelect, loading }: {
   entries: [string, Entry][]; section: string; selected: string | null; onSelect: (name: string) => void; loading?: boolean;
 }) {
+  const t = useT();
   const scrollRef = useRef<HTMLDivElement>(null);
   const measurements = useRef(new Map<string, number>());
   const [revision, measure] = useState(0);
   const [scroll, setScroll] = useState(0);
   const scrollRaf = useRef(0);
 
-  const { rows, jumps } = useMemo(() => {
+  const rows = useMemo(() => {
     const rows: ListRow[] = [];
-    const jumps: { group: Group; index: number; name: string; count: number }[] = [];
     if (!grouped(section)) {
       for (const [name, info] of entries) rows.push({ kind: "entry", name, info });
     } else {
       for (const group of groups) {
         const members = entries.filter(([, info]) => groupOf(info) === group);
         if (!members.length) continue;
-        jumps.push({ group, index: rows.length, name: members[0][0], count: members.length });
         rows.push({ kind: "heading", group, count: members.length });
         for (const [name, info] of members) rows.push({ kind: "entry", name, info });
       }
     }
-    return { rows, jumps };
+    return rows;
   }, [entries, section]);
   // Row heights depend on the name and the current panel width. Measure
   // only rows on screen, and use an estimate for the rest of the index.
@@ -1513,23 +1544,11 @@ function BookList({ entries, section, selected, onSelect, loading }: {
   }, [rows, start, end]);
 
   return <aside className="book-index">
-    {jumps.length > 1 && <div className="book-jump" aria-label="Jump to availability group">
-      {jumps.map(({ group, name, index, count }) => (
-        <button type="button" key={group} data-book-group={group} title={groupTitles[group] + ": " + count}
-          onClick={() => {
-            if (scrollRef.current) scrollRef.current.scrollTop = offsets[index];
-            setScroll(scrollRef.current?.scrollTop ?? 0);
-            onSelect(name);
-          }}>
-          {group === "available" ? "Current" : group === "admin" ? "Admin" : "Archive"} <span>{count}</span>
-        </button>
-      ))}
-    </div>}
     <div className="book-catalog" ref={scrollRef} onScroll={onScroll}>
-      {!rows.length && <div className="form-hint">{loading ? "Loading…" : "No matching entries."}</div>}
+      {!rows.length && <div className="form-hint">{t(loading ? "Loading…" : "No matching entries.")}</div>}
       <div style={{ height: offsets[start] || 0 }} aria-hidden="true" />
       {rows.slice(start, end).map(row => row.kind === "heading"
-        ? <h4 key={"heading:" + row.group} data-book-group={row.group}>{groupTitles[row.group]}<span>{row.count}</span></h4>
+        ? <h4 key={"heading:" + row.group} data-book-group={row.group}>{t(groupTitles[row.group])}<span>{row.count}</span></h4>
         : <div key={row.name} data-entry={row.name}>
           <BookRow name={row.name} info={row.info} active={row.name === selected} section={section} onSelect={onSelect} />
         </div>)}

@@ -1302,12 +1302,12 @@ class MemoryMatchMixin:
             return
         held = False
         try:
-            autoit.mouse_move(start_x, start_y, 0)
+            autoit.mouse_move(start_x, start_y, speed=3)
             autoit.mouse_down("right")
             held = True
             if not self._mm_sleep(0.1):
                 return
-            autoit.mouse_move(start_x, start_y + 75, 0)
+            autoit.mouse_move(start_x, start_y + 75, speed=3)
             self._mm_sleep(0.1)
         except Exception:
             pass

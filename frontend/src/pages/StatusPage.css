@@ -58,6 +58,8 @@
     line-height: 1.4;
     margin: 0 0 12px;
 }
+.session-note.session-issues { border-inline-start-color: var(--danger); }
+.session-note.session-issues > div > span, .session-view .session-error { color: #f87171; }
 .session-note > div + div { border-top: var(--session-rule); margin-top: 6px; padding-top: 6px; }
 .session-note > div > span, .session-heading > :first-child { flex: 1; }
 .session-heading h3 { font-size: 1rem; margin: 0 0 2px; }
@@ -123,3 +125,13 @@
     user-select: text;
 }
 .session-readout > * { padding: 8px 12px 8px 0; border-top: var(--session-rule); overflow-wrap: anywhere; margin: 0; }
+.session-view .journal-attempt {
+    margin-inline-start: .55rem;
+    padding: .15rem .4rem;
+    font: inherit;
+}
+
+.session-view .journal-report pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

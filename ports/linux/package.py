@@ -24,12 +24,12 @@ ROUTES = ("eden", "fishing", "jake_workshop", "memory_match", "obby", "potion_st
 LINUX = ("api.py", "desktop.py", "inputs.py", "ocr.py", "panel.py", "reconnect.py",
          "recorder.py", "session.py", "x11.py", "requirements.txt")
 SHARED = """
-__init__ aura_alerts aura_classification aura_lookup base_support biome_icons book_catalog
-calibration_detection captain_sale config coordinates core custom_path_manager defaults
-diagnostics field_input fishing item_labels jake_catalog jake_craft legacy_tracker merchant
+__init__ activity_quota aura_alerts aura_classification aura_lookup base_support biome_icons book_catalog
+calibration_detection calibration_preview captain_sale config coordinates core custom_path_manager daily_quests defaults
+diagnostics field_input fishing fishing_controls item_labels jake_catalog jake_craft legacy_tracker merchant merchant_cache_hint
 mixin_actions mixin_config mixin_detection mixin_extras mixin_lifecycle mixin_memory_match
 mixin_quest_board mixin_recorder mixin_remote mixin_webhook multi_instance panel_settings
-reconnect_launcher rejoin_schedule roblox_graphics sol_book_data spot_fishing
+reconnect_launcher rejoin_camera rejoin_schedule roblox_graphics sol_book_data spot_fishing windows_process
 """.split()
 ICONS = (
     "aurora", "blazing sun", "blood rain", "corruption", "cyberspace", "dreamspace", "eggland",
@@ -122,7 +122,28 @@ def release_bytes(name, path):
     if re.search(rb"https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d{15,}/[a-zA-Z0-9._-]{30,}", data):
         raise ValueError(f"Remove the Discord webhook before packaging: {name}")
     if name.endswith(".py"):
-        ast.parse(data.decode("utf-8-sig"), filename=name)
+        tree = ast.parse(data.decode("utf-8-sig"), filename=name)
+        if name.startswith("biome_tracker/"):
+            # Imports at module scope must resolve before the tracker can start.
+            # Lazy Windows-only imports live inside functions and stay optional.
+            for stmt in tree.body:
+                if isinstance(stmt, ast.ImportFrom):
+                    prefix = stmt.module or ""
+                    if stmt.level == 1:
+                        names = [prefix.split(".")[0]] if prefix else [a.name for a in stmt.names]
+                    elif not stmt.level and prefix == "biome_tracker":
+                        names = [a.name for a in stmt.names]
+                    elif not stmt.level and prefix.startswith("biome_tracker."):
+                        names = [prefix.split(".")[1]]
+                    else:
+                        continue
+                elif isinstance(stmt, ast.Import):
+                    names = [a.name.split(".")[1] for a in stmt.names if a.name.startswith("biome_tracker.")]
+                else:
+                    continue
+                for dep in names:
+                    if dep not in SHARED and (ROOT / "biome_tracker" / (dep + ".py")).is_file():
+                        raise ValueError(f"{name} imports {dep}, which is missing from the Linux manifest.")
     if name.endswith(".json"):
         obj = json.loads(data)
         if not isinstance(obj, dict) or not obj:

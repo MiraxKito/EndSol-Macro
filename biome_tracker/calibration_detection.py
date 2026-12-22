@@ -8,9 +8,6 @@ BUTTON_PROBES = {
         ("Outline", -105, -32, 210, 64),
         ("OCR: Fish", -105, -29, 210, 58),
     ),
-    "fishing_shop_open_button": (("Open button", -75, -22, 150, 44),),
-    "fishing_shop_sell_tab": (("Sell tab", -45, -22, 90, 44),),
-    "fishing_confirm_sell_all_button": (("Sell confirmation target", -84, -38, 168, 76),),
     "memory_match_close_button": (("OCR", -75, -25, 150, 50),),
     "jake_open_button": (("OCR: Open", -105, -19, 210, 38), ("OCR: Open (wide)", -118, -27, 236, 54)),
 }
@@ -22,7 +19,7 @@ LINKED_REGIONS = {
     "potion_auto_add_button": ("potion_auto_state_region", "Color: Auto state"),
     "chat_here_tab_pos": ("chat_tab_ocr_pos", "OCR: chat tabs"),
 }
-DETECTION_POINT_KEYS = BUTTON_PROBES.keys() | LINKED_REGIONS.keys() | {"memory_match_start_button"}
+DETECTION_POINT_KEYS = BUTTON_PROBES.keys() | LINKED_REGIONS.keys() | {"memory_match_start_button", "fishing_confirm_sell_all_button"}
 
 
 def button_probe_region(key, point, index=0):
@@ -46,7 +43,36 @@ def memory_match_start_region(point, grid):
     return centered_region(point, 2 * max(70, round(width * 0.18)), 2 * max(20, round(height * 0.075)))
 
 
-def calibration_detection_regions(key, point, config):
+def fish_probe_region(point, config):
+    area = config.get("fishing_start_button_region")
+    if not area or area == [0, 0, 0, 0] or area == (0, 0, 0, 0):
+        return button_probe_region("fishing_click_position", point)
+    if not (isinstance(area, (tuple, list)) and len(area) == 4 and all(type(n) is int for n in area)):
+        return None
+    x, y, w, h = area
+    px, py = point
+    if not (45 <= w <= 520 and 9 <= h <= 125 and 3.2 <= w / h <= 10
+            and x <= px < x + w and y <= py < y + h):
+        return None
+    dx, dy = round(w * .125), round(h * .65)
+    return x-dx, y-dy, w+2*dx, h+2*dy
+
+
+def fish_probe_frame(image):
+    from PIL import Image
+    if image.size == (210, 64):
+        return image.convert("RGB")
+    sample = Image.Resampling.NEAREST if image.width < 210 else Image.Resampling.BILINEAR
+    return image.convert("RGB").resize((210, 64), sample)
+
+
+def calibration_detection_regions(key, point, config, rect=None):
+    if key == "fishing_confirm_sell_all_button" and rect:
+        from .captain_sale import capture_plan
+        return [("Sell confirmation", capture_plan(point, rect)[0])]
+    if key == "fishing_click_position" and config.get("fishing_start_button_region") not in (None, [], [0, 0, 0, 0]):
+        region = fish_probe_region(point, config)
+        return [("Fish recognition", region)] if region else []
     regions = [(probe[0], button_probe_region(key, point, index))
                for index, probe in enumerate(BUTTON_PROBES.get(key, ()))]
     if key in LINKED_REGIONS:

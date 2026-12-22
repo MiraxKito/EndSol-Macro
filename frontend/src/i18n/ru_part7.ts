@@ -535,6 +535,12 @@ export const RU_P7: Record<string, string> = {
     "Fishing actions delay (in miliseconds)": "Задержка действий рыбалки (в мс)",
     "Fishing failsafe (two missed routes)": "Фейлсейф рыбалки (два промаха маршрута)",
     "Detailed logs": "Подробные логи",
+    "Choose what to record in detail. Basic events and errors are always logged.": "Выберите, что писать подробно. Обычные события и ошибки записываются всегда.",
+    "Detailed log categories": "Категории подробных логов",
+    "Fishing cycle": "Цикл рыбалки",
+    "Fish sales": "Продажа рыбы",
+    "Merchants and Jester Exchange": "Мерчанты и обмен у Джестера",
+    "Roblox reconnect and camera": "Перезаход в Roblox и камера",
     "Record fishing, fish sales and Roblox reconnect steps in the local log.":
         "Записывать этапы рыбалки, продажи рыбы и перезахода в Roblox в локальный лог.",
     "Request a rejoin after two confirmed route failures in a row. A missing bite alone does not count if the fishing button is hidden.":

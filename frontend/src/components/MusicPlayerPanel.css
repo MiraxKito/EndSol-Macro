@@ -57,6 +57,12 @@
     font-size: 11px;
 }
 
+.music-load-status {
+    color: var(--text-secondary);
+    font-size: 11px;
+    margin: 0 0 8px;
+}
+
 .music-seek {
     appearance: none;
     display: block;

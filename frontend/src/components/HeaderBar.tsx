@@ -18,7 +18,7 @@ interface HeaderBarProps {
     hasCustomPalette?: boolean;
     offlinePaused: boolean;
     eventTheme: boolean;
-    adoThemeAvailable: boolean;
+    winterSeason: boolean;
     onEventThemeChange: (enabled: boolean) => void;
 }
 
@@ -34,7 +34,7 @@ const themes = [
     { id: "lavender", label: "Lavender" },
 ];
 
-export default function HeaderBar({ isRunning, pending, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, adoThemeAvailable, onEventThemeChange }: HeaderBarProps) {
+export default function HeaderBar({ isRunning, pending, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, winterSeason, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
     const [themeOpen, setThemeOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -200,7 +200,7 @@ export default function HeaderBar({ isRunning, pending, onToggle, theme, onTheme
 
                 <div className={`status-badge ${isRunning ? (offlinePaused ? "offline" : "running") : "idle"}`}>
                     <span className="status-dot" />
-                    {t(pending === "start" ? "Starting…" : pending === "stop" ? "Stopping…" : isRunning ? (offlinePaused ? "Offline" : config?.fishing_on_spot === true ? "Fish in place" : "Running") : "Idle")}
+                    {t(pending === "start" ? "Starting…" : pending === "stop" ? "Stopping…" : isRunning ? (offlinePaused ? "Waiting for network" : config?.fishing_on_spot === true ? "Fish in place" : "Running") : "Idle")}
                 </div>
 
                 <button
@@ -430,7 +430,7 @@ export default function HeaderBar({ isRunning, pending, onToggle, theme, onTheme
                                 <span style={{ fontSize: "10px", color: "var(--text-muted)" }}>{eventTheme ? "ON" : "OFF"}</span>
                             </label>
                             <div style={{ padding: "2px 8px 6px", fontSize: "10px", lineHeight: 1.45, color: "var(--text-muted)" }}>
-                                {adoThemeAvailable ? "Ado’s Takeover" : t("No seasonal theme is active.")}
+                                {winterSeason ? t("New Year") : t("No seasonal theme is active.")}
                             </div>
                         </div>,
                         document.body

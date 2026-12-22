@@ -492,7 +492,7 @@ export default function WebhookPage({ active = true }: { active?: boolean } = {}
                 <p id="biome-mention-hint" style={{ fontSize: "13px", color: "var(--text-secondary)", marginBottom: "12px", lineHeight: 1.55 }}>
                     {t("Use ID for a user and &ID for a role. Separate entries with commas, e.g. 12345, &67890. Leave blank for a message without a ping.")}
                 </p>
-                <p className="form-hint">
+                <p className="form-hint" style={{ color: "#ef4444", fontSize: "13px", fontWeight: 600 }}>
                     {t("Only GLITCHED, DREAMSPACE and CYBERSPACE use @everyone. Admin biomes use the IDs you enter.")}
                 </p>
 

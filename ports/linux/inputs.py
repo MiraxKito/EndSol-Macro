@@ -12,6 +12,7 @@ ALIASES = {
     "alt": "Alt_L", "left alt": "Alt_L", "right alt": "Alt_R",
     "return": "Return", "enter": "Return", "esc": "Escape", "escape": "Escape",
     "backspace": "BackSpace", "del": "Delete", "delete": "Delete",
+    "home": "Home", "end": "End",
     "space": "space", "tab": "Tab", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
     **{f"f{i}": f"F{i}" for i in range(1, 13)},
 }
@@ -240,8 +241,10 @@ class Controls:
         text = str(value)
         if raw:
             return self.type_text(text)
-        if text.upper() in ("{CTRLDOWN}", "{CTRLUP}"):
-            return (self.key_down if "DOWN" in text.upper() else self.key_up)("ctrl")
+        modifier = re.fullmatch(r"\{(CTRL|SHIFT)(DOWN|UP)\}", text, re.I)
+        if modifier:
+            key, direction = modifier.groups()
+            return (self.key_down if direction.upper() == "DOWN" else self.key_up)(key.lower())
         match = TOKEN.fullmatch(text)
         if not match:
             return self.tap(text) if len(text) == 1 else self.type_text(text)
@@ -250,11 +253,13 @@ class Controls:
 
     mouse_get_pos = staticmethod(_pointer)
 
-    def mouse_move(self, x, y, speed=0):
+    def mouse_move(self, x, y, speed=3):
         from Xlib import X
         end = int(x), int(y)
         target = display().guard(point=end)
         sx, sy = _pointer()
+        if (sx, sy) == end:
+            return target
         count = min(16, 1 + 3 * max(0, int(speed)))
         for i in range(1, count+1):
             with self.lock:

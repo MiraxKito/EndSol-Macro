@@ -2,6 +2,7 @@
 from collections import namedtuple
 import os
 from pathlib import Path
+from .windows_process import in_runtime_session
 
 LaunchState = namedtuple("LaunchState", "visible_launchers launcher_processes hidden_players visible_players",
                          defaults=(frozenset(),))
@@ -14,6 +15,8 @@ def observe_launch_state(psutil, win32gui, win32process):
     launchers, players, visible = set(), set(), set()
     for proc in psutil.process_iter(["pid", "name"]):
         name = str(proc.info.get("name") or "").casefold().removesuffix(".exe")
+        if name in WRAPPERS | PLAYER and not in_runtime_session(proc.info["pid"]):
+            continue
         if name in WRAPPERS:
             launchers.add((proc.info["pid"], name))
         if name in PLAYER:

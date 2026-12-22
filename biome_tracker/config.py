@@ -24,6 +24,7 @@ DEV_CONFIG = DEV_CONFIG_DIR / "config.json"
 
 APPDATA_BASE = Path(_os.environ.get("LOCALAPPDATA", _os.path.expanduser("~"))) / "EndSolMacro"
 APPDATA_CONFIG = APPDATA_BASE / "config.json"
+IMAGES_DIR = APPDATA_BASE / "images"
 
 # ── Project GitHub repo (single source of truth for all remote URLs) ─────
 # Releases drive the in-app updater: tag = version ("v1.0.9" ...),
@@ -40,10 +41,11 @@ GITHUB_RAW_BASE = f"https://raw.githubusercontent.com/{GITHUB_REPO}/main"
 GITHUB_RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_PAGE = f"{GITHUB_URL}/releases/latest"
 
-# These keys belonged exclusively to the removed multi-instance prototype.
+# These keys belonged to features that no longer exist.
 # They are safe to remove; all other unknown keys are preserved deliberately.
 RETIRED_CONFIG_KEYS = frozenset({
     "auto_calibration_enabled", "auto_inventory_calibration",
+    "automatic_calibration_enabled", "guided_calibration_enabled", "calibration_live_templates",
     "multi_instance_mode", "multi_instance_max",
     "multi_instance_auto_reconnect", "multi_accounts",
     "multi_managed_windows", "multi_instance_custom_paths",
@@ -59,6 +61,7 @@ RETIRED_CONFIG_KEYS = frozenset({
     "enable_snowman_path", "snowman_claim_interval",
     # Dry-run mode was removed entirely; old configs may still carry the key.
     "dry_run",
+    "_background_calibrated",
 })
 
 def _remove_retired_config_keys(data: dict[str, Any]) -> bool:
@@ -412,7 +415,8 @@ def _restore_config(path: Path) -> dict:
             _write_config(path, backup, keep_last_good=False)
             return backup
     portable = (_try_read_json_lenient(EXE_CONFIG)
-                if sys.platform != "linux" and not path.exists() and EXE_CONFIG != path else None)
+                if sys.platform != "linux"
+                and not path.exists() and EXE_CONFIG != path else None)
     data = portable or get_default_config()
     if not portable:
         data["_calibration_source"] = "preset"
@@ -499,7 +503,8 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
         data.setdefault("enable_obby_path", data["enable_auto_obby"])
     calibrations_added = False
     try:
-        from .defaults import get_default_config, normalize_panel_effect_quality, normalize_sol_book_cache_mb
+        from .defaults import (get_default_config, normalize_panel_effect_quality, normalize_sol_book_cache_mb,
+                               normalize_game_load_seconds, normalize_crafting_settings)
         for key, default in get_default_config().items():
             is_calibration = (isinstance(default, (list, tuple)) and len(default) in (2, 4)
                               and all(type(part) in (int, float) for part in default))
@@ -513,6 +518,8 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
                 data.setdefault(key, default)
         data["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(data["sol_book_media_cache_mb"])
         data["panel_effect_quality"] = normalize_panel_effect_quality(data["panel_effect_quality"])
+        data["reconnect_game_wait_seconds"] = normalize_game_load_seconds(data.get("reconnect_game_wait_seconds"))
+        normalize_crafting_settings(data)
     except Exception:
         pass
     try:

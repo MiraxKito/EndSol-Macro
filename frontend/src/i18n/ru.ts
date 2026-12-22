@@ -13,8 +13,10 @@ import { RU_P6 } from "./ru_part6";
 import { RU_P7 } from "./ru_part7";
 import { RU_P8 } from "./ru_part8";
 import { RU_PANEL } from "./ru_panel";
+import { RU_CALIBRATION } from "./ru_calibration";
 
 export const RU_EXTRA: Record<string, string> = {
+    ...RU_CALIBRATION,
     ...RU_SIM,
     ...RU_ACCOUNT_ACTIVITY,
     ...RU_P1,

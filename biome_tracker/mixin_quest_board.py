@@ -374,9 +374,7 @@ class QuestBoardMixin:
                         if not ok:
                             try:
                                 self.append_log(
-                                    f"[QuestBoard] {quest_name!r}: variant {variant!r} is not among "
-                                    f"selected {allowed_norm} — dismissed (check the OCR region if the "
-                                    f"quest type is correct)")
+                                    "[QuestBoard] Quest variant outside selected tiers. Check the title region.")
                             except Exception:
                                 pass
                             return "dismiss"
@@ -518,6 +516,7 @@ class QuestBoardMixin:
             out["detail"] = "prelude failed"
             return out
 
+        generation = getattr(self, "_detection_gen", None), getattr(self, "_reconnect_generation", None)
         # 1. Walk to board + open it
         walk_ok = self._qb_walk_to_board()
         if not walk_ok:
@@ -527,24 +526,42 @@ class QuestBoardMixin:
 
         active_count = 0
         previous_quest = ""
+        key = self._input_session_key()
+        if not key:
+            out["action"] = "aborted"
+            return out
+        def ready():
+            return (self.detection_running and not getattr(self, "reconnecting_state", False)
+                    and generation == (getattr(self, "_detection_gen", None), getattr(self, "_reconnect_generation", None))
+                    and self._game_ready_for_actions() and self._input_session_key() == key)
+
+        def press(point):
+            return ready() and not self._biome_action_pending() and self.Global_MouseClick(
+                *point, expected_hwnd=key[0], before_click=lambda: ready() and not self._biome_action_pending())
+
+        if self._is_fishing_active():
+            self._fishing_panel_pending = self._qb_get("quest_board_close_button")
 
         try:
             # 2. Process each of 5 slots
             for slot_idx in range(5):
-                if not getattr(self, "detection_running", False):
+                if not ready():
+                    out["action"] = "aborted"
                     break
                 if self._biome_action_pending():
                     out["action"] = "biome"
                     break
                 if slot_idx:
-                    self._qb_click_arrow(right_arrow)
+                    if not right_arrow or not press(right_arrow):
+                        out["action"] = "aborted"
+                        break
                     if not self._qb_sleep(0.6):
                         break
 
                 # OCR the quest name
                 quest_name = self._qb_ocr_quest_name(ocr_region)
                 if quest_name and quest_name == previous_quest:
-                    self.append_log(f"[QuestBoard] The same quest is still shown after navigation: {quest_name!r}.")
+                    self.append_log("[QuestBoard] The same quest is still shown after navigation.")
                     break
                 previous_quest = quest_name
                 if not quest_name:
@@ -556,25 +573,26 @@ class QuestBoardMixin:
                         pass
                     continue
 
-                # Visible diagnostic: what the OCR actually read for this slot
-                try:
-                    self.append_log(f"[QuestBoard] Slot {slot_idx + 1} read: {quest_name!r}")
-                except Exception:
-                    pass
-
                 # Check if this is a completed quest (has "Claim" or "Complete" text)
                 is_completed = self._qb_check_claim_visible(ocr_region)
+                if not ready() or is_completed is None:
+                    out["action"] = "aborted"
+                    break
+                if self._biome_action_pending():
+                    out["action"] = "biome"
+                    break
                 if is_completed and claim_btn and claim_btn[0]:
-                    try:
-                        autoit.mouse_click("left", int(claim_btn[0]), int(claim_btn[1]), 1, speed=3)
-                    except Exception:
-                        pass
-                    out["claimed"] += 1
-                    try:
-                        self.append_log(f"[QuestBoard] Claimed: {quest_name}")
-                    except Exception:
-                        pass
-                    if not self._qb_sleep(0.8):
+                    if not press(claim_btn) or not self._qb_sleep(0.8) or not ready():
+                        out["action"] = "aborted"
+                        break
+                    if (self._qb_check_claim_visible(ocr_region) is False
+                            and self._qb_ocr_quest_name(ocr_region) and ready()):
+                        out["claimed"] += 1
+                        self.append_log("[QuestBoard] Claim control cleared.")
+                    else:
+                        self.append_log("[QuestBoard] Reward not confirmed. No repeat click.")
+                    if self._biome_action_pending():
+                        out["action"] = "biome"
                         break
                     continue
 
@@ -582,13 +600,12 @@ class QuestBoardMixin:
                 # the tier selection (Delivery I-V etc.); Player Hunt is
                 # always dismissed.
                 if self._qb_quest_action(quest_name) != "accept":
-                    try:
-                        autoit.mouse_click("left", int(dismiss_btn[0]), int(dismiss_btn[1]), 1, speed=3)
-                    except Exception:
-                        pass
+                    if not press(dismiss_btn):
+                        out["action"] = "aborted"
+                        break
                     out["dismissed"] += 1
                     try:
-                        self.append_log(f"[QuestBoard] Dismissed: {quest_name}")
+                        self.append_log(f"[QuestBoard] Dismissed slot {slot_idx + 1}.")
                     except Exception:
                         pass
                     if not self._qb_sleep(0.8):
@@ -597,14 +614,13 @@ class QuestBoardMixin:
 
                 # Check if quest is acceptable
                 if active_count < 3:
-                    try:
-                        autoit.mouse_click("left", int(accept_btn[0]), int(accept_btn[1]), 1, speed=3)
-                    except Exception:
-                        pass
+                    if not press(accept_btn):
+                        out["action"] = "aborted"
+                        break
                     out["accepted"] += 1
                     active_count += 1
                     try:
-                        self.append_log(f"[QuestBoard] Accepted: {quest_name}")
+                        self.append_log(f"[QuestBoard] Accepted slot {slot_idx + 1}.")
                     except Exception:
                         pass
                     if not self._qb_sleep(0.8):
@@ -612,13 +628,13 @@ class QuestBoardMixin:
                 else:
                     # Acceptable quest but the macro already holds 3 — leave it
                     try:
-                        self.append_log(f"[QuestBoard] Accept skipped (3 active slots): {quest_name}")
+                        self.append_log("[QuestBoard] Accept skipped (3 active slots).")
                     except Exception:
                         pass
 
         finally:
-            # 3. Close board
-            self._qb_close_board()
+            if ready() and (previous_quest or self._owned_window_close_visible(self._qb_get("quest_board_close_button"))):
+                self._qb_close_board(ready)
 
         out["detail"] = f"accepted={out['accepted']}, dismissed={out['dismissed']}, claimed={out['claimed']}"
         return out
@@ -681,28 +697,28 @@ class QuestBoardMixin:
                     return False
                 if not self.is_roblox_focused():
                     return False
-                # Press E after walking
-                try:
-                    autoit.send("e")
-                except Exception:
-                    pass
-                if not self._qb_sleep(1.0):
-                    return False
-                return True
+                return self._qb_open_here()
             except Exception:
-                pass
+                return False
 
         # No path at all — open the board through the game interaction key.
         # Press E is intentionally not a mouse calibration: it is keyboard input.
         if not self.activate_roblox_window() or not self._qb_sleep(0.3) or not self.is_roblox_focused():
             return False
+        return self._qb_open_here()
+
+    def _qb_open_here(self):
+        key = self._input_session_key()
+        if (not key or not self.detection_running or not self._game_ready_for_actions()
+                or self._biome_action_pending()):
+            return False
+        if self._is_fishing_active():
+            self._fishing_panel_pending = self._qb_get("quest_board_close_button")
         try:
             autoit.send("e")
+            return self._qb_sleep(1.0) and self._input_session_key() == key
         except Exception:
             return False
-        if not self._qb_sleep(1.0):
-            return False
-        return True
 
     def _qb_ocr_quest_name(self, ocr_region: list) -> str:
         """OCR the quest name from the calibrated region. Returns lowercased text."""
@@ -715,35 +731,27 @@ class QuestBoardMixin:
         except Exception:
             return ""
 
-    def _qb_check_claim_visible(self, ocr_region: list) -> bool:
-        """Check if 'Claim' or 'Complete' text is visible near the quest (indicates quest is done)."""
+    def _qb_check_claim_visible(self, ocr_region):
+        # The title and reward button are several hundred pixels apart.
         try:
-            x, y, w, h = int(ocr_region[0]), int(ocr_region[1]), int(ocr_region[2]), int(ocr_region[3])
-            # Extend OCR region downward to catch the Claim button area
-            extended = (x, y + h - 20, w, 40)
-            text = self.extract_text_winocr(extended)
-            text = (text or "").strip().lower()
-            return "claim" in text or "complete" in text or "completed" in text
+            x, y = self._qb_get("quest_board_claim_button")
+            text = self.extract_text_winocr((x - 85, y - 25, 170, 50), failure=None)
+            if not text or not text.strip():
+                return None
+            return bool(re.search(r"\b(?:claim|completed?)\b", text, re.I))
         except Exception:
-            return False
+            return None
 
-    def _qb_click_arrow(self, arrow_pos: list) -> None:
-        """Click a navigation arrow (left or right) to switch quest view."""
-        if not arrow_pos or len(arrow_pos) != 2 or not arrow_pos[0] or not self.is_roblox_focused():
-            return
-        try:
-            autoit.mouse_click("left", int(arrow_pos[0]), int(arrow_pos[1]), 1, speed=3)
-        except Exception:
-            pass
-
-    def _qb_close_board(self) -> None:
+    def _qb_close_board(self, ready=None) -> None:
         try:
             close_btn = self._qb_get("quest_board_close_button")
             hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
-            if (not self.reconnecting_state and self.is_roblox_focused()
-                    and valid_client_point(close_btn, get_client_rect_screen(hwnd))
-                    and (self.detection_running or self._owned_window_close_visible(close_btn))):
-                autoit.mouse_click("left", int(close_btn[0]), int(close_btn[1]), 1, speed=3)
+            def active():
+                return (self.detection_running and not self.reconnecting_state and self.is_roblox_focused()
+                        and self._game_ready_for_actions() and (not ready or ready()))
+
+            if (active() and valid_client_point(close_btn, get_client_rect_screen(hwnd))
+                    and self.Global_MouseClick(*close_btn, expected_hwnd=hwnd, before_click=active)):
                 self._qb_sleep(0.4)
         except Exception:
             pass

@@ -7,7 +7,7 @@ import sys
 import threading
 import time
 
-from .field_input import select_field_text
+from .field_input import replace_field_text
 from .defaults import DEFAULT_CONFIG
 from .diagnostics import read_session_tail, redact_log
 
@@ -235,6 +235,76 @@ class RemoteMixin:
             and self.remote_bot_token_var.get().strip() == token
         )
 
+    # One-shot commands that don't need the detection loop or its scheduler.
+    _REMOTE_WHILE_STOPPED = frozenset({
+        "screenshot", "screenshot:all", "screenshot:inventory", "screenshot:aura", "screenshot:daily", "equip_aura", "use",
+    })
+    _REMOTE_CAPTURE_ONLY = frozenset({"screenshot", "screenshot:all"})
+
+    def _remote_stopped_blocker(self):
+        if self.detection_running or self._remote_waiting() or getattr(self, "_join_pending", False):
+            return "Stop the macro and wait for Roblox recovery to finish first."
+        if (getattr(self, "_panel_start_ticket", None) is not None
+                or getattr(self, "_remote_restart_pending", None) is not None
+                or getattr(self, "_spot_fishing_active", False)
+                or getattr(self, "_spot_fishing_closing", False)
+                or getattr(self, "_is_recording", False)):
+            return "EndSol is starting, recording, or closing. Try again when it is idle."
+        pending = getattr(self, "_status_stop_pending", None)
+        fishing_done = getattr(self, "on_remote_idle_ready", None)
+        if ((pending is not None and not pending.is_set())
+                or (callable(fishing_done) and not fishing_done())):
+            return "Wait for the previous cycle to finish stopping."
+        busy = getattr(self, "_macro_busy_reason", None)
+        reason = busy() if callable(busy) else ""
+        return f"Wait for {reason} to finish." if reason else ""
+
+    def _run_remote_when_stopped(self, name, action, authorized):
+        if sys.platform != "win32" or name not in self._REMOTE_WHILE_STOPPED:
+            return False, "Start the macro first to use this command."
+        ticket = threading.Event()
+        with self.lock:
+            if not authorized():
+                return False, "The remote session changed."
+            if getattr(self, "_remote_idle_ticket", None) is not None or getattr(self, "_remote_app_restart_ticket", None) is not None:
+                return False, "Another Remote action is already running."
+            reason = self._remote_stopped_blocker()
+            if reason:
+                return False, reason
+            generation = getattr(self, "_detection_gen", None)
+            self._remote_idle_ticket = ticket
+
+        def still_active():
+            return (not ticket.is_set() and authorized() and not self.detection_running
+                    and not self._remote_waiting() and not getattr(self, "_join_pending", False)
+                    and not getattr(self, "_is_recording", False)
+                    and not getattr(self, "_spot_fishing_closing", False)
+                    and not getattr(self, "_panel_start_ticket", None)
+                    and getattr(self, "_detection_gen", None) == generation)
+
+        try:
+            self._remote_action_active = still_active
+            if name not in self._REMOTE_CAPTURE_ONLY and not self._remote_stopped_game_ready(refresh=True):
+                return False, "Open the configured Roblox account and enter Sol's RNG first. No input was sent."
+            if not still_active():
+                return False, "The remote session changed or the command was stopped."
+            result = action()
+            return result if still_active() else (False, "The command was interrupted; check Roblox before trying again.")
+        finally:
+            self._remote_action_active = None
+            with self.lock:
+                if getattr(self, "_remote_idle_ticket", None) is ticket:
+                    self._remote_idle_ticket = None
+
+    def _remote_stopped_game_ready(self, hwnd=None, *, refresh=False):
+        try:
+            if hwnd is not None and self._preferred_main_hwnd(self._find_roblox_hwnds()) != hwnd:
+                return False
+            path = self._verified_player_log(self.get_latest_log_file(), refresh=refresh)
+            return bool(path and self._scan_client_session_state(path) == "in_game")
+        except Exception:
+            return False
+
     def _remote_waiting(self):
         return any(getattr(self, flag, False) for flag in (
             "reconnecting_state", "_offline_watch_active", "_reconnect_in_progress",
@@ -324,6 +394,8 @@ class RemoteMixin:
             intents.guilds = True
             result_tasks = set()
             registered = set()
+            shared = {}
+            sync_retries = {}
             syncing = asyncio.Lock()
             shutdown_ticket = None
 
@@ -344,6 +416,9 @@ class RemoteMixin:
                 return ({"close_roblox_and_stop_macro", "reroll_quest"} <= names <= own
                         and all(command.type == discord.AppCommandType.chat_input for command in commands))
 
+            def serving():
+                return registered | {guild_id for guild_id, names in shared.items() if names}
+
             async def sync_guild(guild):
                 async with syncing:
                     if not active() or guild.id in registered:
@@ -351,19 +426,53 @@ class RemoteMixin:
                     try:
                         # Guild sync replaces the whole command list, not just commands with matching names.
                         existing = await bot.tree.fetch_commands(guild=guild)
-                        if existing and not ours(existing):
-                            self._remote_sync_status = "shared"
-                            self.append_log("[Remote] Other commands found. Use a separate Discord application for EndSol.")
-                            return
                         if not active():
+                            return
+                        if existing and not ours(existing):
+                            # A bulk sync would erase unrelated commands. If
+                            # this is a mixed EndSol app, bind the familiar
+                            # slash commands locally without changing Discord.
+                            names = {cmd.name for cmd in existing if cmd.type == discord.AppCommandType.chat_input}
+                            known = {cmd.name for cmd in bot.tree.get_commands()}
+                            matches = names & known if {"close_roblox_and_stop_macro", "reroll_quest"} <= names else set()
+                            shared[guild.id] = frozenset(matches)
+                            self._remote_sync_status = "shared"
+                            if matches:
+                                for cmd in bot.tree.get_commands():
+                                    if cmd.name in matches:
+                                        bot.tree.add_command(cmd, guild=guild, override=True)
+                                self.append_log(f"[Remote] Using {len(matches)} existing EndSol commands. Other commands were left untouched.")
+                            else:
+                                self.append_log("[Remote] Other commands found. Use a separate Discord application for EndSol.")
+                            self._remote_sync_count = len(serving())
                             return
                         bot.tree.copy_global_to(guild=guild)
                         await bot.tree.sync(guild=guild)
+                        if not active():
+                            return
+                        shared.pop(guild.id, None)
                         registered.add(guild.id)
-                        self._remote_sync_count = len(registered)
+                        self._remote_sync_count = len(serving())
                     except Exception as error:
                         self._remote_sync_status = "sync_error"
                         self.append_log(f"[Remote] Could not register commands ({type(error).__name__}). Check applications.commands.")
+                        if (isinstance(error, (OSError, asyncio.TimeoutError)) or getattr(error, "status", 0) in (429, 500, 502, 503, 504)):
+                            if guild.id not in sync_retries:
+                                async def retry():
+                                    try:
+                                        for wait in (15, 45, 120):
+                                            await asyncio.sleep(wait)
+                                            if not active() or guild.id in registered or guild.id in shared or bot.get_guild(guild.id) is None:
+                                                return
+                                            await sync_guild(guild)
+                                            if guild.id in registered:
+                                                if not shared and len(registered) == len(bot.guilds):
+                                                    self._remote_sync_status = "ready"
+                                                self.append_log("[Remote] Command registration recovered.")
+                                                return
+                                    finally:
+                                        sync_retries.pop(guild.id, None)
+                                sync_retries[guild.id] = asyncio.create_task(retry())
 
             @bot.event
             async def on_ready():
@@ -372,13 +481,16 @@ class RemoteMixin:
                 self._remote_bot_running = True
                 self._remote_sync_status = "syncing"
                 guilds = tuple(bot.guilds)
-                registered.intersection_update(guild.id for guild in guilds)
+                ids = {guild.id for guild in guilds}
+                registered.intersection_update(ids)
+                for gone in shared.keys() - ids:
+                    shared.pop(gone, None)
                 for guild in guilds:
                     await sync_guild(guild)
-                self._remote_sync_count = len(registered)
+                self._remote_sync_count = len(serving())
                 if self._remote_sync_status == "syncing":
                     self._remote_sync_status = "ready" if registered else "no_guild"
-                self.append_log(f"[Remote] Online. Commands available on {len(registered)} of {len(guilds)} server(s).")
+                self.append_log(f"[Remote] Online. Commands available on {len(serving())} of {len(guilds)} server(s).")
                 # Only retire legacy global copies once every local guild has commands.
                 if active() and registered and len(registered) == len(guilds):
                     try:
@@ -400,8 +512,12 @@ class RemoteMixin:
             @bot.event
             async def on_guild_remove(guild):
                 registered.discard(guild.id)
-                self._remote_sync_count = len(registered)
-                if not registered:
+                shared.pop(guild.id, None)
+                pending = sync_retries.pop(guild.id, None)
+                if pending:
+                    pending.cancel()
+                self._remote_sync_count = len(serving())
+                if not serving():
                     self._remote_sync_status = "no_guild"
 
             @bot.event
@@ -416,6 +532,9 @@ class RemoteMixin:
 
             def _check_auth(ctx):
                 user = getattr(ctx, "user", None)
+                guild_id = getattr(ctx, "guild_id", None)
+                if guild_id in shared and getattr(getattr(ctx, "command", None), "name", None) not in shared[guild_id]:
+                    return False
                 return (active() and not getattr(user, "bot", False)
                         and str(getattr(user, "id", None)) == owner)
 
@@ -466,13 +585,19 @@ class RemoteMixin:
                     "pending": ("Command still pending", 0xE67E22),
                 }
 
-                if control and (not self.detection_running or (name == "stop" and self._remote_waiting())):
+                stopped_action = (sys.platform == "win32" and not self.detection_running
+                                  and name in self._REMOTE_WHILE_STOPPED)
+                if stopped_action or (control and (not self.detection_running or (name == "stop" and self._remote_waiting()))):
                     await ctx.response.defer(ephemeral=True)
                     if not _check_auth(ctx):
                         await _notice(ctx, "Command not run", "The remote session changed.", edit=True)
                         return
                     try:
-                        result = await asyncio.to_thread(lambda: action() if active() else False)
+                        if stopped_action:
+                            result = await asyncio.to_thread(self._run_remote_when_stopped, name, action,
+                                                             lambda: _check_auth(ctx))
+                        else:
+                            result = await asyncio.to_thread(lambda: action() if _check_auth(ctx) else False)
                         status, message = self._remote_command_result(name, result)
                     except Exception as exc:
                         self.error_logging(exc, f"Remote Control: {name}")
@@ -506,7 +631,12 @@ class RemoteMixin:
 
                 async def show_result():
                     try:
-                        status, detail = await asyncio.wait_for(result_future, timeout=14 * 60)
+                        try:
+                            status, detail = await asyncio.wait_for(asyncio.shield(result_future), timeout=20)
+                        except asyncio.TimeoutError:
+                            if _check_auth(ctx):
+                                await _notice(ctx, "Command still queued", self._remote_queue_note(), edit=True)
+                            status, detail = await asyncio.wait_for(result_future, timeout=14 * 60 - 20)
                     except asyncio.TimeoutError:
                         status, detail = "pending", "This reply is expiring. Check /logs for the result."
                     if not _check_auth(ctx):
@@ -572,6 +702,11 @@ class RemoteMixin:
                 embed.add_field(name="Current biome", value=str(getattr(self, "current_biome", "") or "None")[:200])
                 embed.add_field(name="Session time", value=str(timedelta(seconds=elapsed)))
                 embed.add_field(name="Fishing mode", value="On" if self.config.get("fishing_mode") else "Off")
+                result = getattr(self, "_last_webhook_result", None)
+                if result:
+                    stamp, code = result
+                    outcome = "No confirmation" if code is None else f"HTTP {code}"
+                    embed.add_field(name="Last webhook attempt", value=f"{outcome} · <t:{int(stamp)}:R>")
                 embed.set_footer(text=f"EndSol Macro {current_ver}")
                 await details(ctx, embed, counts(), "biomes.txt")
 
@@ -684,6 +819,25 @@ class RemoteMixin:
                 await _submit(ctx, "rejoin", self._remote_request_rejoin, priority=1, coalesce=True)
 
             if sys.platform == "win32":
+                @bot.tree.command(name="restart_app", description="Restart EndSol itself after the macro has stopped")
+                @app_commands.describe(confirm="Confirm that the EndSol window should close and reopen")
+                async def restart_app(ctx: discord.Interaction, confirm: bool = False):
+                    if not await _authorized(ctx):
+                        return
+                    if not confirm:
+                        await _notice(ctx, "Restart EndSol", "Stop the macro first, then run /restart_app with confirm set to True.")
+                        return
+                    callback = getattr(self, "on_remote_restart_app", None)
+                    if not callable(callback):
+                        await _notice(ctx, "Restart unavailable", "The EndSol desktop app is not ready.")
+                        return
+                    await ctx.response.defer(ephemeral=True)
+                    if not _check_auth(ctx):
+                        return
+                    ok, detail = await asyncio.to_thread(callback, lambda: _check_auth(ctx))
+                    await _notice(ctx, "Restart requested" if ok else "Restart not started", detail,
+                                  0x00AAFF if ok else 0xE67E22, edit=True)
+
                 @bot.tree.command(name="shutdown_pc", description="Shut down this Windows PC in 20 seconds")
                 @app_commands.describe(cancel="Cancel a pending shutdown")
                 async def shutdown_pc(ctx: discord.Interaction, cancel: bool = False):
@@ -730,7 +884,7 @@ class RemoteMixin:
                 if not await _authorized(ctx):
                     return
                 commands = [cmd for cmd in bot.tree.get_commands()
-                            if (cmd.name not in {"screenshot_all", "shutdown_pc"} or sys.platform == "win32")]
+                            if (cmd.name not in {"screenshot_all", "shutdown_pc", "restart_app"} or sys.platform == "win32")]
                 per = 6
                 total = max(1, (len(commands) + per - 1) // per)
                 page = max(1, min(page, total))
@@ -791,9 +945,12 @@ class RemoteMixin:
                 app_commands.Choice(name="Fullscreen", value="full"),
                 app_commands.Choice(name="Inventory", value="inventory"),
                 app_commands.Choice(name="Aura Storage", value="aura"),
+                app_commands.Choice(name="Daily Quests", value="daily"),
             ])
             async def screenshot(ctx: discord.Interaction, target: str = None):
-                if target == "inventory":
+                if target == "daily":
+                    await _submit(ctx, "screenshot:daily", self._remote_daily_screenshot, priority=2, coalesce=True)
+                elif target == "inventory":
                     await _submit(ctx, "screenshot:inventory", lambda: self._remote_storage_screenshot("inventory"), coalesce=True)
                 elif target == "aura":
                     await _submit(ctx, "screenshot:aura", lambda: self._remote_storage_screenshot("aura"), priority=2, coalesce=True)
@@ -818,7 +975,7 @@ class RemoteMixin:
                 app_commands.Choice(name="Quest 3", value="3"),
             ])
             async def reroll_quest(ctx: discord.Interaction, quest: str):
-                await _submit(ctx, "reroll", lambda: self._remote_reroll_quest(quest), priority=6)
+                await _submit(ctx, "reroll", lambda: self._remote_reroll_quest(quest), priority=6, coalesce=True)
 
             attempt = 0
             while active():
@@ -897,6 +1054,15 @@ class RemoteMixin:
             return "requested", "The macro start was requested. Check /status to confirm it is running."
         return "unknown", detail or "The macro has returned from the command, but its result was not verified. See /logs."
 
+    def _remote_queue_note(self):
+        if self._remote_waiting():
+            return "Waiting for Roblox to reconnect."
+        if self.is_fishing_mode_enabled():
+            return "Waiting for the current catch or sale to finish. Check that the fishing window is visible."
+        busy = getattr(self, "_macro_busy_reason", None)
+        reason = busy() if callable(busy) else ""
+        return f"Waiting for {reason} to finish." if reason else "Waiting for the next safe break between actions."
+
     def _schedule_remote_action(self, name, action, *, priority=3, coalesce=False, requires_game=True, on_result=None):
         if not self.detection_running:
             return False, "Start the macro first."
@@ -908,10 +1074,12 @@ class RemoteMixin:
         token = self.remote_bot_token_var.get().strip()
         stop_event = self._remote_stop_event
         reconnect_generation = getattr(self, "_reconnect_generation", 0)
+        run_generation = getattr(self, "_detection_gen", None)
         submitted = time.monotonic()
 
         def session_active():
             return (self.remote_bot_thread is bot_thread and self.detection_running
+                    and getattr(self, "_detection_gen", None) == run_generation
                     and self._remote_connected_session(owner_id, token, stop_event))
 
         if not session_active():
@@ -933,11 +1101,13 @@ class RemoteMixin:
                                   getattr(self, "_reconnect_generation", 0) != reconnect_generation):
                 report("cancelled", "Roblox reconnected or a rejoin is pending. Please send the command again.")
                 return False
-            if requires_game and not self._game_ready_for_actions():
+            # Rejoin must work from the menu, not just once already in-game.
+            if requires_game and name not in {"rejoin", "screenshot", "screenshot:all"} and not self._game_ready_for_actions():
                 self.append_log(f"[Remote] {name} skipped: Roblox is not in the game.")
                 report("cancelled", "Roblox is not in the game.")
                 return False
-            self._remote_action_active = session_active
+            self._remote_action_active = lambda: (session_active() and
+                (not requires_game or getattr(self, "_reconnect_generation", 0) == reconnect_generation))
             self._remote_running = True
             try:
                 result = action()
@@ -960,6 +1130,8 @@ class RemoteMixin:
         if on_result is not None:
             run._on_action_discarded = lambda reason: report("cancelled", reason)
         if not scheduler.enqueue_action(run, name=f"remote:{name}", priority=priority, coalesce=coalesce):
+            if getattr(self, "_jake_full_owns_game", lambda: False)():
+                return False, "Jake is using the game in full mode. Use /toggle jake off before running this action."
             return False, "This action is unavailable in the current mode."
         if self.is_fishing_mode_enabled():
             return True, "Waiting until the catch result is closed or the sale is finished."
@@ -1011,6 +1183,8 @@ class RemoteMixin:
         return result
 
     def _remote_close_roblox(self):
+        if getattr(self, "_remote_idle_ticket", None) is not None or getattr(self, "_remote_app_restart_ticket", None) is not None:
+            return False, "Wait for the current Remote action to finish before closing Roblox."
         result = self._remote_control("stop")
         if result is False or (isinstance(result, tuple) and not result[0]) or (
                 isinstance(result, dict) and result.get("success") is False):
@@ -1027,13 +1201,16 @@ class RemoteMixin:
         if self._remote_waiting():
             return False, "Roblox is already reconnecting."
         if not self._build_reconnect_deep_links(self.config.get("private_server_link")):
-            return False, "Set a private server link before requesting a rejoin."
+            return False, "Set a valid Sol's RNG private server link before requesting a rejoin."
         self._remote_rejoin_requested = True
         return True, "Server rejoin requested."
 
     def _remote_check_merchant(self):
         previous = getattr(self, "_fishing_br_sc_override", False)
         fishing = self._action_scheduler.in_fishing_window()
+        owner = getattr(self, "_fishing_input_owner", None)
+        if fishing:
+            self._fishing_input_owner = threading.get_ident()
         self._fishing_br_sc_override = previous or fishing
         try:
             self._merchant_teleporter_impl()
@@ -1042,6 +1219,8 @@ class RemoteMixin:
             return True, "Merchant check requested. Purchases were not verified."
         finally:
             self._fishing_br_sc_override = previous
+            if fishing:
+                self._fishing_input_owner = owner
 
     def _remote_calibration_ready(self, *keys):
         from .coordinates import get_client_rect_screen, valid_client_point
@@ -1066,6 +1245,9 @@ class RemoteMixin:
         hwnd = self._remote_begin_inventory_action(*(key for key, _ in steps), "inventory_close_button")
         if not hwnd:
             return False, "Roblox did not take focus or calibration is missing."
+        if target == "aura" and not self._ensure_chat_closed_for_aura(
+                hwnd=hwnd, can_input=lambda: self._remote_input_ready(hwnd)):
+            return False, "Could not confirm that Roblox chat was closed."
         opened = False
         try:
             for key, delay in steps:
@@ -1080,28 +1262,128 @@ class RemoteMixin:
             if opened and self._remote_click(hwnd, self.config["inventory_close_button"]):
                 time.sleep(0.3)
 
+    def _remote_daily_screenshot(self):
+        if not self.get_webhook_list():
+            return False, "Configure a screenshot webhook first."
+        return self._daily_quest_action()
+
     def _remote_reroll_quest(self, quest):
         if quest not in ("1", "2", "3"):
             return False, "Choose quest 1, 2 or 3."
-        keys = ("quest_menu", f"quest{quest}_button", "quest_reroll_button", "inventory_close_button")
+        return self._daily_quest_action(int(quest) - 1)
+
+    def _daily_quest_frame(self, hwnd, rect, selection):
+        from .coordinates import capture_roblox_client, get_client_rect_screen
+        from .daily_quests import daily_panel
+
+        if not rect or get_client_rect_screen(hwnd) != rect or not self._remote_input_ready(hwnd):
+            return None, None
+        image = capture_roblox_client(hwnd)
+        if image is None or not self._remote_input_ready(hwnd):
+            return None, None
+        panel = daily_panel(image, rect, self.config, self.extract_text_winocr, selection=selection)
+        if get_client_rect_screen(hwnd) != rect or not self._remote_input_ready(hwnd):
+            return None, None
+        return panel, image
+
+    def _daily_quest_action(self, index=None):
+        from .coordinates import get_client_rect_screen
+        from .daily_quests import replaced
+
+        keys = ["quest_menu", "inventory_close_button", "quest1_button", "quest2_button", "quest3_button"]
+        if index is not None:
+            keys.append("quest_reroll_button")
+        def point(key):
+            value = self.config.get(key)
+            return tuple(value) if isinstance(value, (tuple, list)) else ()
+
+        points = {k: point(k) for k in keys}
         hwnd = self._remote_begin_inventory_action(*keys)
         if not hwnd:
             return False, "Roblox did not take focus or calibration is missing."
-        menu, slot, reroll, close = (self.config[key] for key in keys)
-        if not self._remote_click(hwnd, menu):
-            return False, "Could not open Daily Quests safely."
+        rect = get_client_rect_screen(hwnd)
+        opened = False
+
+        def ready():
+            return (self._remote_input_ready(hwnd) and rect and get_client_rect_screen(hwnd) == rect
+                    and all(point(k) == v for k, v in points.items()))
+
+        def frame(selection=False):
+            return self._daily_quest_frame(hwnd, rect, selection) if ready() else (None, None)
+
+        def wait_list():
+            for _ in range(6):
+                if not ready():
+                    break
+                time.sleep(0.35)
+                view, image = frame(index is not None)
+                if view and view.visible and any(view.rows):
+                    return view, image
+            return None, None
+
+        view, image = frame(index is not None)
+        if view is None:
+            return False, "Could not read the Daily Quests panel safely."
         try:
-            time.sleep(0.5)
-            if not self._remote_click(hwnd, slot):
+            if not view.visible:
+                # A failed read of an already open panel must not toggle it closed.
+                time.sleep(0.2)
+                view, image = frame(index is not None)
+                if view is None:
+                    return False, "Could not verify the current game menu."
+                if not view.visible:
+                    if not ready() or not self._remote_click(hwnd, points["quest_menu"]):
+                        return False, "Could not open Daily Quests safely."
+                    opened = True
+                    view, image = wait_list()
+            if not view or not view.visible or not any(view.rows):
+                return False, "Could not confirm a loaded Daily Quests list."
+            if index is None:
+                return self.remote_take_and_send_screenshot(hwnd, daily_quests=True, verified_image=image)
+
+            title = view.rows[index]
+            if not title or view.rows.count(title) != 1:
+                return False, "The selected quest could not be identified. No reroll sent."
+            if not ready() or not self._remote_click(hwnd, points[f"quest{index+1}_button"]):
                 return False, "Quest selection was interrupted."
-            time.sleep(0.4)
-            if not self._remote_click(hwnd, reroll):
-                return False, "Could not request a reroll safely."
-            time.sleep(0.45)
-            return True, f"Reroll requested for quest {quest}. The game result was not verified."
-        finally:
-            if self._remote_click(hwnd, close):
+            confirmed = False
+            for _ in range(5):
                 time.sleep(0.3)
+                selected, _ = frame(True)
+                if not selected or not selected.visible or selected.rows != view.rows:
+                    break
+                if selected.reroll and (selected.detail == title or (not selected.detail and not view.reroll)):
+                    confirmed = True
+                    break
+            if not confirmed:
+                return False, "Quest selection or an available reroll could not be confirmed. No reroll sent."
+
+            uncertain = "The selected quest change was not confirmed. No repeat click was sent."
+            if not ready() or not self._remote_click(hwnd, points["quest_reroll_button"]):
+                return False, uncertain
+            changed = ""
+            for _ in range(9):
+                if not ready():
+                    break
+                time.sleep(0.4)
+                after, image = frame()
+                if not replaced(view, after, index):
+                    changed = ""
+                    continue
+                if changed == after.rows[index]:
+                    try:
+                        sent, _ = self.remote_take_and_send_screenshot(hwnd, daily_quests=True, verified_image=image)
+                    except Exception:
+                        sent = False
+                    note = "Updated Daily Quests screenshot queued." if sent else "Screenshot unavailable."
+                    return True, f"Quest {index+1} changed. {note}"
+                changed = after.rows[index]
+            return False, uncertain
+        finally:
+            if opened and ready():
+                current, _ = frame()
+                if current and current.visible and ready():
+                    self._remote_click(hwnd, points["inventory_close_button"])
 
     def _remote_begin_inventory_action(self, *keys):
         if not self._remote_calibration_ready(*keys):
@@ -1117,25 +1399,31 @@ class RemoteMixin:
     def _remote_input_ready(self, hwnd=None):
         try:
             active = getattr(self, "_remote_action_active", None)
-            return (self.detection_running and not self._remote_waiting() and (not active or active())
-                    and self.is_roblox_focused()
-                    and (hwnd is None or win32gui.GetForegroundWindow() == hwnd))
+            stopped_input = getattr(self, "_remote_idle_ticket", None) is not None and callable(active)
+            return ((self.detection_running or stopped_input) and not self._remote_waiting()
+                    and (not active or active()) and self.is_roblox_focused()
+                    and (hwnd is None or win32gui.GetForegroundWindow() == hwnd)
+                    and (self._remote_stopped_game_ready(hwnd) if stopped_input
+                         else (not active or self._game_ready_for_actions())))
         except Exception:
             return False
 
     def _remote_click(self, hwnd, point):
-        return (self._remote_input_ready(hwnd) and self.Global_MouseClick(*point)
+        def still_ready():
+            if not self._remote_input_ready(hwnd):
+                return False
+            if getattr(self, "_remote_action_active", None) and hasattr(self, "is_in_game_now"):
+                return self.is_in_game_now(force=True)
+            return True
+
+        return (still_ready() and self.Global_MouseClick(*point, before_click=still_ready, expected_hwnd=hwnd)
                 and self._remote_input_ready(hwnd))
 
     def _remote_type_search(self, hwnd, point, value):
         if not self._remote_click(hwnd, point):
             return False
-        if not select_field_text(autoit.send, lambda: self._remote_input_ready(hwnd)):
-            return False
-        if not self._remote_input_ready(hwnd):
-            return False
-        autoit.send(value, 1)
-        return True
+        return replace_field_text(autoit.send, lambda text: autoit.send(text, 1), value,
+                                  lambda: self._remote_input_ready(hwnd))
 
     def remote_use_item(self, item_name, amount):
         item_name = " ".join(str(item_name).split())
@@ -1192,6 +1480,8 @@ class RemoteMixin:
             return False, "Roblox did not take focus or calibration is missing."
         menu, search, slot, equip, close = (self.config[key] for key in keys)
         step = 0.67 + max(0, int(self.config.get("inventory_click_delay") or 0)) / 1000
+        if not self._ensure_chat_closed_for_aura(hwnd=hwnd, can_input=lambda: self._remote_input_ready(hwnd)):
+            return False, "Could not confirm that Roblox chat was closed."
         if not self._remote_click(hwnd, menu):
             return False, "Inventory could not be opened safely."
         try:
@@ -1224,7 +1514,7 @@ class RemoteMixin:
             if self._remote_click(hwnd, close):
                 time.sleep(0.3)
 
-    def remote_take_and_send_screenshot(self, bound_hwnd=None):
+    def remote_take_and_send_screenshot(self, bound_hwnd=None, *, daily_quests=False, verified_image=None):
         from .config import APPDATA_BASE
         from .coordinates import capture_roblox_client
 
@@ -1233,14 +1523,19 @@ class RemoteMixin:
         hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
         if not hwnd or (bound_hwnd is not None and (bound_hwnd != hwnd or not self._remote_input_ready(hwnd))):
             return False, "Roblox window unavailable."
-        image = capture_roblox_client(hwnd)
+        image = verified_image if verified_image is not None else capture_roblox_client(hwnd)
         if image is None:
             return False, "Roblox window could not be captured."
+        if bound_hwnd is not None and not self._remote_input_ready(hwnd):
+            return False, "Roblox lost focus during capture."
         images = APPDATA_BASE / "images"
         images.mkdir(parents=True, exist_ok=True)
         path = images / f"remote_screenshot_{time.time_ns()}.png"
         image.save(path)
-        self._send_remote_screenshots((str(path),))
+        if daily_quests:
+            self._send_remote_screenshots((str(path),), daily_quests=True)
+        else:
+            self._send_remote_screenshots((str(path),))
         return True, "Screenshot captured and handed off to the webhook sender. Delivery was not verified."
 
     def _remote_take_all_screenshots(self):
@@ -1258,16 +1553,17 @@ class RemoteMixin:
         self._send_remote_screenshots(tuple(shot["path"] for shot in shots))
         return True, f"Captured {len(shots)} window(s) and handed them off to the webhook sender. Delivery was not verified."
 
-    def _send_remote_screenshots(self, paths):
+    def _send_remote_screenshots(self, paths, *, daily_quests=False):
         from .config import APPDATA_BASE
 
         active = getattr(self, "_remote_action_active", None)
         destinations = tuple(self.get_webhook_list()) if callable(active) else None
+        sender = self.send_quest_screenshot_webhook if daily_quests else self.send_screen_screenshot_webhook
 
         def send():
             for path in paths:
                 try:
-                    self.send_screen_screenshot_webhook(path, destinations=destinations, active=active)
+                    sender(path, destinations=destinations, active=active)
                 except Exception as error:
                     self.append_log(f"Could not send screenshot: {type(error).__name__}")
                 finally:

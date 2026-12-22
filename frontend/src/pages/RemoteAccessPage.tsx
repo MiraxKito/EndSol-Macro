@@ -220,7 +220,7 @@ export default function RemoteAccessPage({ active = true }: { active?: boolean }
                                     ["/use <item> [amount]", "Use an item remotely"],
                                     ["/equip_aura <name>", "Equip an aura by name"],
                                     ["/check_merchant", "Teleport to the merchant and check it"],
-                                    ["/screenshot [target]", "Send a screenshot to your webhooks"],
+                                    ["/screenshot [target]", "Send the game, Inventory, Aura Storage or Daily Quests to your webhooks"],
                                     ["/screenshot_all", "Capture all Roblox windows in Multiple-Instances mode"],
                                     ["/reroll_quest", "Reroll a daily quest"],
                                     ["/rejoin", "Request a server rejoin through Auto Reconnect"],
@@ -231,9 +231,10 @@ export default function RemoteAccessPage({ active = true }: { active?: boolean }
                                     ["/biome", "Current biome, last aura and biome counts"],
                                     ["/stats", "Today's macro stats"],
                                     ["/restart_macro", "Stop and start the macro again"],
+                                    ["/restart_app [confirm]", "Close and reopen EndSol itself after stopping the cycle"],
                                     ["/close_roblox_and_stop_macro", "Close Roblox and stop the macro"],
                                     ["/help", "This list in Discord"],
-                                ].filter(([cmd]) => !isLinuxDesktop || (cmd !== "/screenshot_all" && !cmd.startsWith("/shutdown_pc"))).map(([cmd, desc]) => (
+                                ].filter(([cmd]) => !isLinuxDesktop || (cmd !== "/screenshot_all" && !cmd.startsWith("/shutdown_pc") && !cmd.startsWith("/restart_app"))).map(([cmd, desc]) => (
                                     <tr key={cmd}>
                                         <td style={{ padding: "3px 8px 3px 0", whiteSpace: "nowrap", color: "#7db4ff", fontFamily: "monospace" }}>{cmd}</td>
                                         <td style={{ padding: "3px 0", color: "var(--text-muted, #aaa)" }}>{t(desc)}</td>
@@ -245,6 +246,9 @@ export default function RemoteAccessPage({ active = true }: { active?: boolean }
                         <p style={{ color: "var(--text-muted, #999)", fontSize: 12, marginTop: 12 }}>
                             {t("Only your Discord user ID can send commands. While fishing, actions wait for a catch or sale to finish. A full screenshot keeps you at the fishing spot.")}
                         </p>
+                        {!isLinuxDesktop && <p className="form-hint">
+                            {t("While the cycle is stopped on Windows, you can take screenshots, equip an aura or use an item. Inventory actions still require Roblox to be in the game and your points to be calibrated.")}
+                        </p>}
 
                         <div style={{ marginTop: 14, padding: "12px 14px", background: "rgba(255,255,255,0.03)", borderRadius: 8, border: "1px solid rgba(255,255,255,0.07)" }}>
                             <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>

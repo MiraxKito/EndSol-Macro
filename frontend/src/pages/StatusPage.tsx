@@ -2,9 +2,10 @@ import { useEffect, useState, useRef } from "react";
 import { useT } from "../i18n";
 import { useConfig } from "../contexts/ConfigContext";
 import { isLinuxDesktop, openPanelSetting } from "../utils/desktop";
+import SessionJournal from "./SessionJournal";
 import "./StatusPage.css";
 
-type Status = { modules: Record<string, { active: boolean; enabled: boolean }>; incompatibilities: string[]; spot_status?: string; rejoin_in_seconds?: number | null };
+type Status = { modules: Record<string, { active: boolean; enabled: boolean }>; incompatibilities: string[]; spot_status?: string; rejoin_in_seconds?: number | null; rejoin_waiting?: boolean; offline_waiting?: boolean };
 type Network = { online: boolean; latency_ms?: number; tcp_ms?: number; host?: string; checked_at?: number };
 type Diagnostics = {
     roblox?: { processes?: { pid: number }[]; window_found?: boolean; client_rect?: number[] };
@@ -90,6 +91,7 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
     const [moduleFilter, setModuleFilter] = useState<Filter>("all");
     const [query, setQuery] = useState("");
     const [logLines, setLogLines] = useState<string[]>([]);
+    const [playerLogMessage, setPlayerLogMessage] = useState("");
     const [logOpenFailed, setLogOpenFailed] = useState(false);
     const [logReadFailed, setLogReadFailed] = useState(false);
     const [autoScroll, setAutoScroll] = useState(true);
@@ -98,6 +100,7 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
     const connection = useProbe(active, 15000, readNetwork);
     const system = useProbe(active && systemOpen, 0, readSystem);
     const windows = useProbe(active && systemOpen && !isLinuxDesktop && !!config?.multiple_instances_enabled, 0, readWindows);
+
     const network = connection.data;
     const diagnostics = system.data;
     const multi = windows.data;
@@ -133,6 +136,17 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
         };
     }, [active]);
 
+    const openPlayerLog = async () => {
+        try {
+            const result = await window.pywebview?.api?.open_current_roblox_log?.();
+            setPlayerLogMessage(result?.success ? "" : result?.unavailable
+                ? "No current Roblox log could be verified. Open the selected Roblox client and try again."
+                : "Could not open the Roblox log.");
+        } catch {
+            setPlayerLogMessage("Could not open the Roblox log.");
+        }
+    };
+
     const openLog = async () => {
         try {
             setLogOpenFailed(!(await window.pywebview?.api?.open_macro_log?.())?.success);
@@ -158,7 +172,9 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
     const entries = Object.entries(modules).filter(([name]) => !isLinuxDesktop || !windowsOnly.has(name));
     const issues = (overview.data?.incompatibilities ?? []).filter(message =>
         !isLinuxDesktop || !/^(Multiple-Instances|Secondary windows)/.test(message));
-    const state = modules["Fish in place"]?.active ? "Fish in place" :
+    const offline = overview.data?.offline_waiting;
+    const state = offline ? "Waiting for network" :
+        modules["Fish in place"]?.active ? "Fish in place" :
         modules["Macro Idle Mode"]?.active ? "Idle Mode" :
         (modules["Biome Detection"]?.active ?? isMacroRunning) ? "Running" : "Stopped";
     const remaining = overview.data?.rejoin_in_seconds;
@@ -177,7 +193,7 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
             <div className="card session-strip">
                 <div>
                     <span>{t("Macro")}</span>
-                    <strong data-state={state === "Stopped" ? "off" : state === "Idle Mode" ? "waiting" : "active"}>{t(state)}</strong>
+                    <strong data-state={state === "Stopped" ? "off" : offline || state === "Idle Mode" ? "waiting" : "active"}>{t(state)}</strong>
                 </div>
                 <div>
                     <span>{t("Connection")}</span>
@@ -193,7 +209,13 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
                     onClick={connection.refresh}>{t(connection.busy ? "Checking…" : "Check now")}</button>
             </div>
 
-            {!overview.failed && typeof remaining === "number" && <div className="session-rejoin">
+            {!overview.failed && offline && <div className="session-note" role="status">
+                <div>{t("The macro is paused. EndSol checks the connection automatically and resumes once you’re back in the game. Stop cancels the wait.")}</div>
+            </div>}
+            {!overview.failed && overview.data?.rejoin_waiting && <div className="session-note" role="status">
+                <div>{t("Automatic launches paused. Enter the game on the same account to resume, or press Stop. See the log for details.")}</div>
+            </div>}
+            {!overview.failed && !overview.data?.rejoin_waiting && typeof remaining === "number" && <div className="session-rejoin">
                 <span>{t("Scheduled Rejoin")}</span>
                 <strong>{remaining <= 0 ? t("Waiting for a safe moment") :
                     [Math.floor(remaining / 3600), Math.floor(remaining / 60) % 60, Math.floor(remaining) % 60]
@@ -208,7 +230,7 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
                 </div>
             </div>}
             {overview.failed && <p className="session-note" role="status">{t("Module status is unavailable. Retrying…")}</p>}
-            {issues.length > 0 && <div className="session-note">
+            {issues.length > 0 && <div className="session-note session-issues">
                 {issues.map(message => {
                     const destination = setting(message);
                     return <div key={message}>
@@ -228,8 +250,8 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
                         <button className="btn" type="button" onClick={openLog}>{t("Open log file")}</button>
                     )}
                 </div>
-                {logOpenFailed && <p role="status">{t("Could not open the current session log.")}</p>}
-                {logReadFailed && <p role="status">{t("Could not refresh the log. Retrying…")}</p>}
+                {logOpenFailed && <p className="session-error" role="status">{t("Could not open the current session log.")}</p>}
+                {logReadFailed && <p className="session-error" role="status">{t("Could not refresh the log. Retrying…")}</p>}
                 <div className="session-log" ref={logContainerRef} tabIndex={0} onScroll={handleLogScroll}
                     role="region" aria-label={t("Macro Session Log")} data-no-i18n>
                     {!logLines.length && <span>{t("No log entries yet.")}</span>}
@@ -239,6 +261,9 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
                             : /\[(aura|biome|fishing)\]/i.test(line) ? "event" : undefined}>{line}</div>)}
                 </div>
             </section>
+
+            {!isLinuxDesktop && !!window.pywebview?.api?.get_macro_journal && <SessionJournal />}
+
 
             <details className="card session-fold">
                 <summary>{t("Modules")} <span>{entries.length}</span></summary>
@@ -267,7 +292,10 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
                             onClick={() => { system.refresh(); windows.refresh(); connection.refresh(); }}>
                             {t(system.busy ? "Checking…" : "Refresh")}</button>
                     </div>
-                    {system.failed && <p role="status">{t("Could not read system details.")}</p>}
+                    {!isLinuxDesktop && window.pywebview?.api?.open_current_roblox_log &&
+                        <button className="btn" type="button" onClick={openPlayerLog}>{t("Open current Roblox log")}</button>}
+                    {playerLogMessage && <p className="session-error" role="status">{t(playerLogMessage)}</p>}
+                    {system.failed && <p className="session-error" role="status">{t("Could not read system details.")}</p>}
                     <dl className="session-readout">
                         <dt>{t("Network check")}</dt><dd>{network?.host || "—"} · {network?.checked_at
                             ? new Date(network.checked_at * 1000).toLocaleTimeString() : "—"}</dd>

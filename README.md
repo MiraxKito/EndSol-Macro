@@ -23,11 +23,13 @@ EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by x
 3. In **Other Features**, set **Make Roblox instance on fullscreen** to match how you want the game to run. In **Macro Calibrations**, apply the corresponding **1920×1080 at 100% Windows scaling** preset: **Fullscreen**, or **Windowed** for a maximized window with the taskbar visible. For a different setup, calibrate the features you plan to use.
 4. Enable one feature first so you can check its route and buttons before adding more. Press **F1** to start and **F2** to stop. Discord webhooks and a private server link are optional unless the feature you're setting up needs them.
 
+**Using your own window size?** Stop the macro and open **Macro Calibrations**. Check **Current Roblox window**, then choose the feature under **Calibrate my features** and mark its controls in Roblox. **Check without clicking** can test Fish or the green Sell confirmation on the current frame. If Fish is missed at a smaller or larger size, mark the optional Fish button region around the entire button while keeping the click point inside. Save the result under **My calibration presets**. You can save just the shown groups and review changes before loading or importing a preset. Points are never moved or scaled automatically.
+
 **Updating from 1.1.8?** Your saved points and regions stay as they are. Missing or empty entries get the built-in defaults. You only need to apply a preset when you want to replace your current calibrations.
 
 ### Linux
 
-Download **EndSol-Macro-Linux.tar.gz** and its SHA‑256 file from the same release. The Linux build uses the same panel and catalog. Use an X11 session for actions such as fishing, quests, crafting and merchants. On Wayland, you can still open the panel, Sol’s Book and Sol’s Sim; live game input, screen capture, and visual calibration need X11.
+Download **EndSol-Macro-1.2.0-x86_64.AppImage** and its matching **.sha256** file from the [v1.2.0 release](https://github.com/MiraxKito/EndSol-Macro/releases/tag/v1.2.0). The Linux build uses the same panel and catalog. Use an X11 session for actions such as fishing, quests, crafting and merchants. On Wayland, you can still open the panel, Sol’s Book and Sol’s Sim; live game input, screen capture, and visual calibration need X11.
 
 Linux uses one running game session. The Windows account launcher, multiple-instance mode, clip hotkeys, and EXE updater are not included. See the [Linux setup and checks](ports/linux/README.md) before turning on game actions.
 
@@ -76,7 +78,6 @@ In **Other Features → Game & Controls**, set Roblox to rejoin every 30 minutes
 - Match the preset to your actual screen scaling and Roblox window mode. A maximized window is not the same as the game's fullscreen mode, and a calibration from another geometry can miss.
 - If Roblox reconnects but stays on the game's landing screen, check the **Join Button in Sol's RNG** calibration. If Roblox never opens, check the reconnect message in the macro log.
 - **Minimum Roblox graphics on reconnect** is optional under **Other Features**. Leave it off to keep Roblox graphics as they are.
-- Full auto-calibration is **not part of the current release**. Use the saved presets or your own points.
 - When reporting a problem, include the EndSol version, feature name, resolution, scaling, window mode and the relevant log lines. Remove private server links, Discord webhook URLs and bot tokens. Do not post your full `config.json`.
 - **Music player:** Use the music button to open your collection or playlist. Drag the progress bar or focus it and use the arrow keys to seek. Autoplay follows the playlist switch.
 - Share a working preset by exporting only the calibration in **Macro Calibrations** and attaching it to a [Calibration sharing discussion](https://github.com/MiraxKito/EndSol-Macro/discussions).

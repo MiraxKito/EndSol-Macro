@@ -9,6 +9,7 @@ import { useT } from "../i18n";
 import { Alerts, Effects, Loadout } from "./solsim/Controls";
 import { Goals, Journal } from "./solsim/Journal";
 import { delay, display, fmt, span, type SimPanel } from "./solsim/format";
+import { auraInk, biomeInk } from "./solsim/colors";
 import "./SolSimPage.css";
 
 const GLITCH_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%&@!?<>/\\|0123456789";
@@ -136,13 +137,13 @@ function World({ sim, next, runner, configure, visible }: SimPanel & { visible: 
         remembering={sim.remembering} claimed={!!biome.claimed} />}
       {motion && quality === "full" && glitch && <GlitchSquares />}
       {visible && fx && <div aria-hidden className={"sim-fx sim-fx-" + fx} data-quality={quality} />}
-      <section className="card sim-world" style={{ "--sim-color": biome?.color || "var(--accent)" } as CSSProperties}>
+      <section className="card sim-world" style={{ "--sim-color": biome?.color ?? normal?.color ?? "var(--accent)" } as CSSProperties}>
         <div className="sim-art">
           {visible && preview && <BiomeImage key={preview} url={preview} />}
           <div className="sim-world-info">
             <div className="sim-line sim-spread">
-              <strong>{glitch && motion ? <GlitchLabel text={name} /> : name}</strong>
-              <time className="sim-clock" dateTime={formatSimClock(sim.clock.minute)}
+              <strong className="sim-ink" style={biomeInk(sim.catalog, name)}>{glitch && motion ? <GlitchLabel text={name} /> : name}</strong>
+              <time className="sim-clock" data-phase={sim.clock.phase} dateTime={formatSimClock(sim.clock.minute)}
                 title={t(sim.clock.phase === "day" ? "Daytime" : "Nighttime")}>
                 {formatSimClock(sim.clock.minute)}
               </time>
@@ -151,7 +152,9 @@ function World({ sim, next, runner, configure, visible }: SimPanel & { visible: 
               {biome.forced && " · " + t("Forced")}</span>}
             <div className="sim-result">
               <small>{last ? "#" + fmt(sim.sessionRolls) + " · " + last.tier : t("This session")}</small>
-              <b>{last ? last.label : t("Ready to roll")}</b>
+              {last
+                ? <b className="sim-ink" style={auraInk(sim.catalog, last.name, last.tier, last.N)}>{last.label}</b>
+                : <b>{t("Ready to roll")}</b>}
               <span>{last ? [last.N ? "1 / " + fmt(last.N) : t("Seven Radiant Moons"), last.native && t("Native rarity")].filter(Boolean).join(" · ")
                 : t("Roll once or turn on auto-roll.")}</span>
             </div>
@@ -256,7 +259,9 @@ export default function SolSimPage({ active = true }: { active?: boolean }) {
             <div><small>{t("Total rolls")}</small><b>{fmt(stats.rolls)}</b></div>
             <div><small>{t("Unique auras")}</small><b>{fmt(stats.unique_auras.length)}</b></div>
             <div><small>{t("Time played")}</small><b>{span(stats.playtime_s)}</b></div>
-            <div><small>{t("Rarest drop")}</small><b>{stats.rarest ? display(stats.rarest.name) : "—"}</b></div>
+            <div><small>{t("Rarest drop")}</small>{stats.rarest
+              ? <b className="sim-ink" style={auraInk(sim.catalog, stats.rarest.name, undefined, stats.rarest.rarity)}>{display(stats.rarest.name)}</b>
+              : <b>—</b>}</div>
           </div>
           <div className="sim-line">
             <button className="btn btn-accent" onClick={() => runner.run(s => s.start())}>{t("Launch simulator")}</button>
@@ -269,8 +274,9 @@ export default function SolSimPage({ active = true }: { active?: boolean }) {
         <World {...panel} visible={visible} />
         {visible && toast && <div className="sim-toast" role="status">
           {toast.type === "aura"
-            ? display(toast.drop.name) + " · " + (toast.drop.rarity ? "1 / " + fmt(toast.drop.rarity) : t("Seven Radiant Moons"))
-            : toast.biome.name + " · " + toast.biome.chanceText}
+            ? <><b className="sim-ink" style={auraInk(panel.sim.catalog, toast.drop.name, toast.drop.tier, toast.drop.rarity)}>{display(toast.drop.name)}</b>
+              {" · "}{toast.drop.rarity ? "1 / " + fmt(toast.drop.rarity) : t("Seven Radiant Moons")}</>
+            : <><b className="sim-ink" style={biomeInk(panel.sim.catalog, toast.biome.name)}>{toast.biome.name}</b> · {toast.biome.chanceText}</>}
         </div>}
         {away && <div className="sim-line sim-feedback sim-spread" role="status">
           <span>{t("While you were away")}: {fmt(away.rolls)} {t("rolls")} · {t("New auras")}: {fmt(away.discovered)}</span>
