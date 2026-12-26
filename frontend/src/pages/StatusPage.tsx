@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useT } from "../i18n";
 import { useConfig } from "../contexts/ConfigContext";
+import { BIOME_SELECTOR_VISIBLE } from "../data/biomeSelector";
 import { isLinuxDesktop, openPanelSetting } from "../utils/desktop";
 import SessionJournal from "./SessionJournal";
 import "./StatusPage.css";
@@ -169,11 +170,12 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
     };
 
     const modules = overview.data?.modules ?? {};
-    const entries = Object.entries(modules).filter(([name]) => !isLinuxDesktop || !windowsOnly.has(name));
+    const entries = Object.entries(modules).filter(([name]) => (BIOME_SELECTOR_VISIBLE || name !== "Biome Selector") && (!isLinuxDesktop || !windowsOnly.has(name)));
     const issues = (overview.data?.incompatibilities ?? []).filter(message =>
         !isLinuxDesktop || !/^(Multiple-Instances|Secondary windows)/.test(message));
     const offline = overview.data?.offline_waiting;
-    const state = offline ? "Waiting for network" :
+    const waiting = overview.data?.rejoin_waiting;
+    const state = offline ? "Waiting for network" : waiting ? "Waiting for Roblox" :
         modules["Fish in place"]?.active ? "Fish in place" :
         modules["Macro Idle Mode"]?.active ? "Idle Mode" :
         (modules["Biome Detection"]?.active ?? isMacroRunning) ? "Running" : "Stopped";
@@ -193,7 +195,7 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
             <div className="card session-strip">
                 <div>
                     <span>{t("Macro")}</span>
-                    <strong data-state={state === "Stopped" ? "off" : offline || state === "Idle Mode" ? "waiting" : "active"}>{t(state)}</strong>
+                    <strong data-state={state === "Stopped" ? "off" : offline || waiting || state === "Idle Mode" ? "waiting" : "active"}>{t(state)}</strong>
                 </div>
                 <div>
                     <span>{t("Connection")}</span>
@@ -213,7 +215,7 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
                 <div>{t("The macro is paused. EndSol checks the connection automatically and resumes once you’re back in the game. Stop cancels the wait.")}</div>
             </div>}
             {!overview.failed && overview.data?.rejoin_waiting && <div className="session-note" role="status">
-                <div>{t("Automatic launches paused. Enter the game on the same account to resume, or press Stop. See the log for details.")}</div>
+                <div>{t("Waiting for the selected Roblox account to enter the game. Check the account in Roblox or press Stop to cancel.")}</div>
             </div>}
             {!overview.failed && !overview.data?.rejoin_waiting && typeof remaining === "number" && <div className="session-rejoin">
                 <span>{t("Scheduled Rejoin")}</span>

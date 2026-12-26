@@ -73,52 +73,70 @@
 .sim-cover h3 { font-size: 20px; letter-spacing: -.3px; }
 .sim-cover > p { max-width: 64ch; }
 .sim-cover .sim-totals { border-block: 1px solid var(--border); padding-block: 16px; }
-.sim-page .sim-world {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(265px, .92fr);
-  gap: 15px;
-  padding: 7px;
-}
-.sim-art {
+.sim-page .sim-banner {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  color: white;
-  background: linear-gradient(120deg, #0d0f18, color-mix(in srgb, #11131c, var(--sim-color) 45%));
+  padding: 14px 18px;
+  min-height: 100px;
+  border-left: 4px solid var(--sim-color);
+  color: #fff;
+  background: linear-gradient(90deg, #0d0f18, color-mix(in srgb, #11131c, var(--sim-color) 45%));
 }
 .sim-art::after {
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(175deg, #070a13f5, #070a13b8 38%, #070a13dc 72%, #070a13f2);
+  background: linear-gradient(90deg, #0a0912e8 0%, #0a0912b8 38%, #0a09124d 72%, #0a091226);
   z-index: -1;
 }
-.sim-art > img { position: absolute; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
-.sim-world-info {
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
+.sim-art > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
-  min-height: 149px;
+  object-fit: cover;
+  object-position: center 40%;
+  z-index: -2;
+}
+.sim-world-info {
+  position: relative;
+  display: grid;
+  align-content: center;
+  min-height: 70px;
+  gap: 5px;
   font-size: 12px;
 }
-.sim-world-info strong { letter-spacing: .06em; font-weight: 700; }
-.sim-clock { font-size: 11px; font-weight: 600; }
+.sim-world-info strong {
+  font-size: clamp(17px, 2.8cqi, 22px);
+  letter-spacing: .06em;
+  font-weight: 700;
+}
+.sim-clock { font-size: 11px; font-weight: 600; text-shadow: 0 1px 5px #070a13; }
 .sim-clock[data-phase="day"] { color: #ffda78; }
 .sim-clock[data-phase="night"] { color: #b7bcff; }
-/* World art always has a dark scrim. Journal cards follow the user's palette. */
+/* Keep biome names readable on any artwork. */
 .sim-page .sim-art .sim-ink {
-  color: color-mix(in srgb, var(--sim-ink) 54%, white);
+  color: color-mix(in srgb, var(--sim-ink) 70%, white);
   color: oklch(from var(--sim-ink) max(l, .8) c h);
   text-shadow: 0 1px 3px #070a13;
 }
 .sim-clock::before { content: attr(title) " · "; }
-.sim-result { margin-top: auto; padding-top: 12px; }
-.sim-result b { display: block; font-size: clamp(19px, 3.2cqi, 30px); line-height: 1.2; margin-block: 2px; }
-.sim-page .sim-result small { color: #e1e4ee; }
-.sim-rolling { display: grid; align-content: center; gap: 7px; padding: 5px 10px 5px 0; font-size: 12px; }
-.sim-rolling .sim-roll-btn { max-width: none; height: 52px; }
+
+.sim-page .sim-world {
+  display: grid;
+  grid-template-columns: minmax(265px, 1fr) minmax(0, 1.15fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.sim-page .sim-world > .card { min-width: 0; margin-bottom: 0; }
+.sim-result { display: grid; align-content: center; gap: 4px; }
+.sim-result b { font-size: clamp(19px, 3.2cqi, 30px); line-height: 1.2; margin-block: 2px; }
+.sim-result span { color: var(--text-secondary); font-size: 12px; }
+.sim-page .sim-result .sim-ink { color: color-mix(in srgb, var(--sim-ink) 83%, var(--text-primary)); }
+.sim-rolling { display: grid; align-content: center; gap: 9px; font-size: 12px; }
+.sim-rolling .sim-roll-btn { justify-self: center; }
 .sim-rolling .sim-speed { justify-content: space-between; }
 .sim-page .sim-speed .toggle-row { gap: 7px; padding: 1px 0; }
 .sim-page .sim-speed .label-text { font-size: 12px; }
@@ -194,8 +212,7 @@
 .sim-page .sim-boundary { margin-bottom: 14px; }
 @container solsim (max-width: 605px) {
   .sim-page .sim-world { grid-template-columns: 1fr; gap: 7px; }
-  .sim-page .sim-rolling { padding: 3px 8px 6px; grid-template-columns: 1fr 1fr; }
-  .sim-page .sim-world-info { min-height: 105px; }
+  .sim-page .sim-banner { padding: 12px 14px; }
   .sim-page .sim-potions { grid-template-columns: 1fr; }
   .sim-page .sim-gear { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sim-page .sim-gear > :last-child { grid-column: span 2; }
@@ -203,10 +220,10 @@
   .sim-page .sim-tabs button { padding: 8px 10px; }
 }
 @container solsim (max-width: 460px) {
-  .sim-page .sim-rolling, .sim-page .sim-halves, .sim-page .sim-gear { grid-template-columns: 1fr; }
+  .sim-page .sim-halves, .sim-page .sim-gear { grid-template-columns: 1fr; }
   .sim-page .sim-gear > :last-child { grid-column: auto; }
 }
-.sim-roll-btn{position:relative;width:100%;max-width:320px;height:58px;background:#000;border:1px solid #565656;border-radius:0;padding:0;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.sim-roll-btn{position:relative;width:204px;height:46px;flex:none;background:#000;border:1px solid #565656;border-radius:0;padding:0;overflow:hidden;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sim-roll-btn:disabled{cursor:not-allowed}
 .sim-roll-btn__fill{position:absolute;top:0;left:0;bottom:0;width:100%;transform-origin:left;background:#373737;z-index:1}
 .sim-roll-btn__fill--anim{animation-name:simCooldownDrain;animation-timing-function:linear;animation-fill-mode:forwards}
@@ -216,31 +233,11 @@
 .sim-roll-btn__corner--tr{top:3px;right:3px;border-top-width:1.5px;border-right-width:1.5px}
 .sim-roll-btn__corner--bl{bottom:3px;left:3px;border-bottom-width:1.5px;border-left-width:1.5px}
 .sim-roll-btn__corner--br{bottom:3px;right:3px;border-bottom-width:1.5px;border-right-width:1.5px}
-.sim-roll-btn__text{position:relative;z-index:2;color:#fff;font-weight:800;font-size:25px;line-height:1;user-select:none;font-family:"Segoe UI","Arial Black",system-ui,sans-serif}
-.sim-fx{position:fixed;inset:0;pointer-events:none;z-index:9000;contain:strict}
-.sim-fx-glitch-squares{width:100%;height:100%}
-.sim-fx-dream{background:radial-gradient(55% 45% at 18% 12%,rgba(217,70,239,.24),transparent 60%),radial-gradient(50% 40% at 85% 85%,rgba(168,85,247,.20),transparent 60%);animation:simFxDream 9s ease-in-out infinite alternate}
-/* Match the drift to the tile size to avoid a jump. */
-.sim-fx-dream::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 40%,rgba(255,255,255,.16) 0 2px,transparent 3px),radial-gradient(circle at 70% 65%,rgba(255,255,255,.13) 0 2px,transparent 3px);background-size:200px 200px;animation:simFxDreamB 16s linear infinite}
-@keyframes simFxDream{from{opacity:.6}to{opacity:1}}
-@keyframes simFxDreamB{from{transform:translateY(0)}to{transform:translateY(-200px)}}
-.sim-fx-cyber::after{content:'';position:absolute;inset:-48px;background:repeating-linear-gradient(0deg,rgba(34,211,238,.09) 0 1px,transparent 1px 6px),repeating-linear-gradient(90deg,rgba(34,211,238,.07) 0 1px,transparent 1px 6px),radial-gradient(45% 35% at 50% 0%,rgba(34,211,238,.16),transparent 70%);animation:simFxCyber 4s linear infinite}
-@keyframes simFxCyber{from{transform:translate(0,0)}to{transform:translate(48px,48px)}}
-.sim-fx-sing{background:radial-gradient(34% 34% at 50% 44%,rgba(0,0,0,.08) 0 42%,rgba(88,8,8,.42) 68%,transparent 84%),radial-gradient(78% 62% at 50% 48%,rgba(239,68,68,.12),transparent 72%);animation:simFxSing 6.5s ease-in-out infinite}
-.sim-fx-sing::before{content:"";position:absolute;left:50%;top:44%;width:min(56vmin,62%);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:conic-gradient(from 0deg,rgba(255,196,110,0) 0deg,rgba(255,150,50,.78) 42deg,rgba(196,32,20,.86) 96deg,rgba(255,196,110,0) 160deg,rgba(126,72,255,.34) 226deg,rgba(255,150,50,.7) 300deg,rgba(255,196,110,0) 360deg);-webkit-mask:radial-gradient(circle,transparent 33%,#000 45%,#000 76%,transparent 87%);mask:radial-gradient(circle,transparent 33%,#000 45%,#000 76%,transparent 87%);animation:simFxSingA 7.5s linear infinite}
-.sim-fx-sing::after{content:"";position:absolute;left:50%;top:44%;width:min(56vmin,62%);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,transparent 0 20%,rgba(255,228,190,.28) 31%,rgba(255,158,72,.16) 44%,transparent 62%);box-shadow:0 0 0 1px rgba(255,214,160,.45),0 0 26px 6px rgba(255,120,40,.22);animation:simFxSingB 3.6s cubic-bezier(.4,0,.6,1) infinite}
-@keyframes simFxSing{0%,100%{opacity:.25}50%{opacity:.44}}
-@keyframes simFxSingA{from{transform:translate(-50%,-50%) rotate(0deg) scale(1)}to{transform:translate(-50%,-50%) rotate(360deg) scale(1.05)}}
-@keyframes simFxSingB{0%{transform:translate(-50%,-50%) scale(1.22);opacity:0}25%{opacity:.95}100%{transform:translate(-50%,-50%) scale(.82);opacity:0}}
+.sim-roll-btn__text{position:relative;z-index:2;color:#fff;font-weight:800;font-size:23px;line-height:1;user-select:none;font-family:"Segoe UI","Arial Black",system-ui,sans-serif}
 .sim-roll-btn--remember{border-color:#ddc1fa;background:radial-gradient(ellipse at 50% 130%,#503571,#171024 78%);box-shadow:0 0 16px #ad80dd55}
 .sim-roll-btn--remember .sim-roll-btn__text{color:#f7e7ff;font-family:Georgia,serif;letter-spacing:.08em;text-shadow:0 0 10px #cbb2fd}
 .sim-roll-btn--remember .sim-roll-btn__corner{border-color:#e8c9fa}
 .sim-roll-btn--remember .sim-roll-btn__fill{background:linear-gradient(90deg,#5b397e,#9971c0)}
-.sim-fx:not([data-quality=full]), .sim-fx:not([data-quality=full])::before, .sim-fx:not([data-quality=full])::after {
-  animation: none;
-  opacity: .52;
-}
 @media (prefers-reduced-motion: reduce) {
-  .sim-fx, .sim-fx::before, .sim-fx::after, .sim-roll-btn__fill { animation: none; }
-  .sim-fx-glitch-squares { display: none; }
+  .sim-roll-btn__fill { animation: none; }
 }

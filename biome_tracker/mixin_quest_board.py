@@ -265,18 +265,7 @@ BREAKTHROUGH_BIOMES = {
 
 
 class QuestBoardMixin:
-    """
-    Provides periodic Quest Board processing for Sol's RNG.
-
-    Configuration keys (all in config.json):
-        quest_board_enabled: bool
-        quest_board_check_interval_minutes: float   (default 15)
-        quest_board_play_with_fishing: bool         (default True)
-        quest_board_5_slots: [[x,y], [x,y], [x,y], [x,y], [x,y]]   (5 quest slots)
-        quest_board_claim_button: [x, y]            (post-completion Claim btn)
-        quest_board_accept_button: [x, y]           (Accept btn on each quest)
-        quest_board_quest_state: {quest_name: "active"|"completed"|"claimed"}
-    """
+    """Periodic Quest Board processing."""
 
     # ---- config helpers ----
     def _qb_get(self, key, default=None):
@@ -300,22 +289,7 @@ class QuestBoardMixin:
         return bool(self._qb_get("quest_board_enabled", False))
 
     def _qb_quest_action(self, quest_name: str) -> str:
-        """
-        Decide what to do with an OCR'd quest name: "accept" or "dismiss".
-
-        Resolution order:
-          1. "Player Hunt" is ALWAYS dismissed — it requires
-             killing players and cannot be automated.
-          2. quest_board_quest_preferences config: {quest_type_id: "accept"|"dismiss"}
-          3. DEFAULT_QUEST_ACTIONS (explicit defaults, see above)
-          4. Tier selection: for tiered types the user picks WHICH tiers are
-             allowed via quest_board_variant_prefs ({type_id: ["I","II",...]});
-             a quest whose tier is not selected (or whose tier OCR failed to
-             read) is dismissed. Quests without a tier list take any tier.
-          5. Unknown quests are dismissed.
-        The plain "Meditation" (without I/II) tier stays dismiss-by-default even
-        though it matches the meditation group.
-        """
+        """Pick an action using the selected quest types and tiers."""
         try:
             n = (quest_name or "").lower()
             if not n:
@@ -347,12 +321,7 @@ class QuestBoardMixin:
                     action = DEFAULT_QUEST_ACTIONS.get(qtype, "dismiss")
                 if action != "accept":
                     return "dismiss"
-                # Tier selection: when the user narrowed the tiers for this
-                # type, only the selected tiers are taken. OCR often garbles
-                # the variant word ("vvindy", "sand storn", "windi"), so the
-                # comparison is fuzzy (difflib) plus space-insensitive; a
-                # variant that survives neither is dismissed WITH a log line
-                # so a bad calibration is visible in the macro log.
+                # OCR can split or misread biome names ("vvindy", "sand storn").
                 var_options = _quest_variant_options(qtype)
                 if var_options:
                     var_prefs = self._qb_get("quest_board_variant_prefs") or {}
@@ -468,16 +437,7 @@ class QuestBoardMixin:
                 pass
 
     def process_quest_board(self) -> dict:
-        """
-        One pass over the Quest Board:
-          1. Walk to the board (if path configured) and press E to open it.
-          2. For each of the 5 quest slots (navigate via left/right arrows):
-             a. OCR the quest name region.
-             b. If quest is completed (Claim visible): click Claim button.
-             c. If quest is unwanted: click Dismiss button.
-             d. If quest is acceptable: click Accept button.
-          3. Close the board.
-        """
+        """Read up to five quest slots, moving only to the right."""
         out = {"action": "ok", "detail": "", "claimed": 0, "accepted": 0, "dismissed": 0}
         if not getattr(self, "detection_running", False):
             out["action"] = "skipped"
@@ -498,10 +458,7 @@ class QuestBoardMixin:
             out["detail"] = "Accept/Claim/Dismiss buttons not calibrated"
             return out
 
-        # 0. Deterministic prelude (blocking): activate Roblox, RESET the
-        #    character, close leftover UI and align the camera — the exact
-        #    same sequence Memory Match uses before walking, so the recorded
-        #    path always starts from the same spawn state.
+        # The recorded route starts from the reset spawn.
         try:
             if not self._feature_walk_prelude("QuestBoard"):
                 out["action"] = "aborted"
@@ -517,7 +474,6 @@ class QuestBoardMixin:
             return out
 
         generation = getattr(self, "_detection_gen", None), getattr(self, "_reconnect_generation", None)
-        # 1. Walk to board + open it
         walk_ok = self._qb_walk_to_board()
         if not walk_ok:
             out["action"] = "aborted"
@@ -526,6 +482,8 @@ class QuestBoardMixin:
 
         active_count = 0
         previous_quest = ""
+        repeated = 0
+        handled_any = False
         key = self._input_session_key()
         if not key:
             out["action"] = "aborted"
@@ -540,10 +498,10 @@ class QuestBoardMixin:
                 *point, expected_hwnd=key[0], before_click=lambda: ready() and not self._biome_action_pending())
 
         if self._is_fishing_active():
-            self._fishing_panel_pending = self._qb_get("quest_board_close_button")
+            from .mixin_actions import ActionsMixin
+            ActionsMixin._remember_fishing_panel(self, self._qb_get("quest_board_close_button"), key)
 
         try:
-            # 2. Process each of 5 slots
             for slot_idx in range(5):
                 if not ready():
                     out["action"] = "aborted"
@@ -558,19 +516,25 @@ class QuestBoardMixin:
                     if not self._qb_sleep(0.6):
                         break
 
-                # OCR the quest name
                 quest_name = self._qb_ocr_quest_name(ocr_region)
                 if quest_name and quest_name == previous_quest:
-                    self.append_log("[QuestBoard] The same quest is still shown after navigation.")
-                    break
+                    repeated += 1
+                    if repeated >= 3:
+                        self.append_log("[QuestBoard] The same quest appeared three times in a row; ending this pass.")
+                        break
+                    # The arrow may not have advanced yet.
+                    continue
                 previous_quest = quest_name
+                repeated = 1 if quest_name else 0
                 if not quest_name:
-                    # Can't read quest — skip this slot (visible in the log so
-                    # an empty/misplaced OCR calibration region is detectable)
-                    try:
-                        self.append_log(f"[QuestBoard] Slot {slot_idx + 1}: OCR read nothing — skipped")
-                    except Exception:
-                        pass
+                    if not press(dismiss_btn):
+                        out["action"] = "aborted"
+                        break
+                    handled_any = True
+                    out["dismissed"] += 1
+                    self.append_log(f"[QuestBoard] Slot {slot_idx + 1}: unreadable quest; dismissed.")
+                    if not self._qb_sleep(0.8):
+                        break
                     continue
 
                 # Check if this is a completed quest (has "Claim" or "Complete" text)
@@ -596,9 +560,6 @@ class QuestBoardMixin:
                         break
                     continue
 
-                # Decide accept/dismiss from per-type user preferences and
-                # the tier selection (Delivery I-V etc.); Player Hunt is
-                # always dismissed.
                 if self._qb_quest_action(quest_name) != "accept":
                     if not press(dismiss_btn):
                         out["action"] = "aborted"
@@ -612,7 +573,6 @@ class QuestBoardMixin:
                         break
                     continue
 
-                # Check if quest is acceptable
                 if active_count < 3:
                     if not press(accept_btn):
                         out["action"] = "aborted"
@@ -626,14 +586,13 @@ class QuestBoardMixin:
                     if not self._qb_sleep(0.8):
                         break
                 else:
-                    # Acceptable quest but the macro already holds 3 — leave it
                     try:
                         self.append_log("[QuestBoard] Accept skipped (3 active slots).")
                     except Exception:
                         pass
 
         finally:
-            if ready() and (previous_quest or self._owned_window_close_visible(self._qb_get("quest_board_close_button"))):
+            if ready() and (handled_any or previous_quest or self._owned_window_close_visible(self._qb_get("quest_board_close_button"))):
                 self._qb_close_board(ready)
 
         out["detail"] = f"accepted={out['accepted']}, dismissed={out['dismissed']}, claimed={out['claimed']}"
@@ -712,10 +671,12 @@ class QuestBoardMixin:
         if (not key or not self.detection_running or not self._game_ready_for_actions()
                 or self._biome_action_pending()):
             return False
-        if self._is_fishing_active():
-            self._fishing_panel_pending = self._qb_get("quest_board_close_button")
         try:
-            autoit.send("e")
+            if autoit.send("e") is False:
+                return False
+            if self._is_fishing_active():
+                from .mixin_actions import ActionsMixin
+                ActionsMixin._remember_fishing_panel(self, self._qb_get("quest_board_close_button"), key)
             return self._qb_sleep(1.0) and self._input_session_key() == key
         except Exception:
             return False
@@ -752,6 +713,8 @@ class QuestBoardMixin:
 
             if (active() and valid_client_point(close_btn, get_client_rect_screen(hwnd))
                     and self.Global_MouseClick(*close_btn, expected_hwnd=hwnd, before_click=active)):
+                if tuple(getattr(self, "_fishing_panel_pending", None) or ()) == tuple(close_btn):
+                    self._fishing_panel_pending = self._fishing_panel_owner = None
                 self._qb_sleep(0.4)
         except Exception:
             pass

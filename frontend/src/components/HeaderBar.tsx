@@ -16,7 +16,7 @@ interface HeaderBarProps {
     isGlitching: boolean;
     setActiveTab?: (tab: string) => void;
     hasCustomPalette?: boolean;
-    offlinePaused: boolean;
+    pauseLabel: string;
     eventTheme: boolean;
     winterSeason: boolean;
     onEventThemeChange: (enabled: boolean) => void;
@@ -34,7 +34,7 @@ const themes = [
     { id: "lavender", label: "Lavender" },
 ];
 
-export default function HeaderBar({ isRunning, pending, onToggle, theme, onThemeChange, isGlitching, setActiveTab, offlinePaused, eventTheme, winterSeason, onEventThemeChange }: HeaderBarProps) {
+export default function HeaderBar({ isRunning, pending, onToggle, theme, onThemeChange, isGlitching, setActiveTab, pauseLabel, eventTheme, winterSeason, onEventThemeChange }: HeaderBarProps) {
     const [alwaysOnTop, setAlwaysOnTop] = useState(false);
     const [themeOpen, setThemeOpen] = useState(false);
     const themeMenuRef = useRef<HTMLDivElement>(null);
@@ -178,6 +178,7 @@ export default function HeaderBar({ isRunning, pending, onToggle, theme, onTheme
             <div className="header-left">
                 <button
                     className={`btn ${isRunning ? "btn-stop" : "btn-start"}`}
+                    data-ui-sound={isRunning || pending === "start" ? "stop" : "start"}
                     onClick={onToggle}
                     disabled={pending === "stop"}
                     title={isLinuxDesktop && !isRunning ? t("Live controls need X11 and one active game window.") : undefined}
@@ -198,9 +199,9 @@ export default function HeaderBar({ isRunning, pending, onToggle, theme, onTheme
                     {isRunning ? "■ Stop (F2)" : "▶ Start (F1)"}
                 </button>
 
-                <div className={`status-badge ${isRunning ? (offlinePaused ? "offline" : "running") : "idle"}`}>
+                <div className={`status-badge ${isRunning ? (pauseLabel ? "offline" : "running") : "idle"}`}>
                     <span className="status-dot" />
-                    {t(pending === "start" ? "Starting…" : pending === "stop" ? "Stopping…" : isRunning ? (offlinePaused ? "Waiting for network" : config?.fishing_on_spot === true ? "Fish in place" : "Running") : "Idle")}
+                    {t(pending === "start" ? "Starting…" : pending === "stop" ? "Stopping…" : isRunning ? (pauseLabel || (config?.fishing_on_spot === true ? "Fish in place" : "Running")) : "Idle")}
                 </div>
 
                 <button

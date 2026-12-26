@@ -33,6 +33,10 @@ class LinuxApi(Api):
             self._window.on_top = bool(enabled)
 
     def close_window(self):
+        token = getattr(self, "_scheduled_app_handoff", None)
+        if token:
+            from biome_tracker.app_restart import take_handoff
+            take_handoff(APPDATA_BASE, token)
         self._tracker._spot_fishing_closing = True
         self._stop_fishing_worker()
         if self._window:

@@ -1,5 +1,6 @@
-import { useContext, useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useReducer, useState, type CSSProperties } from "react";
 import RadiantForestOverlay from "../components/RadiantForestOverlay";
+import SimRareOverlay from "../components/SimRareOverlay";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { PanelEffectsContext } from "../contexts/PanelEffectsContext";
 import { formatSimClock } from "../data/simClock";
@@ -16,84 +17,27 @@ const GLITCH_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#$%&@!?<>/\\|0123456789";
 const GlitchLabel = ({ text }: { text: string }) => {
   const [shown, setShown] = useState(text);
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setShown(text.split("").map(ch =>
-        ch === " " || Math.random() < 0.78
-          ? ch
-          : GLITCH_GLYPHS[Math.floor(Math.random() * GLITCH_GLYPHS.length)],
-      ).join(""));
-    }, 350);
-    return () => window.clearInterval(id);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let timer = 0;
+    const syncMotion = () => {
+      window.clearInterval(timer);
+      setShown(text);
+      if (!motion.matches) timer = window.setInterval(() => {
+        setShown(text.split("").map(ch =>
+          ch === " " || Math.random() < 0.78
+            ? ch
+            : GLITCH_GLYPHS[Math.floor(Math.random() * GLITCH_GLYPHS.length)],
+        ).join(""));
+      }, 350);
+    };
+    syncMotion();
+    motion.addEventListener("change", syncMotion);
+    return () => {
+      window.clearInterval(timer);
+      motion.removeEventListener("change", syncMotion);
+    };
   }, [text]);
   return <>{shown}</>;
-};
-
-const GlitchSquares = () => {
-  const ref = useRef<HTMLCanvasElement | null>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const COLORS = ["#ff3b6b", "#ffd93d", "#3ddc97", "#4fc3f7", "#c77dff", "#ff8a3d", "#ffffff", "#00ffc8"];
-    type Block = { x: number; y: number; w: number; h: number; age: number; life: number; color: string };
-    const blocks: Block[] = [];
-    let width = 0;
-    let height = 0;
-    let frame = 0;
-    let last = 0;
-    const resize = () => {
-      const dpr = Math.min(1.25, window.devicePixelRatio || 1);
-      width = canvas.clientWidth || window.innerWidth;
-      height = canvas.clientHeight || window.innerHeight;
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-    const spawn = () => {
-      const size = 8 + Math.random() * 30;
-      const life = 6 + Math.floor(Math.random() * 14);
-      blocks.push({
-        x: Math.random() * Math.max(1, width - size),
-        y: Math.random() * Math.max(1, height - size),
-        w: size,
-        h: size * (0.35 + Math.random() * 1.3),
-        age: 0,
-        life,
-        color: COLORS[Math.floor(Math.random() * COLORS.length)],
-      });
-    };
-    let raf = 0;
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      if (now - last < 40) return;
-      last = now;
-      frame++;
-      ctx.clearRect(0, 0, width, height);
-      const wanted = 10 + Math.floor(Math.random() * 12);
-      while (blocks.length < wanted) spawn();
-      if (frame % 3 === 0) spawn();
-      for (let i = blocks.length - 1; i >= 0; i--) {
-        const b = blocks[i];
-        b.age++;
-        if (b.age >= b.life) { blocks.splice(i, 1); continue; }
-        const t = b.age / b.life;
-        const fade = t < 0.25 ? t / 0.25 : (1 - (t - 0.25) / 0.75);
-        ctx.globalAlpha = 0.55 * Math.max(0, fade);
-        ctx.fillStyle = b.color;
-        ctx.fillRect(b.x, b.y, b.w, b.h);
-      }
-      ctx.globalAlpha = 1;
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
-    };
-  }, []);
-  return <canvas ref={ref} className="sim-fx sim-fx-glitch-squares" />;
 };
 
 function BiomeImage({ url }: { url: string }) {
@@ -125,7 +69,6 @@ function World({ sim, next, runner, configure, visible }: SimPanel & { visible: 
   const bonus = next.bonusIn === null ? t("Off")
     : next.bonus ? "×" + fmt(next.gear.bonusMult) + " · " + t("Next up")
     : fmt(next.gear.bonusCd - next.bonusIn) + " / " + fmt(next.gear.bonusCd);
-  const fx = name === "DREAMSPACE" ? "dream" : name === "CYBERSPACE" ? "cyber" : name === "SINGULARITY" ? "sing" : "";
   const glitch = name === "GLITCHED";
   const motion = visible && quality !== "static";
   const last = sim.last;
@@ -135,32 +78,23 @@ function World({ sim, next, runner, configure, visible }: SimPanel & { visible: 
     <>
       {visible && biome?.moons && <RadiantForestOverlay moons={biome.moons} ready={sim.rememberReady}
         remembering={sim.remembering} claimed={!!biome.claimed} />}
-      {motion && quality === "full" && glitch && <GlitchSquares />}
-      {visible && fx && <div aria-hidden className={"sim-fx sim-fx-" + fx} data-quality={quality} />}
-      <section className="card sim-world" style={{ "--sim-color": biome?.color ?? normal?.color ?? "var(--accent)" } as CSSProperties}>
-        <div className="sim-art">
-          {visible && preview && <BiomeImage key={preview} url={preview} />}
-          <div className="sim-world-info">
-            <div className="sim-line sim-spread">
-              <strong className="sim-ink" style={biomeInk(sim.catalog, name)}>{glitch && motion ? <GlitchLabel text={name} /> : name}</strong>
-              <time className="sim-clock" data-phase={sim.clock.phase} dateTime={formatSimClock(sim.clock.minute)}
-                title={t(sim.clock.phase === "day" ? "Daytime" : "Nighttime")}>
-                {formatSimClock(sim.clock.minute)}
-              </time>
-            </div>
-            {biome && <span>{span(Math.max(0, Math.ceil((biome.endsAt - sim.elapsed) / 1000)))}
-              {biome.forced && " · " + t("Forced")}</span>}
-            <div className="sim-result">
-              <small>{last ? "#" + fmt(sim.sessionRolls) + " · " + last.tier : t("This session")}</small>
-              {last
-                ? <b className="sim-ink" style={auraInk(sim.catalog, last.name, last.tier, last.N)}>{last.label}</b>
-                : <b>{t("Ready to roll")}</b>}
-              <span>{last ? [last.N ? "1 / " + fmt(last.N) : t("Seven Radiant Moons"), last.native && t("Native rarity")].filter(Boolean).join(" · ")
-                : t("Roll once or turn on auto-roll.")}</span>
-            </div>
+      {visible && <SimRareOverlay biome={name} quality={quality} />}
+      <section className="card sim-banner sim-art" style={{ "--sim-color": biome?.color ?? normal?.color ?? "var(--accent)" } as CSSProperties}>
+        {visible && preview && <BiomeImage key={preview} url={preview} />}
+        <div className="sim-world-info">
+          <div className="sim-line sim-spread">
+            <strong className="sim-ink" style={biomeInk(sim.catalog, name)}>{glitch && motion && quality === "full" ? <GlitchLabel text={name} /> : name}</strong>
+            <time className="sim-clock" data-phase={sim.clock.phase} dateTime={formatSimClock(sim.clock.minute)}
+              title={t(sim.clock.phase === "day" ? "Daytime" : "Nighttime")}>
+              {formatSimClock(sim.clock.minute)}
+            </time>
           </div>
+          {biome && <span>{span(Math.max(0, Math.ceil((biome.endsAt - sim.elapsed) / 1000)))}
+            {biome.forced && " · " + t("Forced")}</span>}
         </div>
-        <div className="sim-rolling">
+      </section>
+      <section className="sim-world">
+        <div className="card sim-rolling">
           <div className="sim-line sim-spread">
             <span>{t("Next luck")} <b>{remembering ? "—" : "×" + fmt(next.luck)}</b></span>
             <span>{t("Bonus")} <b>{remembering ? "—" : bonus}</b></span>
@@ -181,6 +115,14 @@ function World({ sim, next, runner, configure, visible }: SimPanel & { visible: 
             <span>{remembering ? t("Seven Radiant Moons") : (next.instant ? next.instant + " · " : "") + delay(next.delay) + " " + t("s / roll")}</span>
             <span>{t("New auras")}: <b>{fmt(sim.sessionNew)}</b></span>
           </div>
+        </div>
+        <div className="card sim-result">
+          <small>{last ? "#" + fmt(sim.sessionRolls) + " · " + last.tier : t("This session")}</small>
+          {last
+            ? <b className="sim-ink" style={auraInk(sim.catalog, last.name, last.tier, last.N)}>{last.label}</b>
+            : <b>{t("Ready to roll")}</b>}
+          <span>{last ? [last.N ? "1 / " + fmt(last.N) : t("Seven Radiant Moons"), last.native && t("Native rarity")].filter(Boolean).join(" · ")
+            : t("Roll once or turn on auto-roll.")}</span>
         </div>
       </section>
       {(sim.stopReason || auto && (target || limit > 0)) && <div className="sim-line sim-feedback" role="status">

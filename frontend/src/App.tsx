@@ -14,6 +14,7 @@ import NoticePage from "./pages/NoticePage";
 import WebhookPage from "./pages/WebhookPage";
 import { isLinuxDesktop } from "./utils/desktop";
 import { usePanelTheme } from "./hooks/usePanelTheme";
+import { usePanelSounds } from "./hooks/usePanelSounds";
 import CalibrationPage from "./pages/CalibrationPage";
 import MiscPage from "./pages/MiscPage";
 import FishingPage from "./pages/FishingPage";
@@ -383,6 +384,7 @@ function App() {
   const activePageQuery = (window as any).__INJECTED_OVERLAY__ || readAppParam("overlay");
   const controls = useMacroControls(Boolean(!activePageQuery && isApiReady && appReady && config));
   const windowType = (window as any).__INJECTED_WINDOW_TYPE__ || readAppParam("window");
+  usePanelSounds(Boolean(!windowType && !activePageQuery && config?.panel_sounds_enabled === true), config?.panel_sound_volume);
 
   if (windowType === "recorder") {
     return <RecorderWindow />;
@@ -417,7 +419,7 @@ function App() {
             onThemeChange={handleThemeChange}
             isGlitching={animateGlitch}
             setActiveTab={handleTabChange}
-            offlinePaused={controls.offlinePaused}
+            pauseLabel={controls.pauseLabel}
             eventTheme={eventThemeEnabled}
             winterSeason={winterSeason}
             onEventThemeChange={handleEventThemeChange}

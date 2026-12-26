@@ -1,17 +1,17 @@
-# EndSol Macro 1.2.0 for Linux
+# EndSol Macro 1.2.1 for Linux
 
 This build runs the desktop panel and tracker. It does not install Roblox or manage accounts. The game must already work on your desktop and be signed in. Roblox [does not list Linux as a supported player platform](https://en.help.roblox.com/hc/en-us/articles/203312800-Computer-Hardware-Operating-System-Requirements). This adapter targets one local X11 window and [Sober's client logs](https://vinegarhq.org/Sober/Troubleshooting.html). A change in that client can affect recognition or controls.
 
 ## Get started
 
-Download `EndSol-Macro-1.2.0-x86_64.AppImage` and its matching `.sha256` file from the [v1.2.0 release](https://github.com/MiraxKito/EndSol-Macro/releases/tag/v1.2.0). The AppImage bundles Python and Tesseract. Install GTK 3 and WebKitGTK 4.1 from your distribution if they aren't already available. On Debian/Ubuntu the package names are `gir1.2-gtk-3.0` and `gir1.2-webkit2-4.1`; distro and release names may vary. EndSol does not need administrator access.
+Download `EndSol-Macro-1.2.1-x86_64.AppImage` and its matching `.sha256` file from the matching release when it becomes available, or obtain the two files from the build output. The AppImage bundles Python and Tesseract. Install GTK 3 and WebKitGTK 4.1 from your distribution if they aren't already available. On Debian/Ubuntu the package names are `gir1.2-gtk-3.0` and `gir1.2-webkit2-4.1`; distro and release names may vary. EndSol does not need administrator access.
 
 From the download folder:
 
 ```sh
-sha256sum -c EndSol-Macro-1.2.0-x86_64.AppImage.sha256
-chmod +x EndSol-Macro-1.2.0-x86_64.AppImage
-./EndSol-Macro-1.2.0-x86_64.AppImage
+sha256sum -c EndSol-Macro-1.2.1-x86_64.AppImage.sha256
+chmod +x EndSol-Macro-1.2.1-x86_64.AppImage
+./EndSol-Macro-1.2.1-x86_64.AppImage
 ```
 
 You can also mark it executable in the file manager and open it there. Use `--check` to validate the packaged panel and catalog without starting the game, or `--doctor` to check desktop libraries, OCR, display, game window and rejoin handler. The last two can be missing if you only want the Book or simulator.

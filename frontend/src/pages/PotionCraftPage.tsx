@@ -10,7 +10,7 @@ function useTextDraft(saved: string) {
 }
 
 export default function PotionCraftPage() {
-    const { config, saveConfig: saveSharedConfig } = useConfig();
+    const { config, saveConfig: saveSharedConfig, profileAccount } = useConfig();
     const t = useT();
     const [potionFiles, setPotionFiles] = useState<string[]>([]);
     const [autoStateInfo, setAutoStateInfo] = useState("");
@@ -64,6 +64,7 @@ export default function PotionCraftPage() {
     };
 
     const openRecorder = async () => {
+        if (profileAccount) return;
         try {
             if (window.pywebview?.api) {
                 await window.pywebview.api.open_recorder_window_potion();
@@ -75,6 +76,7 @@ export default function PotionCraftPage() {
 
     // Helpers: Auto-state live check
     const checkAutoState = async () => {
+        if (profileAccount) return;
         try {
             if (!window.pywebview?.api?.check_potion_auto_state) return;
             const res: any = await window.pywebview.api.check_potion_auto_state();
@@ -189,9 +191,9 @@ export default function PotionCraftPage() {
 
                     {craftMode === "recording" && (
                     <div style={{ display: "flex", gap: "8px", alignItems: "center", marginBottom: "12px" }}>
-                        <button className="btn btn-accent" onClick={openRecorder} style={{ fontSize: "12px", padding: "6px 12px" }}>
+                        {!profileAccount && <button className="btn btn-accent" onClick={openRecorder} style={{ fontSize: "12px", padding: "6px 12px" }}>
                             ⏺ Open Potion Recorder
-                        </button>
+                        </button>}
                         <button className="btn" onClick={refreshFiles} style={{ fontSize: "12px", padding: "6px 12px", backgroundColor: "#374151", color: "white", border: "1px solid var(--border-color)" }}>
                             🔄 Refresh Files
                         </button>
@@ -250,11 +252,11 @@ export default function PotionCraftPage() {
                             <option value="on_craft">Target: auto-add + AUTO CRAFT (dark turquoise)</option>
                             <option value="none">{t("No auto use")}</option>
                         </select>
-                        <div style={{ display: "flex", gap: "8px", marginTop: 10, flexWrap: "wrap" }}>
+                        {!profileAccount && <div style={{ display: "flex", gap: "8px", marginTop: 10, flexWrap: "wrap" }}>
                             <button className="btn" onClick={checkAutoState} style={{ fontSize: "12px", padding: "6px 10px", backgroundColor: "#374151", color: "white", border: "1px solid var(--border-color)" }}>
                                 🔍 Check current state
                             </button>
-                        </div>
+                        </div>}
                         {autoStateInfo && (
                             <p style={{ fontSize: "0.8rem", color: "var(--text-bright)", marginTop: 8 }}>{autoStateInfo}</p>
                         )}

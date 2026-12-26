@@ -144,10 +144,17 @@ def slot_grid(image, scale):
         x, y, w, h = cv2.boundingRect(outline)
         if (52*scale < w < 152*scale and .8 < w/h < 1.22
                 and cv2.contourArea(outline) > .78*w*h):
-            for a, b, size in slots:
-                if abs(a-x) > .85*w and abs(b-y) < .12*h and abs(size-w) < .15*w:
-                    return True
-            slots.append((x, y, w))
+            if not any(abs(x-a) < .12*w and abs(y-b) < .12*h for a,b,_ in slots):
+                slots.append((x,y,w))
+    # A couple of square tiles in the game world are not an inventory.
+    # Require two aligned rows and columns, not two arbitrary squares.
+    for x,y,w in slots:
+        same = [(a,b) for a,b,size in slots if abs(size-w)<.15*w]
+        right = [a for a,b in same if .85*w<a-x<2*w and abs(b-y)<.12*w]
+        below = [b for a,b in same if .85*w<b-y<2*w and abs(a-x)<.12*w]
+        if any(abs(a-r)<.12*w and abs(b-d)<.12*w
+               for r in right for d in below for a,b in same):
+            return True
     return False
 
 

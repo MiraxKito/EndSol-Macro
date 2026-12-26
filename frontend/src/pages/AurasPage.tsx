@@ -11,7 +11,7 @@ const hint = { color: "var(--text-secondary)", fontSize: 12, lineHeight: 1.5 };
 const limits = ["0", "100000", "1000000", "10000000", "100000000", "1000000000", "10000000000"];
 
 export default function AurasPage() {
-    const { config, saveConfig, error } = useConfig();
+    const { config, saveConfig, error, profileAccount } = useConfig();
     const t = useT();
     if (error) return <div role="alert" style={{ padding: 20 }}>{error}</div>;
     if (!config) return <div style={{ padding: 20 }}>{t("Loading...")}</div>;
@@ -45,7 +45,7 @@ export default function AurasPage() {
     return <>
         <div className="page-header">
             <h2>{t("Auras")}</h2>
-            <p>{t("Choose what reaches Discord and what to save as a clip.")}</p>
+            <p>{t(profileAccount ? "Choose which aura rolls this account reports." : "Choose what reaches Discord and what to save as a clip.")}</p>
         </div>
         <div className="card">
             <ToggleSwitch label={t("Enable Aura Detection")}
@@ -63,23 +63,23 @@ export default function AurasPage() {
                         </select>
                     </div>
                     {rarity("ping_minimum", "Ping Minimum Rarity", "100000")}
-                    <div className="form-group">
+                    {!profileAccount && <div className="form-group">
                         <label htmlFor="aura-recipients" className="form-label">{t("Discord ping IDs")}</label>
                         <input id="aura-recipients" className="form-input" value={config.aura_user_id ?? ""}
                             placeholder={t("User ID, &Role ID")} style={{ width: "100%" }}
                             onChange={event => update("aura_user_id", event.target.value)} />
-                    </div>
+                    </div>}
                 </div>
-                <small style={hint}>{t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}</small>
+                {!profileAccount && <small style={hint}>{t("Separate IDs with commas. Use & before a role ID, or paste a Discord mention.")}</small>}
                 {auraList("force_ping_auras", "Force Ping Auras", "Ping the selected recipients even below the rarity limits.")}
                 {auraList("no_ping_auras", "Never ping", "Keep the usual webhook message without a mention. This overrides Force Ping.")}
                 {auraList("no_report_auras", "Never report", "Skip the message, screenshot and ping. Local clips still work.")}
-                <ToggleSwitch label={t("Aura Detection Screenshot")}
+                {!profileAccount && <ToggleSwitch label={t("Aura Detection Screenshot")}
                     description={t("Attach a screenshot only when Roblox is focused and Fishing Mode is off.")}
-                    checked={!!config.aura_detection_screenshot} onChange={value => update("aura_detection_screenshot", value)} />
+                    checked={!!config.aura_detection_screenshot} onChange={value => update("aura_detection_screenshot", value)} />}
             </>}
         </div>
-        <div className="card">
+        {!profileAccount && <div className="card">
             <ToggleSwitch label={t("Enable Aura Recording")}
                 description={t("Press your recorder shortcut 30 seconds after the roll, even when Discord alerts are off.")}
                 checked={!!config.enable_aura_record} onChange={value => update("enable_aura_record", value)} />
@@ -100,6 +100,6 @@ export default function AurasPage() {
                 </div>
                 {auraList("force_record_auras", "Force Record Auras", "Save a clip for these auras at any rarity.")}
             </>}
-        </div>
+        </div>}
     </>;
 }

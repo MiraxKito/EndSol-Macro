@@ -13,6 +13,32 @@ export default function NoticePage() {
       </p>
     </div>
     <div className="card" data-no-i18n>
+      <div className="card-header"><div><h3>v1.2.1 — Fishing and session controls</h3><p>More ways to manage your accounts, keep fishing and choose a preset that fits your window.</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Full multi-instance mode (Experimental)</b> is in testing. You can choose up to two additional accounts to take turns with your main account. Each saved profile has its own settings, calibration, activity and alert options. Profiles remain available after closing Roblox; other windows receive Anti-AFK.</li>
+        <li>Set up additional accounts using the familiar settings pages. Full fishing includes the route to the spot, sales and configured item actions.</li>
+        <li>Schedule aura and inventory screenshots for each account. Screenshots are taken during that account’s active turn. Recorder shortcuts and remote control stay shared with the main panel.</li>
+        <li>Saved accounts selected for full multi-instance mode can reconnect through the launcher with Auto Reconnect enabled. Other accounts continue while a disconnected account waits to return.</li>
+        <li>Rare biome actions take priority across accounts. EndSol completes the current safe action, then uses the configured buffs on the main account and selected profiles in order.</li>
+        <li><b>Biome Selector</b> uses one selected Drive if a biome change is still needed after Strange Controller and Biome Randomizer. It also works between catches.</li>
+        <li><b>Scheduled App Restart:</b> restart EndSol and resume the cycle without closing Roblox.</li>
+        <li>Panel sound feedback, enabled by default, with independent volume and a preview in Panel Customization.</li>
+        <li><b>Remote Control:</b> change more merchant, fishing, Eden, daily quest and restart settings through Discord.</li>
+        <li>Choose between two 1920×1080 windowed presets at 100% display scale, depending on the height of your Roblox window.</li>
+        <li>Memory Match has separate calibration points for closing the starting prompt and finished match. Quest Board only needs the right-arrow calibration.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Fishing:</b> restored the original reeling sequence. Fish is recognised by its text. Other actions and remote commands that use the game wait until the catch window has closed or before the next cast.</li>
+        <li><b>Merchants:</b> repeated visits during cooldown now close the dialogue. Merchant Leave can be calibrated separately, and shop alerts show the selected stock before purchasing. Mari recognises more item names, including Fortune Spoid I-III. Rin alerts are more reliable, and shops have more time to open before items are selected.</li>
+        <li><b>Items:</b> restored quick name entry and improved recognition of names with apostrophes, including Stella's Candle.</li>
+        <li><b>Reconnect:</b> scheduled and Discord rejoins use the same flow. Auto Reconnect allows a returning Player to finish loading, leaves other accounts open and shows when it is waiting for Roblox. Camera zoom-out takes place after the game loads.</li>
+        <li><b>Daily Quests:</b> the bot allows time for the selected quest to change before rerolling and sends an updated screenshot without spending a second reroll.</li>
+        <li><b>Memory Match:</b> interrupted rounds can resume on the same window, keeping the cards already seen. Matching now compares item artwork and quantity separately. Quest Board dismisses unreadable quests and avoids repeating actions on the same slot.</li>
+        <li><b>Crafting:</b> improved opening Jake's workshop before crafting.</li>
+        <li><b>Sol's Sim:</b> restored the wide biome view, fixed the Roll button size and improved rare biome effects.</li>
+      </ul></div>
+    </div>
+    <div className="card" data-no-i18n>
       <div className="card-header"><div><h3>v1.2.0 — New Year, Sol’s Book and reconnects</h3><p>A winter panel, the classic Sol's Book layout, and better recovery when Roblox is slow to start.</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>New Year</b> dresses the panel in winter colours and snow. Turn it off under Macro Theme → Event themes.</li>
@@ -270,7 +296,7 @@ export default function NoticePage() {
       </ul></div>
       <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
         <li><b>Sol's Book:</b> biome previews now show the actual biome picture instead of an icon.</li>
-        <li><b>Memory Match</b> is now labeled <b>Experimental</b> — it works end-to-end but can still miss a pair.</li>
+        <li><b>Memory Match:</b> item recognition limitations documented.</li>
         <li><b>Daily Rewards:</b> "Collect Daily Event Check-in" renamed to <b>Daily Check-In</b>.</li>
       </ul></div>
     </div>

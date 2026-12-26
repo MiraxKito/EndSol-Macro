@@ -15,6 +15,7 @@ else:
 from PIL import Image
 
 from .coordinates import screenshot_region
+from .npc_dialogue import skip_npc_dialogue
 from .defaults import detailed_log_enabled
 from .base_support import ensure_english_layout_silent, send_game_text
 
@@ -62,7 +63,7 @@ except Exception:
 
 pyautogui.FAILSAFE = False
 
-CATCH_RESULT_CLOSE_DELAY = 2.7
+CATCH_RESULT_CLOSE_DELAY = 2.2
 FISH_PROBE_ATTEMPTS = 3
 FISH_PROBE_INTERVAL = 1.0
 CATCH_RESULT_MAX_CLOSES = 3
@@ -235,6 +236,7 @@ def load_fishing_config(raw_config: dict[str, Any] | None = None) -> dict[str, A
         "fishing_use_merchant_ocr_every_x_fish": bool(raw.get("fishing_use_merchant_ocr_every_x_fish", False)),
         "fishing_merchant_ocr_every_x_fish_amt": _coerce_int(raw.get("fishing_merchant_ocr_every_x_fish_amt"), 30, 1, 100000),
         "fishing_use_br_sc_every_x_fish": bool(raw.get("fishing_use_br_sc_every_x_fish", False)),
+        "fishing_use_bs_every_x_fish": raw.get("fishing_use_bs_every_x_fish") is True,
         "fishing_br_sc_every_x_fish": _coerce_int(raw.get("fishing_br_sc_every_x_fish"), 30, 1, 100000),
         "fishing_actions_delay_ms": _coerce_int(raw.get("fishing_actions_delay_ms"), 200, 0, 5000),
         "fishing_playback_multiplier": _coerce_float(raw.get("fishing_playback_multiplier"), 1.0, 1.0, 2.0),
@@ -374,6 +376,7 @@ def _run_recorded_events(
     should_continue: Callable[[], bool],
     can_run: Callable[[], bool],
     speed_multiplier: float = 1.0,
+    release_owned_only: bool = False,
 ) -> bool:
     from .custom_path_manager import MIN_ROUTE_JUMP_HOLD
 
@@ -488,12 +491,13 @@ def _run_recorded_events(
             except Exception:
                 pass
 
-        for k in ("w", "a", "s", "d", "space"):
-            try:
-                _autoit_key_up(k)
-            except Exception:
-                pass
-            time.sleep(0.02)
+        if not release_owned_only:
+            for k in ("w", "a", "s", "d", "space"):
+                try:
+                    _autoit_key_up(k)
+                except Exception:
+                    pass
+                time.sleep(0.02)
 
 
 def _run_pre_fishing_sequence(
@@ -504,6 +508,7 @@ def _run_pre_fishing_sequence(
     can_run: Callable[[], bool],
     activate_roblox_cb: Callable[[], bool] | None = None,
     close_chat_fn: Callable[[], None] | None = None,
+    click_point=None,
 ) -> bool:
     if not should_continue() or not can_run():
         return False
@@ -532,7 +537,11 @@ def _run_pre_fishing_sequence(
     if (collections_x, collections_y) != (0, 0):
         if not should_continue() or not can_run():
             return False
-        autoit.mouse_click("left", collections_x, collections_y, speed=3)
+        if click_point is not None:
+            if not click_point((collections_x, collections_y)):
+                return False
+        else:
+            autoit.mouse_click("left", collections_x, collections_y, speed=3)
     if not sleep_interruptible(1.0 + fishing_actions_delay):
         return False
 
@@ -540,7 +549,11 @@ def _run_pre_fishing_sequence(
     if (exit_x, exit_y) != (0, 0):
         if not should_continue() or not can_run():
             return False
-        autoit.mouse_click("left", exit_x, exit_y, speed=3)
+        if click_point is not None:
+            if not click_point((exit_x, exit_y)):
+                return False
+        else:
+            autoit.mouse_click("left", exit_x, exit_y, speed=3)
     if not sleep_interruptible(0.2 + fishing_actions_delay):
         return False
 
@@ -731,12 +744,6 @@ def _run_equip_aura_before_movement(
     return True
 
 
-def _sell_button_absent(probe):
-    if isinstance(probe, SaleProbe):
-        return not probe and probe.reason == "Sell confirmation absent"
-    return probe is False
-
-
 def _run_sell_fish_sequence(
     *,
     cfg: dict[str, Any],
@@ -751,7 +758,14 @@ def _run_sell_fish_sequence(
     set_busy_cb: Callable[[bool], None] | None = None,
     sell_confirmation_visible_cb: Callable[[tuple[int, int]], bool] | None = None,
     sale_diagnostic_dir: Path | None = None,
+    click_point=None, sale_route=None, movement_aura=None,
 ) -> bool | None:
+    def sale_click(*args, **kwargs):
+        if click_point is not None:
+            return click_point((args[1],args[2]))
+        autoit.mouse_click(*args,**kwargs)
+        return True
+
     def detail(stage, note, probe=None, *, failed=False):
         if not detailed_log_enabled(cfg, "fish_sales"):
             return
@@ -796,7 +810,8 @@ def _run_sell_fish_sequence(
     if (collections_x, collections_y) != (0, 0):
         if not input_ready():
             return False
-        autoit.mouse_click("left", collections_x, collections_y, speed=3)
+        if not sale_click("left", collections_x, collections_y, speed=3):
+            return False
     if not sleep_interruptible(1.0 + fishing_actions_delay):
         return False
 
@@ -804,11 +819,12 @@ def _run_sell_fish_sequence(
     if (exit_x, exit_y) != (0, 0):
         if not input_ready():
             return False
-        autoit.mouse_click("left", exit_x, exit_y, speed=3)
+        if not sale_click("left", exit_x, exit_y, speed=3):
+            return False
     if not sleep_interruptible(0.2 + fishing_actions_delay):
         return False
 
-    if not _run_equip_aura_before_movement(
+    if not (movement_aura or _run_equip_aura_before_movement)(
         cfg=cfg,
         sleep_interruptible=sleep_interruptible,
         should_continue=should_continue,
@@ -821,7 +837,7 @@ def _run_sell_fish_sequence(
     _walk_mult = NON_VIP_WALK_SPEED_MULTIPLIER if non_vip else 1.0
     _playback_mult = float(cfg.get("fishing_playback_multiplier", 1.0))
     _combined_multiplier = _walk_mult * _playback_mult
-    if not _run_walk_to_sell_fish_path(
+    if not (sale_route or _run_walk_to_sell_fish_path)(
         sleep_interruptible=sleep_interruptible,
         should_continue=should_continue,
         can_run=walk_can_run_cb or can_run,
@@ -831,18 +847,13 @@ def _run_sell_fish_sequence(
 
     dialogue_x, dialogue_y = cfg["fishing_flarg_dialogue_box"]
     if (dialogue_x, dialogue_y) != (0, 0):
-        if not input_ready():
+        if not skip_npc_dialogue(
+            lambda: input_ready() and sale_click("left", dialogue_x, dialogue_y, 1, speed=3),
+            sleep_interruptible, between=0.5 + 2 * fishing_actions_delay,
+            settle=0.6 + fishing_actions_delay,
+        ):
             return False
-        autoit.mouse_click("left", dialogue_x, dialogue_y, 1, speed=3)
-        if not sleep_interruptible(0.3 + fishing_actions_delay):
-            return False
-
-        if not sleep_interruptible(0.2 + fishing_actions_delay):
-            return False
-        if not input_ready():
-            return False
-        autoit.mouse_click("left", dialogue_x, dialogue_y, 1, speed=3)
-    if not sleep_interruptible(0.6 + fishing_actions_delay):
+    elif not sleep_interruptible(0.6 + fishing_actions_delay):
         return False
 
     steps = ("fishing_shop_sell_tab", "fishing_shop_first_fish", "fishing_shop_sell_all_button")
@@ -855,17 +866,19 @@ def _run_sell_fish_sequence(
         return None
     if not input_ready():
         return False
-    autoit.mouse_click("left", *open_point, 1, speed=3)
+    if not sale_click("left", *open_point, 1, speed=3):
+        return False
     if not sleep_interruptible(1.5 + fishing_actions_delay):
         return False
 
-    confirmed_sales = 0
+    submitted_sales = 0
     for selection in range(int(fish_sell_count)):
         detail("selection", f"{selection + 1}/{fish_sell_count}")
         for key in steps:
             if not input_ready():
                 return False
-            autoit.mouse_click("left", *cfg[key], 1, speed=3)
+            if not sale_click("left", *cfg[key], 1, speed=3):
+                return False
             detail("Sell tab" if key == "fishing_shop_sell_tab" else key.removeprefix("fishing_shop_"),
                    "calibrated click sent")
             if not sleep_interruptible(0.5 + fishing_actions_delay):
@@ -881,44 +894,29 @@ def _run_sell_fish_sequence(
             if attempt < 5 and not sleep_interruptible(.35):
                 return False
         if not probe:
-            detail("dialog", "not verified after 6 checks", probe, failed=not confirmed_sales)
-            print(f"[Fishing] Sell confirmation not found after {confirmed_sales} confirmed selections.")
+            detail("dialog", "not verified after 6 checks", probe, failed=not submitted_sales)
+            print(f"[Fishing] Sell confirmation not found after {submitted_sales} submitted selections.")
             break
         detail("dialog", f"confirmed on check {attempt + 1}/6", probe)
         if not input_ready():
             return False
-        autoit.mouse_click("left", *confirm_point, 1, speed=3)
+        if not sale_click("left", *confirm_point, 1, speed=3):
+            return False
         if not sleep_interruptible(1.5 + fishing_actions_delay):
             return False
-        # A partial frame, obscured client or capture failure is not a dismissal.
-        # Wait for two clear samples. Never click a lingering confirmation twice.
-        absent = 0
-        for check in range(6):
-            if not input_ready():
-                return False
-            after = sell_confirmation_visible_cb(confirm_point)
-            if isinstance(after, SaleProbe) and after.reason not in (
-                    "Sell confirmation absent", "confirmation ambiguous") and not after:
-                break
-            absent = absent + 1 if _sell_button_absent(after) else 0
-            if absent == 2:
-                break
-            if check < 5 and not sleep_interruptible(.35):
-                return False
-        if absent != 2:
-            detail("result", "confirmation clicked; outcome unknown", after, failed=True)
-            print("[Fishing] Sale outcome unknown; the confirmation was not clicked again.")
-            return True if confirmed_sales else None
-        detail("result", "Sell confirmation disappeared", after)
-        confirmed_sales += 1
+        # The next selection starts after the existing UI settling delay.
+        # Do not OCR or probe the dialog again after clicking confirmation.
+        detail("result", "Sell confirmation click sent")
+        submitted_sales += 1
 
     if not input_ready():
         return False
-    autoit.mouse_click("left", *close_point, 1, speed=3)
+    if not sale_click("left", *close_point, 1, speed=3):
+        return False
     if not sleep_interruptible(0.85 + fishing_actions_delay):
         return False
 
-    return True if confirmed_sales else None
+    return True if submitted_sales else None
 
 
 def _wait_for_cast_state(point, cast_visible, focused, pause, *, attempts=FISH_PROBE_ATTEMPTS):
@@ -929,7 +927,9 @@ def _wait_for_cast_state(point, cast_visible, focused, pause, *, attempts=FISH_P
         visible = cast_visible(point)
         if not focused():
             return "interrupted"
-        if visible:
+        if visible in ("blocked", "interrupted"):
+            return visible
+        if visible is True or visible == "ready":
             return "ready"
         if attempt + 1 < attempts and not pause(FISH_PROBE_INTERVAL):
             return "interrupted"
@@ -942,8 +942,8 @@ def _recover_after_route(point, close, *, probe, pause, active, clear, click, lo
     misses = 0
     waiting = False
     while active():
-        # A foreign panel or unavailable capture is not a missing Fish button.
-        # Do not click or move while the game's input guard is uncertain.
+        # A pending action or unavailable capture is not a missing Fish button.
+        # Wait in place if input ownership or the Fish reading is unavailable.
         if not clear():
             misses = 0
             if not active() or not pause(FISH_PROBE_INTERVAL):
@@ -957,7 +957,7 @@ def _recover_after_route(point, close, *, probe, pause, active, clear, click, lo
         if state == "blocked":
             misses = 0
             if not waiting:
-                log("Panel open or capture unavailable. Waiting without moving.")
+                log("Fish reading unavailable. Waiting in place; check the game window and OCR engine.")
                 waiting = True
             if not pause(FISH_PROBE_INTERVAL):
                 return "interrupted"
@@ -984,6 +984,13 @@ def _recover_after_route(point, close, *, probe, pause, active, clear, click, lo
     return "interrupted"
 
 
+def fishing_cycle_pending(state):
+    return bool(state and any(state.get(key) for key in (
+        "fishing_pending_cast", "fishing_pending_result", "profile_pending_result",
+        "fishing_sale_pending", "fishing_recover_route",
+    )))
+
+
 def run_fishing_loop(
     *,
     stop_event: threading.Event | None = None,
@@ -1005,6 +1012,7 @@ def run_fishing_loop(
     set_fishing_busy_cb: Callable[[bool], None] | None = None,
     on_f2_pressed_cb: Callable[[], None] | None = None,
     run_safe_window_cb: Callable[[], bool] | None = None,
+    run_pre_cast_cb: Callable[[], bool] | None = None,
     run_post_sale_cb: Callable[[], bool] | None = None,
     invalid_calibration_cb: Callable[[dict[str, Any]], str] | None = None,
     cast_button_visible_cb: Callable[[tuple[int, int]], bool] | None = None,
@@ -1016,15 +1024,23 @@ def run_fishing_loop(
     cleanup_focused_cb: Callable[[], bool] | None = None,
     biome_pending_cb: Callable[[], bool] | None = None,
     recovery_pending_cb: Callable[[], bool] | None = None,
+    reconnect_epoch_cb: Callable[[], int] | None = None,
     ui_clear_cb: Callable[[], bool] | None = None,
     spot=None,
+    on_spot_catch_cb=None,
+    profile_session=None,
 ) -> bool:
     stop_event = stop_event or threading.Event()
+    if spot is not None and profile_session is not None:
+        raise ValueError("Choose either Spot or full profile fishing.")
+    if profile_session is not None:
+        visual_confirmation = True
+        session_running_cb = can_run_cb = is_game_focused_cb = cleanup_focused_cb = profile_session.ready
     if spot is not None:
         # Keep the cast/reel timings shared, but never borrow the route's
         # scheduler, sale counters, recovery hooks or focus changes.
         visual_confirmation = True
-        runtime_state = set_fishing_busy_cb = None
+        runtime_state = set_fishing_busy_cb = run_pre_cast_cb = None
         recovery_pending_cb = biome_pending_cb = ui_clear_cb = None
         activate_roblox_cb = on_failsafe_timeout = None
         can_run_cb = is_game_focused_cb = spot.ready
@@ -1111,7 +1127,7 @@ def run_fishing_loop(
                                    and fish_caught_since_merchant_ocr >= merchant_ocr_after
                                    and time.monotonic() >= merchant_ocr_retry_at)
 
-        use_br_sc_every_x = bool(cfg.get("fishing_use_br_sc_every_x_fish", False))
+        use_br_sc_every_x = bool(cfg.get("fishing_use_br_sc_every_x_fish", False) or cfg.get("fishing_use_bs_every_x_fish", False))
         br_sc_after = max(1, int(cfg.get("fishing_br_sc_every_x_fish", 30)))
         should_use_br_sc = use_br_sc_every_x and (fish_caught_since_br_sc >= br_sc_after) and time.monotonic() >= br_sc_retry_at
 
@@ -1122,6 +1138,14 @@ def run_fishing_loop(
     was_runnable = False
 
     runtime_state_dict = runtime_state if isinstance(runtime_state, dict) else None
+    # The pending screen state belongs to this Player, not the action queue.
+    result_key = "profile_pending_result" if profile_session is not None else "fishing_pending_result"
+    epoch = reconnect_epoch_cb() if reconnect_epoch_cb else None
+    if runtime_state_dict is not None and reconnect_epoch_cb:
+        if runtime_state_dict.get("fishing_epoch", epoch) != epoch:
+            for key in ("fishing_pending_cast", result_key, "fishing_sale_pending", "fishing_recover_route"):
+                runtime_state_dict.pop(key, None)
+        runtime_state_dict["fishing_epoch"] = epoch
 
     def _state_counter(name: str) -> int:
         if runtime_state_dict is None:
@@ -1163,6 +1187,9 @@ def run_fishing_loop(
     if runtime_state_dict is not None:
         merchant_retry_at = runtime_state_dict.get("merchant_retry_at", 0.0)
         br_sc_retry_at = runtime_state_dict.get("br_sc_retry_at", 0.0)
+        if profile_session is not None:
+            sale_retry_at = runtime_state_dict.get("sale_retry_at", 0.0)
+            merchant_ocr_retry_at = runtime_state_dict.get("merchant_ocr_retry_at", 0.0)
     fish_caught_count = _state_counter("fish_caught_count")
     fish_caught_since_merchant = _state_counter("fish_caught_since_merchant")
     fish_caught_since_merchant_ocr = _state_counter("fish_caught_since_merchant_ocr")
@@ -1174,6 +1201,9 @@ def run_fishing_loop(
             return
         runtime_state_dict["merchant_retry_at"] = merchant_retry_at
         runtime_state_dict["br_sc_retry_at"] = br_sc_retry_at
+        if profile_session is not None:
+            runtime_state_dict["sale_retry_at"] = sale_retry_at
+            runtime_state_dict["merchant_ocr_retry_at"] = merchant_ocr_retry_at
         runtime_state_dict["fish_caught_count"] = max(0, int(fish_caught_count))
         runtime_state_dict["fish_caught_since_merchant"] = max(0, int(fish_caught_since_merchant))
         runtime_state_dict["fish_caught_since_merchant_ocr"] = max(0, int(fish_caught_since_merchant_ocr))
@@ -1190,31 +1220,8 @@ def run_fishing_loop(
         if spot is None and on_catch_cb:
             on_catch_cb()
 
-    pending_sell = None
-    absent_frames = 0
-
-    def _sell_button(point):
-        nonlocal pending_sell, absent_frames
-        probe = sell_confirmation_visible_cb(point)
-        if probe:
-            pending_sell = point
-        if pending_sell is not None:
-            absent_frames = absent_frames + 1 if _sell_button_absent(probe) else 0
-            if absent_frames >= 2:
-                pending_sell = None
-                absent_frames = 0
-        return probe
-
     def _ui_clear():
         try:
-            # If a click was interrupted, do not move or start a second sale
-            # over the same confirmation. Only sample that same button.
-            if pending_sell is not None:
-                if not _owns_fishing_input():
-                    return False
-                _sell_button(pending_sell)
-                if pending_sell is not None:
-                    return False
             return not ui_clear_cb or bool(ui_clear_cb())
         except Exception:
             return False
@@ -1260,25 +1267,15 @@ def run_fishing_loop(
         _persist_runtime_counters()
         return needs_route
 
-    def _button_visible(point, key, image_detector, text_probe):
-        from .calibration_detection import button_probe_region
-
-        if visual_confirmation and sct is not None:
-            try:
-                region = button_probe_region(key, point)
-                if image_detector(_grab_region_bgr(region, sct=sct)):
-                    return True
-            except (OSError, ValueError, cv2.error):
-                pass
-        try:
-            return bool(text_probe and text_probe(point))
-        except Exception:
-            return False
+    def _cast_state(point):
+        if route_state_cb and spot is None:
+            return route_state_cb(point, cfg["fishing_close_button_pos"])
+        state = cast_button_visible_cb(point) if cast_button_visible_cb else False
+        if state in ("interrupted","blocked","missing","ready"):return state
+        return "ready" if state else "missing"
 
     def _cast_visible(point):
-        if route_state_cb and spot is None:
-            return route_state_cb(point, cfg["fishing_close_button_pos"]) == "ready"
-        return _button_visible(point, "fishing_click_position", fishing_cast_outline, cast_button_visible_cb)
+        return _cast_state(point) == "ready"
 
     def _trace(message):
         if detailed_log_enabled(cfg, "fishing"):
@@ -1291,12 +1288,30 @@ def run_fishing_loop(
     def _click_fishing(point):
         if spot is not None:
             return spot.click(point)
+        if profile_session is not None:
+            return profile_session.click(point)
         autoit.mouse_click("left", *point, speed=3)
         return True
+
+    def _pre_cast_window(point):
+        if run_pre_cast_cb is None:
+            return "ready"
+        moved = run_pre_cast_cb()
+        if _handoff_pending():
+            return "handoff"
+        if moved:
+            return "route"
+        if moved is None:
+            return "ready"
+        if not _owns_fishing_input() or not _ui_clear():
+            return "wait"
+        return "ready" if not has_confirmation or _cast_visible(point) else "wait"
 
     def _record_route_miss(reason):
         nonlocal consecutive_route_misses
         consecutive_route_misses += 1
+        if profile_session is not None and runtime_state_dict is not None:
+            runtime_state_dict["profile_route_misses"] = consecutive_route_misses
         print(f"{log_prefix} {reason} ({min(consecutive_route_misses, 2)}/2).")
         if consecutive_route_misses >= 2 and cfg.get("fishing_failsafe_rejoin") and on_failsafe_timeout:
             try:
@@ -1312,7 +1327,7 @@ def run_fishing_loop(
     last_start_fishing_click_at: float | None = None
     extended_bite_wait = False
     unconfirmed_route = False
-    consecutive_route_misses = 0
+    consecutive_route_misses = _state_counter("profile_route_misses") if profile_session is not None else 0
     result_since = None
     result_close_attempts = 0
     fish_was_missing = False
@@ -1320,18 +1335,66 @@ def run_fishing_loop(
     saw_minigame = False
     next_result_click_at = 0.0
     result_probe_misses = 0
+    fish_read_unavailable = False
     has_confirmation = visual_confirmation or cast_button_visible_cb is not None
 
-    def _begin_result_check():
-        nonlocal result_since, result_close_attempts, next_result_click_at, result_probe_misses, fish_was_missing
+    sale_pending = _state_flag("fishing_sale_pending")
+    recovering_result = _state_flag("fishing_recover_route")
+
+    def _protected_cycle():
+        return (last_start_fishing_click_at is not None or result_since is not None
+                or sale_pending or recovering_result)
+
+    def _save_cast():
+        if runtime_state_dict is not None:
+            if last_start_fishing_click_at is None or result_since is not None:
+                runtime_state_dict.pop("fishing_pending_cast", None)
+            else:
+                runtime_state_dict["fishing_pending_cast"] = {
+                    "started_at": last_start_fishing_click_at, "extended": extended_bite_wait,
+                }
+
+    def _send_cast(point):
+        nonlocal last_start_fishing_click_at, extended_bite_wait
+        if not _owns_fishing_input():
+            return False
+        last_start_fishing_click_at = time.monotonic()
+        extended_bite_wait = False
+        _save_cast()
+        if not _click_fishing(point):
+            # Even a revoked click may have reached Roblox. Recover the same cycle.
+            return False
+        last_start_fishing_click_at = time.monotonic()
+        _save_cast()
+        return True
+
+    def _save_result():
+        if runtime_state_dict is not None:
+            if result_since is None:
+                runtime_state_dict.pop(result_key, None)
+            else:
+                runtime_state_dict[result_key] = {
+                    "saw_minigame": saw_minigame, "fish_was_missing": fish_was_missing,
+                    "attempts": result_close_attempts, "probe_misses": result_probe_misses,
+                    "next_click_at": next_result_click_at,
+                }
+
+    def _begin_result_check(delay=CATCH_RESULT_CLOSE_DELAY, *, sleep=True):
+        nonlocal result_since, result_close_attempts, next_result_click_at, result_probe_misses, fish_was_missing, fish_read_unavailable
+        fish_read_unavailable = False
         result_since = time.monotonic()
         if spot is not None:
             spot.status("Closing the catch result")
+        elif profile_session is not None:
+            profile_session.status("Closing the catch result")
         result_close_attempts = 0
-        next_result_click_at = result_since + CATCH_RESULT_CLOSE_DELAY
+        next_result_click_at = result_since + delay
         result_probe_misses = 0
         fish_was_missing = False
-        _sleep_interruptible(CATCH_RESULT_CLOSE_DELAY)
+        _save_result()
+        _save_cast()
+        if sleep:
+            _sleep_interruptible(delay)
 
     sct = None
     if mss is not None:
@@ -1381,6 +1444,26 @@ def run_fishing_loop(
     first_route = not _state_flag("fishing_first_route_started")
     waiting_to_recast = False
     waiting_for_panel = False
+    if runtime_state_dict is not None:
+        pending = runtime_state_dict.get(result_key)
+        pending_cast = runtime_state_dict.get("fishing_pending_cast")
+        if isinstance(pending, dict):
+            result_since = time.monotonic()
+            result_close_attempts = int(pending["attempts"])
+            result_probe_misses = int(pending["probe_misses"])
+            fish_was_missing = bool(pending["fish_was_missing"])
+            saw_minigame = bool(pending["saw_minigame"])
+            next_result_click_at = float(pending["next_click_at"])
+            was_runnable = True
+        elif isinstance(pending_cast, dict):
+            last_start_fishing_click_at = float(pending_cast["started_at"])
+            extended_bite_wait = bool(pending_cast["extended"])
+            unconfirmed_route = was_runnable = True
+        elif (profile_session is not None and not sale_pending and not recovering_result
+              and not first_route and _state_flag("profile_at_spot") and not _get_due_actions()[0]):
+            was_runnable = waiting_to_recast = True
+        if profile_session is not None:
+            _set_state_flag("profile_at_spot", False)
     try:
         while _should_continue():
             now = time.monotonic()
@@ -1388,7 +1471,7 @@ def run_fishing_loop(
                 try:
                     cfg = load_fishing_config(config_provider())
                 except Exception:
-                    if spot is not None:
+                    if spot is not None or profile_session is not None:
                         raise
                     cfg = load_fishing_config()
                 next_cfg_refresh_at = now + max(0.2, float(config_refresh_seconds))
@@ -1401,14 +1484,27 @@ def run_fishing_loop(
                     print(f"{log_prefix} Waiting for valid calibration: {missing}.")
                 invalid_calibration = missing
 
+            if reconnect_epoch_cb and reconnect_epoch_cb() != epoch:
+                # Confirmed reconnect invalidates the old Player's screen state.
+                epoch = reconnect_epoch_cb()
+                if runtime_state_dict is not None:
+                    runtime_state_dict["fishing_epoch"] = epoch
+                result_since = last_start_fishing_click_at = None
+                sale_pending = recovering_result = False
+                _save_result()
+                _save_cast()
+                _set_state_flag("fishing_sale_pending", False)
+                _set_state_flag("fishing_recover_route", False)
+                waiting_to_recast = was_runnable = False
             if invalid_calibration or not _can_run():
-                waiting_to_recast = False
-                _set_busy(False)
-                was_runnable = False
-                last_start_fishing_click_at = None
-                unconfirmed_route = False
-                consecutive_route_misses = 0
-                result_since = None
+                # A temporary input pause is not the end of a catch or sale.
+                if not _protected_cycle():
+                    waiting_to_recast = was_runnable = False
+                    _set_busy(False)
+                    unconfirmed_route = False
+                    consecutive_route_misses = 0
+                else:
+                    _set_busy(True)
                 time.sleep(0.2 if spot is not None else 0.05)
                 continue
 
@@ -1424,7 +1520,14 @@ def run_fishing_loop(
                     _sleep_interruptible(FISH_PROBE_INTERVAL)
                     continue
                 active = lambda: _owns_fishing_input() and not _handoff_pending()
-                cast_state = _wait_for_cast_state(point, _cast_visible, active, _sleep_interruptible)
+                cast_state = _wait_for_cast_state(point, _cast_state, active, _sleep_interruptible)
+                if cast_state == "blocked":
+                    if not fish_read_unavailable:
+                        print(f"{log_prefix} Fish reading unavailable after the action. Check the game window and OCR; waiting in place.")
+                        fish_read_unavailable = True
+                    _sleep_interruptible(FISH_PROBE_INTERVAL)
+                    continue
+                fish_read_unavailable = False
                 if cast_state == "missing":
                     waiting_to_recast = was_runnable = False
                     last_start_fishing_click_at = None
@@ -1432,11 +1535,20 @@ def run_fishing_loop(
                     continue
                 if cast_state != "ready" or not _ui_clear() or not active():
                     continue
-                if _click_fishing(point):
-                    last_start_fishing_click_at = time.monotonic()
-                    extended_bite_wait = waiting_to_recast = False
+                boundary = _pre_cast_window(point)
+                if boundary == "handoff":
+                    return True
+                if boundary == "route":
+                    waiting_to_recast = was_runnable = False
+                    continue
+                if boundary != "ready":
+                    continue
+                if _send_cast(point):
+                    waiting_to_recast = False
                     _trace(f"Recast input sent at {point} after waiting for the game UI.")
                     _sleep_interruptible(0.3)
+                elif last_start_fishing_click_at is not None:
+                    waiting_to_recast = False
                 continue
 
             if spot is not None and not was_runnable:
@@ -1444,20 +1556,28 @@ def run_fishing_loop(
                 # close an unknown window. Wait for the player to be ready.
                 cast_point = cfg["fishing_click_position"]
                 spot.status("Waiting for Fish")
-                state = _wait_for_cast_state(cast_point, _cast_visible,
+                state = _wait_for_cast_state(cast_point, _cast_state,
                                              _owns_fishing_input, _sleep_interruptible)
-                if state != "ready" or not _owns_fishing_input() or not _click_fishing(cast_point):
+                if state == "blocked" and not fish_read_unavailable:
+                    print(f"{log_prefix} Fish reading unavailable. Check the game window and OCR.")
+                    fish_read_unavailable = True
+                elif state != "blocked":
+                    fish_read_unavailable = False
+                if state != "ready" or not _owns_fishing_input():
+                    _sleep_interruptible(FISH_PROBE_INTERVAL)
+                    continue
+                if not _send_cast(cast_point):
+                    was_runnable = last_start_fishing_click_at is not None
                     _sleep_interruptible(FISH_PROBE_INTERVAL)
                     continue
                 was_runnable = True
-                extended_bite_wait = False
-                last_start_fishing_click_at = time.monotonic()
                 spot.status("Waiting for a bite")
                 _sleep_interruptible(0.25)
                 continue
 
             if not was_runnable:
-                if _handoff_pending():
+                route_handoff = lambda: _handoff_pending() and not (recovering_result or sale_pending)
+                if route_handoff():
                     return True
                 if route_focused and activate_roblox_cb:
                     if not route_focused():
@@ -1479,10 +1599,12 @@ def run_fishing_loop(
                 should_sell, sell_count, _, _, _ = _get_due_actions()
                 selling_enabled = cfg["fishing_enable_selling"]
                 starting_with_sale = first_route and selling_enabled and cfg["fishing_reverse"]
-                sale_due = should_sell or starting_with_sale
+                sale_due = should_sell or starting_with_sale or sale_pending
                 if sale_due:
+                    sale_pending = True
+                    _set_state_flag("fishing_sale_pending", True)
                     print(f"{log_prefix} Starting sale after {fish_caught_count} catches ({sell_count} selections).")
-                    sale_result = _run_sell_fish_sequence(
+                    sale_result = profile_session.sell(sell_count) if profile_session is not None else _run_sell_fish_sequence(
                         cfg=cfg,
                         fish_sell_count=sell_count,
                         sleep_interruptible=_sleep_interruptible,
@@ -1493,13 +1615,15 @@ def run_fishing_loop(
                         close_chat_fn=close_chat_fn,
                         open_aura_storage_cb=open_aura_storage_cb,
                         set_busy_cb=_set_busy,
-                        sell_confirmation_visible_cb=_sell_button if sell_confirmation_visible_cb else None,
+                        sell_confirmation_visible_cb=sell_confirmation_visible_cb,
                         sale_diagnostic_dir=sale_diagnostic_dir,
                     )
                     if sale_result is False:
                         if _should_continue() and _can_run():
                             _sleep_interruptible(2.0)
                         continue
+                    sale_pending = False
+                    _set_state_flag("fishing_sale_pending", False)
                 if first_route:
                     first_route = False
                     _set_state_flag("fishing_first_route_started", True)
@@ -1509,7 +1633,7 @@ def run_fishing_loop(
                         fish_caught_count = 0
                         _persist_runtime_counters()
                         print(f"{log_prefix} Sale route complete; checking queued actions before fishing.")
-                        if had_catch and not _handoff_pending() and _ui_clear():
+                        if had_catch and not recovering_result and not route_handoff() and _ui_clear():
                             # Queued paths start at spawn. The regular return to
                             # fishing already has its own reset and UI guard.
                             if not _run_respawn_sequence(
@@ -1520,52 +1644,57 @@ def run_fishing_loop(
                             ):
                                 continue
                             _run_window_actions(after_sale=True)
-                        elif not had_catch and _ui_clear():
+                        elif not had_catch and not recovering_result and _ui_clear():
                             _run_window_actions()
                     else:
                         sale_retry_at = time.monotonic() + 120.0
+                        _persist_runtime_counters()
                         print(f"{log_prefix} No sale confirmed; keeping the catch count and returning to fishing.")
-                    if _handoff_pending():
+                    if route_handoff():
                         return True
                     if not _should_continue() or not _can_run() or not _ui_clear():
                         continue
 
-                if not _run_pre_fishing_sequence(
-                    cfg=cfg,
-                    sleep_interruptible=_sleep_interruptible,
-                    should_continue=_should_continue,
-                    can_run=_owns_fishing_input,
-                    activate_roblox_cb=activate_roblox_cb,
-                    close_chat_fn=close_chat_fn,
-                ):
-                    continue
-                if _handoff_pending():
-                    return True
-                if not _run_equip_aura_before_movement(
-                    cfg=cfg,
-                    sleep_interruptible=_sleep_interruptible,
-                    should_continue=_should_continue,
-                    can_run=_owns_fishing_input,
-                    open_aura_storage_cb=open_aura_storage_cb,
-                ):
-                    continue
-                if cfg.get("fishing_equip_aura_before_movement") and not _ui_clear():
-                    continue
-                if _handoff_pending():
-                    return True
-                if not _run_walk_to_fish_path(
-                    sleep_interruptible=_sleep_interruptible,
-                    should_continue=_should_continue,
-                    can_run=_walk_guard(),
-                    playback_multiplier=float(cfg.get("fishing_playback_multiplier", 1.0)),
-                    non_vip=bool(cfg.get("non_vip_movement_path", False)),
-                ):
-                    continue
+                if profile_session is not None:
+                    if not profile_session.prepare_route(cfg):
+                        continue
+                else:
+                    if not _run_pre_fishing_sequence(
+                        cfg=cfg,
+                        sleep_interruptible=_sleep_interruptible,
+                        should_continue=_should_continue,
+                        can_run=_owns_fishing_input,
+                        activate_roblox_cb=activate_roblox_cb,
+                        close_chat_fn=close_chat_fn,
+                    ):
+                        continue
+                    if route_handoff():
+                        return True
+                    if not _run_equip_aura_before_movement(
+                        cfg=cfg,
+                        sleep_interruptible=_sleep_interruptible,
+                        should_continue=_should_continue,
+                        can_run=_owns_fishing_input,
+                        open_aura_storage_cb=open_aura_storage_cb,
+                    ):
+                        continue
+                    if cfg.get("fishing_equip_aura_before_movement") and not _ui_clear():
+                        continue
+                    if route_handoff():
+                        return True
+                    if not _run_walk_to_fish_path(
+                        sleep_interruptible=_sleep_interruptible,
+                        should_continue=_should_continue,
+                        can_run=_walk_guard(),
+                        playback_multiplier=float(cfg.get("fishing_playback_multiplier", 1.0)),
+                        non_vip=bool(cfg.get("non_vip_movement_path", False)),
+                    ):
+                        continue
                 
                 if not _sleep_interruptible(0.5):
                     continue
                 close_point = cfg["fishing_close_button_pos"]
-                if _handoff_pending():
+                if route_handoff():
                     return True
                 if not _ui_clear():
                     continue
@@ -1573,59 +1702,68 @@ def run_fishing_loop(
                 if visual_confirmation and route_state_cb:
                     cast_state = _recover_after_route(
                         cast_point, close_point, probe=route_state_cb, pause=_sleep_interruptible,
-                        active=lambda: _owns_fishing_input() and not _handoff_pending(),
+                        active=lambda: _owns_fishing_input() and not route_handoff(),
                         clear=_ui_clear, click=_click_fishing, log=lambda msg: print(f"{log_prefix} {msg}"),
                     )
                 elif visual_confirmation:
                     cast_state = _recover_after_route(
                         cast_point, close_point,
-                        probe=lambda point, _: "ready" if _cast_visible(point) else "missing",
+                        probe=lambda point, _: _cast_state(point),
                         pause=_sleep_interruptible,
-                        active=lambda: _owns_fishing_input() and not _handoff_pending(),
+                        active=lambda: _owns_fishing_input() and not route_handoff(),
                         clear=_ui_clear, click=_click_fishing, log=_trace,
                     )
                 else:
                     cast_state = "ready"
-                if _handoff_pending():
+                if route_handoff():
                     return True
                 _trace(f"After route: Fish {cast_state} at {cast_point}.")
                 if cast_state == "interrupted":
                     continue
                 if cast_state == "missing":
-                    if _record_route_miss("No Fish frame or catch panel after route; check path and Fish point"):
+                    if _record_route_miss("Fish not detected after the route; check path and Fish point"):
+                        # The route reset has finished. Only the fishing failsafe may leave here.
+                        recovering_result = False
+                        _set_state_flag("fishing_recover_route", False)
                         return True
                     _sleep_interruptible(2.0)
                     continue
                 if cast_state != "ready" or (visual_confirmation and not _owns_fishing_input()):
                     continue
-                if not _click_fishing(cast_point):
+                recovering_result = False
+                _set_state_flag("fishing_recover_route", False)
+                if _handoff_pending():
+                    return True
+                boundary = _pre_cast_window(cast_point)
+                if boundary == "handoff":
+                    return True
+                if boundary == "route":
+                    continue
+                if boundary != "ready":
+                    was_runnable = waiting_to_recast = True
+                    continue
+                if not _send_cast(cast_point):
+                    was_runnable = last_start_fishing_click_at is not None
                     continue
                 _trace(f"Cast input sent at {cast_point}; waiting for the bite indicator.")
-                last_start_fishing_click_at = time.monotonic()
-                extended_bite_wait = False
-                unconfirmed_route = True
+                unconfirmed_route = was_runnable = True
                 if not _sleep_interruptible(0.25): continue
-                was_runnable = True
 
             if (result_since is None and last_start_fishing_click_at is not None
                     and now - last_start_fishing_click_at >= 60.0):
-                if recovery_pending_cb and recovery_pending_cb():
-                    return True
-                if _handoff_pending():
-                    print(f"{log_prefix} Catch stalled; returning to spawn before handing off.")
-                    if _run_respawn_sequence(
-                        sleep_interruptible=_sleep_interruptible,
-                        should_continue=_should_continue,
-                        can_run=_can_run,
-                        activate_roblox_cb=activate_roblox_cb,
-                    ):
-                        return True
-                    continue
                 if visual_confirmation:
                     if not _owns_fishing_input():
                         time.sleep(0.10)
                         continue
-                    fish_visible = _cast_visible(cfg["fishing_click_position"])
+                    observed = _cast_state(cfg["fishing_click_position"])
+                    if observed in ("blocked", "interrupted"):
+                        if observed == "blocked" and not fish_read_unavailable:
+                            print(f"{log_prefix} Fish reading unavailable. Check the game window and OCR; waiting in place.")
+                            fish_read_unavailable = True
+                        _sleep_interruptible(FISH_PROBE_INTERVAL)
+                        continue
+                    fish_read_unavailable = False
+                    fish_visible = observed == "ready"
                     if not _owns_fishing_input():
                         continue
                     _trace(f"No bite before timeout: Fish visible={fish_visible}, extra wait={extended_bite_wait}.")
@@ -1634,6 +1772,7 @@ def run_fishing_loop(
                     if not fish_visible and not extended_bite_wait:
                         extended_bite_wait = True
                         last_start_fishing_click_at = time.monotonic()
+                        _save_cast()
                         consecutive_route_misses = 0
                         continue
                     if not fish_visible:
@@ -1641,30 +1780,38 @@ def run_fishing_loop(
                         # entering the reel loop. Don't count it as a catch.
                         if is_indicator_active(_get_pixel_rgb(*cfg["fishing_detect_pixel"], sct=sct)):
                             last_start_fishing_click_at = time.monotonic()
+                            _save_cast()
                             continue
                         _trace("No bite after the extra wait; trying catch X before repeating the route.")
                         saw_minigame = False
                         _begin_result_check()
                         continue
+                    # A returned Fish button without a bite is a failed cast, not an open result.
+                    last_start_fishing_click_at = None
+                    _save_cast()
+                    if _handoff_pending():
+                        return True
                     if fish_visible and unconfirmed_route and not extended_bite_wait:
                         if _record_route_miss("Fish is still visible; no bite detected after the cast"):
                             return True
                     else:
                         consecutive_route_misses = 0
-                elif unconfirmed_route and _record_route_miss("No bite detected after the cast"):
-                    return True
+                else:
+                    last_start_fishing_click_at = None
+                    _save_cast()
+                    if _handoff_pending() or (unconfirmed_route and _record_route_miss("No bite detected after the cast")):
+                        return True
                 if spot is None:
                     print(f"{log_prefix} No fishing progress; restarting the route.")
                 was_runnable = False
                 last_start_fishing_click_at = None
+                _save_cast()
                 continue
 
             if result_since is not None:
                 close_point = cfg["fishing_close_button_pos"]
                 cast_point = cfg["fishing_click_position"]
                 if not _owns_fishing_input():
-                    if recovery_pending_cb and recovery_pending_cb():
-                        return True
                     time.sleep(0.10)
                     continue
                 first_close = result_close_attempts == 0
@@ -1674,42 +1821,53 @@ def run_fishing_loop(
                 if time.monotonic() < next_result_click_at:
                     _sleep_interruptible(min(0.15, next_result_click_at-time.monotonic()))
                     continue
-                if first_close and visual_confirmation:
-                    # Observe the transition for accounting, without waiting
-                    # on OCR before the mandatory close input.
-                    fish_ready = _button_visible(cast_point, "fishing_click_position", fishing_cast_outline, None)
-                else:
-                    fish_ready = _cast_visible(cast_point) if has_confirmation else not first_close
+                observed = _cast_state(cast_point) if has_confirmation else ("missing" if first_close else "ready")
+                if not first_close and observed in ("blocked", "interrupted"):
+                    if observed == "blocked" and not fish_read_unavailable:
+                        print(f"{log_prefix} Fish reading unavailable after catch X. Check the game window and OCR; waiting in place.")
+                        fish_read_unavailable = True
+                    result_probe_misses = 0
+                    next_result_click_at = time.monotonic() + FISH_PROBE_INTERVAL
+                    continue
+                fish_read_unavailable = False
+                fish_ready = observed == "ready"
                 if not _owns_fishing_input():
                     continue
                 if not fish_ready:
                     fish_was_missing = True
+                    _save_result()
                 if not first_close and not fish_ready:
                     result_probe_misses += 1
                     _trace(f"Fish missing after catch X: check {result_probe_misses}/{FISH_PROBE_ATTEMPTS}.")
                     if result_probe_misses < FISH_PROBE_ATTEMPTS:
                         next_result_click_at = time.monotonic() + FISH_PROBE_INTERVAL
+                        _save_result()
                         continue
                 if first_close or not fish_ready:
                     safe_point = close_point != cast_point and tuple(close_point) != (0, 0)
                     if result_close_attempts >= CATCH_RESULT_MAX_CLOSES or not safe_point:
                         _trace(f"Fish still missing after {result_close_attempts} close attempt(s).")
-                        if recovery_pending_cb and recovery_pending_cb():
-                            return True
-                        if _handoff_pending():
-                            print(f"{log_prefix} Catch stalled; returning to spawn before handing off.")
+                        if spot is None and profile_session is None and _handoff_pending():
+                            # Finish the recovery reset before handing off to a biome or rejoin.
                             if _run_respawn_sequence(
                                 sleep_interruptible=_sleep_interruptible,
-                                should_continue=_should_continue, can_run=_can_run,
+                                should_continue=_should_continue, can_run=_owns_fishing_input,
                                 activate_roblox_cb=activate_roblox_cb,
                             ):
+                                result_since = last_start_fishing_click_at = None
+                                _save_result()
+                                _save_cast()
                                 return True
+                            _sleep_interruptible(0.5)
                             continue
                         if spot is None:
                             print(f"{log_prefix} Fish did not return after closing the catch result; restarting the route.")
+                        recovering_result = spot is None
+                        _set_state_flag("fishing_recover_route", recovering_result)
                         was_runnable = False
-                        result_since = None
-                        last_start_fishing_click_at = None
+                        result_since = last_start_fishing_click_at = None
+                        _save_result()
+                        _save_cast()
                         continue
                     if not _owns_fishing_input():
                         continue
@@ -1719,11 +1877,16 @@ def run_fishing_loop(
                     result_close_attempts += 1
                     result_probe_misses = 0
                     next_result_click_at = time.monotonic() + FISH_PROBE_INTERVAL
+                    _save_result()
                     _trace(f"Clicked catch X at {close_point}, attempt {result_close_attempts}/{CATCH_RESULT_MAX_CLOSES}; Fish visible={fish_ready}.")
                     continue
 
-                result_since = None
+                result_since = last_start_fishing_click_at = None
+                _save_result()
+                _save_cast()
                 if spot is not None:
+                    if saw_minigame and fish_was_missing and result_close_attempts and on_spot_catch_cb:
+                        on_spot_catch_cb()
                     was_runnable = False
                     last_start_fishing_click_at = None
                     continue
@@ -1732,20 +1895,25 @@ def run_fishing_loop(
                 _trace(f"Fish ready after result; close attempts={result_close_attempts}, catch counted={catch_confirmed}.")
                 if catch_confirmed:
                     consecutive_route_misses = 0
+                    if profile_session is not None and runtime_state_dict is not None:
+                        runtime_state_dict["profile_route_misses"] = 0
                     _record_catch()
                 if _handoff_pending():
                     return True
-                if catch_confirmed:
-                    should_sell, _, _, _, _ = _get_due_actions()
-                    needs_route = not should_sell and _run_window_actions()
-                    if _handoff_pending():
-                        return True
-                    if not _should_continue() or not _can_run():
-                        continue
-                    if should_sell or needs_route:
-                        was_runnable = False
-                        last_start_fishing_click_at = None
-                        continue
+                should_sell, _, _, _, _ = _get_due_actions()
+                needs_route = not should_sell and _run_window_actions()
+                if profile_session is not None:
+                    # Even a failed catch is a safe handoff once X and Fish return.
+                    _set_state_flag("profile_at_spot", not should_sell and not needs_route and _ui_clear())
+                    return True
+                if _handoff_pending():
+                    return True
+                if not _should_continue() or not _can_run():
+                    was_runnable = False
+                    continue
+                if should_sell or needs_route:
+                    was_runnable = False
+                    continue
                 if not _handoff_pending() and _should_continue() and _can_run():
                     if has_confirmation and (not _owns_fishing_input() or not _ui_clear()
                                              or not _cast_visible(cast_point) or not _owns_fishing_input()
@@ -1754,12 +1922,10 @@ def run_fishing_loop(
                         last_start_fishing_click_at = None
                         print(f"{log_prefix} Waiting for Fish and a clear game window after the action.")
                         continue
-                    if not _click_fishing(cast_point):
-                        was_runnable = False
+                    if not _send_cast(cast_point):
+                        was_runnable = last_start_fishing_click_at is not None
                         continue
                     _trace(f"Recast input sent at {cast_point}; waiting for the bite indicator.")
-                    last_start_fishing_click_at = time.monotonic()
-                    extended_bite_wait = False
                     _sleep_interruptible(0.3)
                 continue
 
@@ -1780,41 +1946,41 @@ def run_fishing_loop(
             _set_busy(True)
             click_x, click_y = cfg["fishing_click_position"]
             _trace(f"Bite indicator detected at {(detect_x, detect_y)}: RGB {pixel}.")
+            saw_minigame = False
+            pre_reel_wait = float(cfg.get("fishing_pre_reel_wait", 0.18))
+            _begin_result_check(pre_reel_wait + 9.0 + CATCH_RESULT_CLOSE_DELAY, sleep=False)
             if not _click_fishing((click_x, click_y)):
                 time.sleep(0.1)
                 continue
+            last_start_fishing_click_at = time.monotonic()
+            next_result_click_at = last_start_fishing_click_at + pre_reel_wait + 9.0 + CATCH_RESULT_CLOSE_DELAY
+            _save_result()
             if spot is not None:
                 spot.status("Reeling in")
-            if not _sleep_interruptible(float(cfg.get("fishing_pre_reel_wait", 0.18))):
+            elif profile_session is not None:
+                profile_session.status("Reeling in")
+            if not _sleep_interruptible(pre_reel_wait):
                 continue
 
             if not _should_continue() or not _can_run():
                 continue
 
+            if not _owns_fishing_input():
+                continue
             midbar_x, midbar_y = cfg["fishing_midbar_sample_pos"]
             bar_color = _get_pixel_rgb(midbar_x, midbar_y, sct=sct)
-            start_time = time.monotonic()
-            last_active_at = start_time
-            next_reel_click_at = start_time
-            # A "catch" is only counted when the reel loop actually saw the
-            # minigame bar: a spurious indicator (weather effects, UI overlay)
-            # used to count as a catch too and inflated the sell/merchant
-            # counters.
+            deadline = time.monotonic() + 9.0
+            # The bite pixel is an entry signal, not the reel bar. Once the
+            # reel starts, match the sampled bar colour and correct immediately
+            # whenever that colour is outside the configured scan region.
+            # Remember whether the bar actually appeared for catch statistics.
             saw_minigame = False
+            reel_interrupted = False
 
-            while time.monotonic() - start_time < 9:
-                if not _should_continue() or not _can_run():
+            while time.monotonic() < deadline:
+                if not _owns_fishing_input():
+                    reel_interrupted = True
                     break
-                reel_now = time.monotonic()
-                if visual_confirmation:
-                    if not _multi_main_focus_ok(cfg) or (is_game_focused_cb and not is_game_focused_cb()):
-                        break
-                    if not is_indicator_active(_get_pixel_rgb(detect_x, detect_y, sct=sct)):
-                        if reel_now - last_active_at >= 0.3:
-                            break
-                        time.sleep(float(cfg.get("fishing_reel_loop_sleep", 0.004)))
-                        continue
-                    last_active_at = reel_now
                 found = detect_colour(
                     bar_color,
                     cfg["fishing_bar_region"],
@@ -1825,37 +1991,48 @@ def run_fishing_loop(
                 if found:
                     if not saw_minigame:
                         _trace(f"Reel bar detected in {cfg['fishing_bar_region']} with sample RGB {bar_color}.")
-                        last_start_fishing_click_at = reel_now
+                        last_start_fishing_click_at = time.monotonic()
                     saw_minigame = True
                     logged_bar_miss = False
                     if unconfirmed_route:
                         unconfirmed_route = False
                         consecutive_route_misses = 0
-                elif not saw_minigame:
-                    if reel_now - start_time >= 0.9:
-                        break
-                elif reel_now >= next_reel_click_at:
+                        if profile_session is not None and runtime_state_dict is not None:
+                            runtime_state_dict["profile_route_misses"] = 0
+                else:
                     click_burst = int(cfg.get("fishing_click_burst", 2))
-                    next_reel_click_at = reel_now + 0.06
                     for i in range(max(1, click_burst)):
-                        if not _owns_fishing_input():
+                        if time.monotonic() >= deadline:
                             break
-                        if not _click_fishing((click_x, click_y)):
+                        if not _owns_fishing_input() or not _click_fishing((click_x, click_y)):
+                            reel_interrupted = True
                             break
                         if i + 1 < click_burst and not _sleep_interruptible(0.001):
+                            reel_interrupted = True
                             break
+                    if reel_interrupted:
+                        break
                 time.sleep(float(cfg.get("fishing_reel_loop_sleep", 0.004)))
 
             if not _should_continue() or not _can_run():
+                saw_minigame = False
+                _save_result()
                 continue
-
+            if reel_interrupted:
+                # A partially played reel cannot be counted. Existing result
+                # cleanup can resume after the original window regains focus.
+                saw_minigame = False
+                _trace("Reel interrupted by loss of input ownership.")
             _trace(f"Reel ended: bar detected={saw_minigame}; waiting to click catch X.")
-            if not saw_minigame and not logged_bar_miss:
+            if not reel_interrupted and not saw_minigame and not logged_bar_miss:
                 print(f"{log_prefix} No reel bar found after the bite. Check the upper Fishing Bar Region and its color sample.")
                 logged_bar_miss = True
-            _begin_result_check()
+            if reel_interrupted:
+                _begin_result_check(max(0.0, deadline - time.monotonic()) + CATCH_RESULT_CLOSE_DELAY)
+            else:
+                _begin_result_check()
     finally:
-        if busy_owned and spot is None:
+        if busy_owned and spot is None and profile_session is None:
             for k in ("w", "a", "s", "d", "space"):
                 try:
                     _autoit_key_up(k)
@@ -1868,7 +2045,7 @@ def run_fishing_loop(
                 pass
         if print_start_stop:
             print(f"{log_prefix} stopped")
-        _set_busy(False)
+        _set_busy(bool(_protected_cycle() and not stop_event.is_set() and _should_continue()))
     return False
 
 def main():

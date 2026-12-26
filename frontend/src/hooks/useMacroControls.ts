@@ -10,7 +10,7 @@ type Pending = "start" | "stop" | null;
 
 export function useMacroControls(ready: boolean) {
     const { config, isMacroRunning, setMacroRunning, waitForSaves } = useConfig();
-    const [offlinePaused, setOfflinePaused] = useState(false);
+    const [pauseLabel, setPauseLabel] = useState("");
     const [starting, setStarting] = useState(false);
     const [pending, setPending] = useState<Pending>(null);
     const [problem, setProblem] = useState("");
@@ -25,11 +25,11 @@ export function useMacroControls(ready: boolean) {
     }, []);
 
     const applyStatus = useCallback((value?: string) => {
-        if (value !== "RUNNING" && value !== "STOPPED" && value !== "OFFLINE" && value !== "STARTING") return;
+        if (value !== "RUNNING" && value !== "STOPPED" && value !== "OFFLINE" && value !== "REJOIN_WAIT" && value !== "STARTING") return;
         setStarting(value === "STARTING");
         running.current = value !== "STOPPED";
-        setOfflinePaused(value === "OFFLINE");
-        setMacroRunning(value === "RUNNING" || value === "OFFLINE");
+        setPauseLabel(value === "OFFLINE" ? "Waiting for network" : value === "REJOIN_WAIT" ? "Waiting for Roblox" : "");
+        setMacroRunning(value === "RUNNING" || value === "OFFLINE" || value === "REJOIN_WAIT");
     }, [setMacroRunning]);
 
     useEffect(() => {
@@ -141,7 +141,7 @@ export function useMacroControls(ready: boolean) {
 
     return {
         running: isMacroRunning || starting || !!pending,
-        offlinePaused, pending: pending ?? (starting ? "start" as const : null), problem,
+        pauseLabel, pending: pending ?? (starting ? "start" as const : null), problem,
         clearProblem: () => setProblem(""),
         toggleMacro: () => running.current || request.current ? void stop() : void start(),
     };

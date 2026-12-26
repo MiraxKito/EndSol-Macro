@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from .calibration_detection import button_probe_region
+from .calibration_detection import fish_probe_region
 from .coordinates import get_client_rect_screen, valid_client_point, valid_client_region
 from .fishing import autoit, win32gui
 
@@ -53,7 +53,7 @@ class SpotFishing:
         cast, close, detect, sample = (cfg[key] for key in POINTS)
         if cast == close:
             return invalid("separate Fish and catch close points")
-        if not valid_client_region(button_probe_region("fishing_click_position", cast), rect):
+        if not valid_client_region(fish_probe_region(cast, cfg), rect):
             return invalid("Fish button detection area")
         if self.points and self.points != (cast, close, detect, sample):
             return invalid("fishing points changed; restart fishing")

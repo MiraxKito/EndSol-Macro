@@ -24,7 +24,7 @@ else:
     import pygetwindow as gw
 kb = keyboard
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.2.0")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.2.1")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -38,7 +38,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.2.0")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.2.1")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]
@@ -1305,9 +1305,11 @@ class CalibrationManager:
         self._save_fn = save_fn
         self._emit_fn = emit_fn
 
-    def request_calibration(self, config_key, window_type="point", bounds=None):
+    def request_calibration(self, config_key, window_type="point", bounds=None, *,
+                            prepare=None, on_result=None, on_cancel=None, config=None):
         print(f"[CalibrationManager] Queued snip for '{config_key}', type: {window_type}")
-        self._queue.put({"action": "calibrate", "key": config_key, "type": window_type, "bounds": bounds})
+        self._queue.put({"action": "calibrate", "key": config_key, "type": window_type, "bounds": bounds,
+                         "prepare": prepare, "on_result": on_result, "on_cancel": on_cancel, "config": config})
 
     def request_display(self, config_key, label=None, duration_ms=2500):
         self._queue.put({
@@ -1720,6 +1722,8 @@ class CalibrationManager:
                             self._window.show()
                         except Exception:
                             pass
+                    if req.get("on_cancel"):
+                        req["on_cancel"]()
 
                 def on_snip(region):
                     if window_type == "point":
@@ -1731,18 +1735,26 @@ class CalibrationManager:
                         try: self._window.show()
                         except: pass
 
-                    if self._emit_fn:
+                    if req.get("on_result"):
+                        req["on_result"]({"key": config_key, "value": value})
+                    elif self._emit_fn:
                         self._emit_fn({"key": config_key, "value": value})
                     elif self._save_fn and self._tracker and not config_key.startswith("egg_click_failsafe_"):
                         self._tracker.config[config_key] = value
                         self._save_fn(self._tracker.config)
 
                 try:
+                    if req.get("prepare") and not req["prepare"]():
+                        restore_panel()
+                        root.after(100, poll)
+                        return
                     from .calibration_detection import DETECTION_POINT_KEYS, calibration_detection_regions
 
                     options = {}
                     if window_type == "point" and config_key in DETECTION_POINT_KEYS:
-                        config = dict(getattr(self._tracker, "config", {}))
+                        config = req.get("config")
+                        if config is None:
+                            config = dict(getattr(self._tracker, "config", {}))
                         options["detection_regions"] = lambda point: calibration_detection_regions(config_key, point, config, req.get("bounds"))
                     snipper = SnippingWidget(root, config_key=config_key, callback=on_snip, mode=window_type,
                                              bounds=req.get("bounds"), cancel=restore_panel, **options)
@@ -1750,9 +1762,7 @@ class CalibrationManager:
                 except Exception as e:
                     print(f"[CalibrationManager] Failed to create snipping window: {e}")
                     traceback.print_exc()
-                    if self._window is not None:
-                        try: self._window.show()
-                        except: pass
+                    restore_panel()
 
             except queue.Empty:
                 pass
@@ -1809,11 +1819,11 @@ class ActionScheduler:
         if not (getattr(self.owner, "config", {}) or {}).get("enable_idle_mode", False):
             return True
         return (name.startswith(("remote:", "custom_path_manual:"))
-                or name in {"secondary_antiafk", "memory_match:manual", "daily_event_checkin_manual"})
+                or name in {"secondary_antiafk", "memory_match:manual", "daily_event_checkin_manual", "profile_urgent"})
 
     def _allows_action(self, name):
         jake_allows = getattr(self.owner, "_jake_allows_action", None)
-        return self._allowed_while_idle(name) and (not callable(jake_allows) or jake_allows(name))
+        return self._allowed_while_idle(name) and (name == "profile_urgent" or not callable(jake_allows) or jake_allows(name))
 
     def set_biome_action(self, fn):
         with self._enqueue_lock:
@@ -1824,7 +1834,10 @@ class ActionScheduler:
         with self._enqueue_lock:
             if not self._allowed_while_idle("biome"):
                 self._biome_job = None
-            return self._biome_job is not None
+            main_pending = self._biome_job is not None
+        from .profile_urgent import coordinator
+        urgent = coordinator(self.owner)
+        return main_pending or bool(urgent and urgent.pending())
 
     def action_queued(self, name):
         with self._pq.mutex:
@@ -1847,7 +1860,9 @@ class ActionScheduler:
         if not self._action_lock.acquire(blocking=False):
             return
         try:
-            if not self.biome_action_pending() and not getattr(self.owner, "_fishing_busy", False):
+            mm_hold = getattr(self.owner, "_mm_hold_active", None)
+            if (not self.biome_action_pending() and not getattr(self.owner, "_fishing_busy", False)
+                    and not (callable(mm_hold) and mm_hold())):
                 return fn(*args, **kwargs)
         finally:
             self._action_lock.release()
@@ -1890,8 +1905,10 @@ class ActionScheduler:
             deferred = []
             try:
                 for _ in range(self._pq.qsize()):
+                    mm_hold = getattr(self.owner, "_mm_hold_active", None)
                     if (not self._running or self.biome_action_pending() or not can_run()
-                            or getattr(self.owner, "_fishing_panel_pending", None)):
+                            or getattr(self.owner, "_fishing_panel_pending", None)
+                            or (callable(mm_hold) and mm_hold())):
                         break
                     try:
                         job = self._pq.get_nowait()
@@ -1930,7 +1947,9 @@ class ActionScheduler:
             time.sleep(0.05)
 
     def _next_action(self):
-        if getattr(self.owner, "_fishing_panel_pending", None) and self.biome_action_pending():
+        mm_hold_fn = getattr(self.owner, "_mm_hold_active", None)
+        mm_hold = bool(callable(mm_hold_fn) and mm_hold_fn())
+        if not mm_hold and getattr(self.owner, "_fishing_panel_pending", None) and self.biome_action_pending():
             now = time.monotonic()
             if now < getattr(self, "_next_panel_check", 0):
                 return None
@@ -1938,30 +1957,60 @@ class ActionScheduler:
             if not self.owner._fishing_panel_clear():
                 return None
         busy_reason = getattr(self.owner, "_macro_busy_reason", None)
-        if busy_reason and busy_reason(include_scheduler=False):
-            return None
+        if busy_reason:
+            busy = (busy_reason(include_scheduler=False, exclude="Memory Match pending")
+                    if mm_hold else busy_reason(include_scheduler=False))
+            if busy:
+                return None
+        from .profile_urgent import coordinator, full_mode, main_foreground_ready
+        urgent = coordinator(self.owner)
+        urgent_pending = bool(urgent and urgent.pending())
+        if full_mode(self.owner) and not mm_hold and (urgent_pending or getattr(self._biome_job,"_rare_biome",False)):
+            close_workshop=getattr(self.owner,"_close_potion_workshop_for_urgent",None)
+            if callable(close_workshop) and not close_workshop():
+                return None
         with self._enqueue_lock:
-            if self._biome_job is not None:
-                job = (-1, 0, "biome", self._biome_job)
-                self._biome_job = None
-                if self._allowed_while_idle("biome"):
+            if mm_hold and (urgent_pending or getattr(self._biome_job, "_rare_biome", False)):
+                if self.owner._mm_resume_due():
+                    return (0, next(self._counter), "memory_match:resume", self.owner._mm_resume_match)
+                return None
+            if self._biome_job is not None and not mm_hold:
+                rare = getattr(self._biome_job, "_rare_biome", False)
+                if rare and full_mode(self.owner) and not main_foreground_ready(self.owner):
+                    return None
+                if rare or not urgent_pending:
+                    job = (-1, 0, "biome", self._biome_job)
+                    self._biome_job = None
+                    if self._allowed_while_idle("biome"):
+                        self._action_active.set()
+                        return job
+            if urgent_pending:
+                job = urgent.next_job()
+                if job:
                     self._action_active.set()
-                    return job
+                    return (-1, 0, "profile_urgent", job)
+                return None
             if (getattr(self.owner, "_fishing_rejoin_requested", False)
                     or getattr(self.owner, "_remote_rejoin_requested", False)
                     or getattr(self.owner, "_scheduled_rejoin_requested", False)):
                 return None
             fishing_mode = getattr(self.owner, "is_fishing_mode_enabled", None)
             fishing = callable(fishing_mode) and fishing_mode()
-            if fishing:
-                # A session waiting for Play or a missing calibration never
-                # reaches a catch boundary. Only controls with no game input
-                # may run while the fishing worker has released its lock.
+            if fishing or mm_hold:
+                # These controls don't send game input. A suspended Memory
+                # Match resumes under the same scheduler, but the worker lock
+                # is never held while waiting for the original Player.
                 controls = {"remote:stop", "remote:close", "remote:restart", "remote:set",
-                            "remote:toggle", "remote:rejoin", "remote:screenshot", "remote:screenshot:all"}
+                            "remote:toggle", "remote:rejoin"}
+                if not fishing:
+                    controls.update({"remote:screenshot", "remote:screenshot:all"})
                 with self._pq.mutex:
-                    if not any(job[2] in controls for job in self._pq.queue):
-                        return None
+                    control_queued = any(job[2] in controls for job in self._pq.queue)
+                if not control_queued:
+                    if (mm_hold and not self.owner.config.get("enable_idle_mode", False)
+                            and self.owner._mm_resume_due() and self._allows_action("memory_match:resume")):
+                        return (0, next(self._counter), "memory_match:resume", self.owner._mm_resume_match)
+                    return None
             deferred = []
             try:
                 while True:
@@ -1969,7 +2018,7 @@ class ActionScheduler:
                         job = self._pq.get_nowait()
                     except queue.Empty:
                         break
-                    if fishing and job[2] not in controls:
+                    if (fishing or mm_hold) and job[2] not in controls:
                         deferred.append(job)
                         continue
                     name = job[2]

@@ -14,6 +14,7 @@ from queue import Full, Queue
 _BIOME_WEBHOOK_WORKER_LOCK = threading.Lock()
 
 _AURA_DETAIL_LOCK = threading.Lock()
+_AURA_RECORD_LOCK = threading.Lock()
 
 
 def _wiki_file_url(filename):
@@ -41,6 +42,7 @@ JOIN_FAILURE_RE = re.compile(
 )
 IN_GAME_DROP_MARKERS = (
     b"[FLog::Network] Lost connection",
+    b"[FLog::Network] Client has been disconnected with reason:",
     b"Client:Disconnect",
     b"[FLog::Network] Sending disconnect",
 )
@@ -800,10 +802,12 @@ class DetectionMixin:
                     self._reconnect_in_progress = False
                     self._waiting_for_pinned_main = False
                     self._reconnect_wait = None
+                    self._parked_retry_state = self._parked_retry_guard = None
                     self._launcher_reconnect_blocked = False
                     self._reconnect_account = self._reconnect_candidate = self._reconnect_bound_player = None
                     self._pinned_main_auto_due = None
                     self._pinned_main_seen = False
+                    self._pinned_main_retry_count = 0
                     self._pinned_main_confirming = False
                     self.has_sent_disconnected_message = False
                     # Old workers leave when they see the new run generation.
@@ -1066,10 +1070,12 @@ class DetectionMixin:
             self.reconnecting_state = False
             self._waiting_for_pinned_main = False
             self._reconnect_wait = None
+            self._parked_retry_state = self._parked_retry_guard = None
             self._launcher_reconnect_blocked = False
             self._reconnect_account = self._reconnect_candidate = self._reconnect_bound_player = None
             self._pinned_main_auto_due = None
             self._pinned_main_seen = False
+            self._pinned_main_retry_count = 0
             self._pinned_main_confirming = False
             self._reconnect_in_progress = False
             self._join_pending = False
@@ -4055,7 +4061,7 @@ class DetectionMixin:
         try:
             if not log_file_path or self.reconnecting_state or not self._game_ready_for_actions():
                 return
-            from .aura_alerts import equipped_aura, listed, rarity_number, roll_rarity
+            from .aura_alerts import equipped_aura, roll_rarity
             from .aura_lookup import aura_row, aura_snapshot, lookup_aura_key, pretty_aura_name
 
             # Start sets the cursor to EOF. A full rescan here would report last session's roll.
@@ -4076,12 +4082,7 @@ class DetectionMixin:
             info = aura_row(key, data, indices[1])
             biome = getattr(self, "current_biome", None)
             rarity = roll_rarity(info, biome)
-            if self.enable_aura_record_var.get():
-                minimum = rarity_number(self.aura_record_minimum_var.get(), 200000)
-                if (rarity is not None and rarity >= minimum) or listed(
-                    self.config.get("force_record_auras"), aura, key, info.get("name"), info.get("_fandom_title")
-                ):
-                    self.trigger_aura_record()
+            self._consider_aura_record(aura, biome, key=key, info=info)
 
             if not self.config.get("enable_aura_detection") or not self.get_webhook_list():
                 return
@@ -4316,7 +4317,9 @@ class DetectionMixin:
                         self.append_log(f"[BiomeConfirm] User chose to stop macro for {biome}.")
                         self.stop_detection()
                         return
-                if reset and current() and self._reset_on_rare_impl(target_biome=biome):
+                workshop_reset=getattr(self,"_potion_urgent_reset_job",None) is run
+                self._potion_urgent_reset_job=None
+                if reset and current() and not workshop_reset and self._reset_on_rare_impl(target_biome=biome):
                     self._mark_station_return_needed()
                     time.sleep(5.5)
                 if pop and current():
@@ -4328,8 +4331,12 @@ class DetectionMixin:
             finally:
                 self.append_log(f"[Biome Actions] Finished for {biome}.")
 
+        run._rare_biome = rare
         self._action_scheduler.set_biome_action(run)
         self.append_log(f"[Biome Actions] Queued for {biome}.")
+        if rare:
+            from .profile_urgent import refresh_current
+            refresh_current(self)
 
     def _biome_screenshot(self, biome):
         if not self.is_roblox_focused():
@@ -4564,6 +4571,8 @@ class DetectionMixin:
             self._reconnect_launcher_started_at = None
             self._reconnect_launcher_baseline = None
             self._reconnect_launcher_retry_sent = False
+            self._parked_retry_state = self._parked_retry_guard = None
+            self._pinned_main_retry_count = 0
             self.reconnecting_state = False
             self.has_sent_disconnected_message = False
             # a disconnect line right after this is the tail of the same
@@ -4734,6 +4743,21 @@ class DetectionMixin:
                         self.last_br_time = datetime.now()
                         self.append_log("[Items] Biome Randomizer requested; next in "
                                         + str(self.br_duration_var.get() or 35) + " min.")
+
+            # The selector follows the ordinary SC and BR queue. A newly reached
+            # protected or selected biome will block it before any inventory input.
+            if (self.config.get("biome_selector") is True
+                    and time.time() >= getattr(self, "_bs_next_attempt_at", 0)
+                    and not getattr(self, "_br_sc_running", False)
+                    and not getattr(self, "_portable_crack_running", False)
+                    and not getattr(self, "_mt_running", False)
+                    and not getattr(self, "_remote_running", False)
+                    and not getattr(self, "auto_pop_state", False)
+                    and datetime.now() >= getattr(self, "_cancel_next_actions_until", datetime.min)
+                    and not self.config.get("enable_idle_mode", False)
+                    and not self._macro_busy_reason(for_queue=True)
+                    and self._bs_allowed(for_queue=True)):
+                self._action_scheduler.enqueue_action(self._use_bs_impl, name="use_br_sc:biome selector", priority=6, coalesce=True)
         finally:
             item_lock.release()
 
@@ -4838,8 +4862,8 @@ class DetectionMixin:
             return
         if not self._game_ready_for_actions():
             return
-        if time.time() - (getattr(self, "last_merchant_interaction", 0) or 0) < 300:
-            self._log_item_postponed("Merchant Teleporter", "visit cooldown")
+        if not merchant_point_configured(self.config.get("merchant_leave_button", DEFAULT_CONFIG["merchant_leave_button"])):
+            self._log_item_postponed("Merchant Teleporter", "calibrate Merchant Leave Button")
             return
 
         self._mt_running = True
@@ -4865,6 +4889,7 @@ class DetectionMixin:
             if (getattr(self, "_fishing_panel_pending", None) or self._biome_action_pending()
                     or not self._merchant_wait(1.25, lambda: not allowed() or not self.is_roblox_focused())
                     or self._biome_action_pending() or not self._game_ready_for_actions()):
+                self.append_log("[Merchant] Teleporter used; dialogue check interrupted before merchant detection.")
                 return
             self._last_merchant_visit_completed = bool(self.Merchant_Handler())
             if not self._last_merchant_visit_completed:
@@ -4879,30 +4904,102 @@ class DetectionMixin:
             self._mt_running = False
             self._cancel_next_actions_until = datetime.min
 
+    def _consider_aura_record(self, aura, biome, *, key=None, info=None):
+        from .aura_alerts import listed, rarity_number, roll_rarity
+        flag = getattr(self, "enable_aura_record_var", None)
+        if flag is None or not flag.get():
+            return
+        if info is None:
+            key, info = self._resolve_aura_info_for_webhook(aura, hydrate=False)
+        rarity = roll_rarity(info, biome)
+        minimum = rarity_number(self.aura_record_minimum_var.get(), 200000)
+        if (rarity is not None and rarity >= minimum) or listed(
+            self.config.get("force_record_auras"), aura, key, info.get("name"), info.get("_fandom_title")
+        ):
+            self.trigger_aura_record()
+
+    def _aura_record_foreground(self):
+        # Clip shortcuts are global; unlike game controls they do not target the main account.
+        try:
+            hwnd = win32gui.GetForegroundWindow()
+            if not hwnd or hwnd not in self._find_roblox_hwnds() or not self._roblox_input_ready(hwnd):
+                return None
+            if sys.platform == "win32":
+                # The window scan is cached; reject a reused HWND before sending input.
+                from .windows_process import in_runtime_session
+                pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+                proc = psutil.Process(pid)
+                if (not in_runtime_session(pid) or proc.username().casefold() != psutil.Process().username().casefold()
+                        or not is_roblox_process({"name": proc.name(), "exe": proc.exe()})):
+                    return None
+            return hwnd if win32gui.GetForegroundWindow() == hwnd else None
+        except Exception:
+            return None
+
     def trigger_aura_record(self):
         session = getattr(self, "_aura_session", None)
+        if session is None or not self.detection_running or not self.enable_aura_record_var.get():
+            return
+        pending = (session, object())
+        with _AURA_RECORD_LOCK:
+            existing = getattr(self, "_aura_record_pending", None)
+            if existing and existing[0] is session:
+                return
+            self._aura_record_pending = pending
+        deadline = time.monotonic() + 45.0
 
         def enabled():
             return (self.detection_running and session is getattr(self, "_aura_session", None)
+                    and getattr(self, "_aura_record_pending", None) is pending
                     and self.enable_aura_record_var.get())
+
+        def finish():
+            with _AURA_RECORD_LOCK:
+                if getattr(self, "_aura_record_pending", None) is pending:
+                    self._aura_record_pending = None
+
+        def schedule(delay):
+            timer = threading.Timer(delay, aura_record)
+            timer.daemon = True
+            timer.start()
 
         def aura_record():
             if not enabled():
+                finish()
                 return
+            if time.monotonic() > deadline:
+                finish()
+                self.append_log("[Aura] Clip skipped: no safe Roblox foreground or input slot.")
+                return
+            # Share the input lock with account rotation, without queueing behind the main game.
+            lock = getattr(getattr(self, "_action_scheduler", None), "_action_lock", None)
+            sent = False
             try:
-                keys = [key.strip() for key in self.aura_record_keybind_var.get().split("+") if key.strip()]
-                if keys:
-                    pyautogui.hotkey(*keys)
+                if lock is not None and lock.acquire(blocking=False):
+                    try:
+                        keys = [key.strip().lower() for key in self.aura_record_keybind_var.get().split("+") if key.strip()]
+                        keys = ["ctrl" if key == "control" else key for key in keys]
+                        if not keys:
+                            finish()
+                            return
+                        hwnd = self._aura_record_foreground()
+                        if hwnd and enabled() and win32gui.GetForegroundWindow() == hwnd:
+                            sent = True
+                            pyautogui.hotkey(*keys)
+                    finally:
+                        lock.release()
+                if sent or not enabled():
+                    finish()
+                elif time.monotonic() < deadline:
+                    schedule(1.0)
+                else:
+                    finish()
+                    self.append_log("[Aura] Clip skipped: no safe Roblox foreground or input slot.")
             except Exception as e:
+                finish()
                 self.error_logging(e, "Error in trigger_aura_record")
 
-        def queue_record():
-            if enabled():
-                self._action_scheduler.enqueue_action(aura_record, name="aura_record", priority=5, coalesce=True)
-
-        timer = threading.Timer(30, queue_record)
-        timer.daemon = True
-        timer.start()
+        schedule(30.0)
 
     def trigger_biome_record(self, detected_at, current):
         try:

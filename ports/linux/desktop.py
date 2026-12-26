@@ -168,6 +168,7 @@ def run():
                     threading.Thread(target=shortcuts, args=(api, stop), daemon=True,
                                      name="GameShortcuts").start()
                 api.mark_app_ready("Ready")
+                api._arm_scheduled_app_restart()
                 tracker.arm_services()
                 api._emit_config_update()
 
@@ -193,6 +194,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--doctor", action="store_true", help="Check desktop prerequisites without starting a game.")
     mode.add_argument("--check", action="store_true", help="Verify packaged data and panel using a temporary profile.")
+    parser.add_argument("--endsol-old-pid", type=int, help=argparse.SUPPRESS)
+    parser.add_argument("--endsol-scheduled-relaunch", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if sys.platform != "linux" or sys.version_info < (3, 10):
         parser.error("Use Linux with Python 3.10 or later.")
@@ -213,6 +216,14 @@ def main():
         parser.error("Missing desktop frontend. Run npm --prefix frontend run build.")
     try:
         local = workspace()
+        if args.endsol_scheduled_relaunch and args.endsol_old_pid and args.endsol_old_pid != os.getpid():
+            import psutil
+            try:
+                psutil.Process(args.endsol_old_pid).wait(timeout=45)
+            except psutil.NoSuchProcess:
+                pass
+            except psutil.Error as error:
+                raise RuntimeError("The previous EndSol session did not finish.") from error
         with singleton(local):
             os.chdir(local)
             return run()

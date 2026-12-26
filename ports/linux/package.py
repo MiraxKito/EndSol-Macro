@@ -24,11 +24,12 @@ ROUTES = ("eden", "fishing", "jake_workshop", "memory_match", "obby", "potion_st
 LINUX = ("api.py", "desktop.py", "inputs.py", "ocr.py", "panel.py", "reconnect.py",
          "recorder.py", "session.py", "x11.py", "requirements.txt")
 SHARED = """
-__init__ activity_quota aura_alerts aura_classification aura_lookup base_support biome_icons book_catalog
+__init__ account_profiles activity_quota app_restart aura_alerts aura_classification aura_lookup base_support biome_icons biome_selector book_catalog
 calibration_detection calibration_preview captain_sale config coordinates core custom_path_manager daily_quests defaults
-diagnostics field_input fishing fishing_controls item_labels jake_catalog jake_craft legacy_tracker merchant merchant_cache_hint
+diagnostics field_input fish_label fishing fishing_controls item_labels jake_catalog jake_craft legacy_tracker merchant merchant_cache_hint
 mixin_actions mixin_config mixin_detection mixin_extras mixin_lifecycle mixin_memory_match
-mixin_quest_board mixin_recorder mixin_remote mixin_webhook multi_instance panel_settings
+mixin_quest_board mixin_recorder mixin_remote mixin_webhook multi_instance npc_dialogue open_profiles panel_settings
+profile_activity profile_binding profile_events profile_games profile_recovery profile_runtime profile_screenshots profile_tasks profile_urgent profile_world
 reconnect_launcher rejoin_camera rejoin_schedule roblox_graphics sol_book_data spot_fishing windows_process
 """.split()
 ICONS = (

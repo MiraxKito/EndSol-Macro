@@ -1,4 +1,5 @@
 import { isLinuxDesktop } from "../utils/desktop.ts";
+import { BIOME_SELECTOR_VISIBLE } from "./biomeSelector.ts";
 
 export type SettingsResult = {
   title: string;
@@ -14,6 +15,7 @@ const settingsIndex: SettingsResult[] = [
   { title: "Concerts", tab: "stats", target: "concert-stats", keywords: "Ado Show Odo Usseewa Vivarium Monstruo concert stats biome концерты концертов статистика" },
   { title: "Status", tab: "status", keywords: "diagnostics active modules schedules log clock internet connection offline reconnect latency ping статус сеть логи" },
   { title: "Automated Actions", tab: "misc", keywords: "inventory delay OCR failsafe biome randomizer strange controller daily check-in quest claim eden portable crack limbo auto reconnect wait for game to load время ожидания входа в игру auto-roll disable biome screenshot inventory aura screenshot record автоматизация реконнект перезаход скриншот" },
+  ...(BIOME_SELECTOR_VISIBLE ? [{ title: "Biome Selector (BS)", tab: "misc", keywords: "drive biome selector cooldown fishing bs" }] : []),
   { title: "Memory Match", tab: "misc", keywords: "memory pairs tiles match minigame memory match cooldown память пары" },
   { title: "Quest Board", tab: "misc", keywords: "quest board accept dismiss claim delivery hunt biome fishing preferences квест доска принять отклонить" },
   { title: "Macro Calibrations", tab: "calibrations", keywords: "calibrate presets positions screen window fullscreen resolution dpi import export crop pixel OCR region grid roblox chat Here tab merchant second item slot fishing close catch result X калибровка монитор разрешение пресет чат вкладка мерчант второй слот рыбалка закрыть окно улова" },

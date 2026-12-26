@@ -2,6 +2,7 @@ import { useConfig } from "../contexts/ConfigContext";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useT } from "../i18n";
 import AuraNameInput from "../components/AuraNameInput";
+import { BIOME_SELECTOR_VISIBLE } from "../data/biomeSelector";
 
 type FishingCalibrationItem = {
     key: string;
@@ -36,7 +37,7 @@ function formatRegion(value: any, fallback: number[]) {
 }
 
 export default function FishingPage() {
-    const { config, saveConfig, error, isMacroRunning } = useConfig();
+    const { config, saveConfig, error, isMacroRunning, profileAccount } = useConfig();
     const t = useT();
 
     if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
@@ -65,8 +66,10 @@ export default function FishingPage() {
     const merchantInterval = merchantMode === "chat" ? "fishing_merchant_ocr_every_x_fish_amt" :
         "fishing_merchant_every_x_fish";
     const fishingBrScEnabled = config.fishing_use_br_sc_every_x_fish || false;
+    const fishingBsEnabled = BIOME_SELECTOR_VISIBLE && !!config.fishing_use_bs_every_x_fish;
 
     const displayAllCalibrationsOnScreen = async () => {
+        if (profileAccount) return;
         try {
             if ((window as any).pywebview?.api?.display_all_fishing_calibrations_on_screen) {
                 await (window as any).pywebview.api.display_all_fishing_calibrations_on_screen(3500);
@@ -112,7 +115,7 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label="Enable Fishing Mode"
-                    description="Auto Pop Buff still has priority and will interrupt fishing. Remote Control stays enabled."
+                    description={profileAccount ? t("Use the full fishing cycle and this account's selected activities.") : "Auto Pop Buff still has priority and will interrupt fishing. Remote Control stays enabled."}
                     checked={fishingMode}
                     onChange={(val) => updateConfig("fishing_mode", val)}
                 />
@@ -241,14 +244,21 @@ export default function FishingPage() {
 
                 <ToggleSwitch
                     label={t("Use BR/SC between catches")}
-                    description="After x fish catches, run BR then SC with the usual OCR failsafe. If multiple flows trigger together, order is: sell -> merchant -> BR/SC."
+                    description={t("After the configured number of catches, use SC then BR if due. Fish sales and merchant visits take priority.")}
                     checked={fishingBrScEnabled}
                     onChange={(val) => updateConfig("fishing_use_br_sc_every_x_fish", val)}
                 />
-                {fishingBrScEnabled && (
+                {BIOME_SELECTOR_VISIBLE && <ToggleSwitch
+                    label={t("Use BS between catches")}
+                    description={t("Use the Drive chosen in Automated Actions after the configured number of catches. SC and BR take priority.")}
+                    checked={fishingBsEnabled}
+                    onChange={value => updateConfig("fishing_use_bs_every_x_fish", value)}
+                />}
+                {fishingBsEnabled && !config.bs_drive && <p className="form-hint">{t("Choose a Drive before using Biome Selector.")}</p>}
+                {(fishingBrScEnabled || fishingBsEnabled) && (
                     <div className="form-row" style={{ marginTop: "8px" }}>
                         <div className="form-group">
-                            <label className="form-label">Use BR/SC every x fish</label>
+                            <label className="form-label">{BIOME_SELECTOR_VISIBLE ? "Use BR/SC/BS every x fish" : "Use BR/SC every x fish"}</label>
                             <input
                                 className="form-input"
                                 value={config.fishing_br_sc_every_x_fish ?? "30"}
@@ -278,7 +288,7 @@ export default function FishingPage() {
 
                 {fishingMode && (
                     <div className="info-banner" style={{ marginTop: "10px" }}>
-                        {t("After a catch, the macro sells first, checks the merchant, then uses BR/SC if due. Movements, crafting and automatic screenshots stay paused while fishing.")}
+                        {t(BIOME_SELECTOR_VISIBLE ? "After a catch, the macro sells first, checks the merchant, then uses SC, BR and BS if due. Movements, crafting and automatic screenshots stay paused while fishing." : "After a catch, the macro sells first, checks the merchant, then uses SC and BR if due. Movements, crafting and automatic screenshots stay paused while fishing.")}
                     </div>
                 )}
             </div>}
@@ -292,7 +302,7 @@ export default function FishingPage() {
                     </div>
                 </div>
 
-                <div style={{ marginBottom: "12px" }}>
+                {!profileAccount && <div style={{ marginBottom: "12px" }}>
                     <button
                         className="btn btn-sm"
                         style={{ whiteSpace: "nowrap", padding: "6px 12px" }}
@@ -301,7 +311,7 @@ export default function FishingPage() {
                     >
                         Display On Screen Calibration
                     </button>
-                </div>
+                </div>}
 
                 <div className="settings-grid">
                     {calibrations.map((item) => (

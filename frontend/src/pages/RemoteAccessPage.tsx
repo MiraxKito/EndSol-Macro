@@ -29,6 +29,17 @@ const TOGGLE_FEATURES: [string, string][] = [
     ["daily_checkin", "Daily Check-In"],
     ["jake", "Auto Jake Craft"],
     ["low_graphics", "Minimum Roblox graphics on reconnect"],
+    ["merchant_teleporter", "Auto Merchant Teleporter"],
+    ["merchant_chat", "Detect merchant on chat (using OCR)"],
+    ["jester_exchange", "Enable Jester Auto Exchange"],
+    ["fish_sell", "Enable fish selling"],
+    ["fish_teleporter", "Merchant Teleporter · buy selected items"],
+    ["fish_merchant_chat", "Roblox chat · notify only"],
+    ["fish_br_sc", "Use BR/SC between catches"],
+    ["eden", "Eden detection using OCR (detect on roblox chat)"],
+    ["eden_contract", "Auto Eden's contract"],
+    ["daily_claim", "Auto claim daily quests"],
+    ["scheduled_app_restart", "Scheduled App Restart"],
 ];
 
 type BotStatus = { running: boolean; connecting?: boolean; servers?: number; status?: string };
@@ -226,7 +237,7 @@ export default function RemoteAccessPage({ active = true }: { active?: boolean }
                                     ["/rejoin", "Request a server rejoin through Auto Reconnect"],
                                     ["/shutdown_pc [cancel]", "Shut down this Windows PC after 20 seconds, or cancel the request"],
                                     ["/toggle <feature> [on|off]", "Turn a feature on or off (fishing, idle, potion, aura, ...)"],
-                                    ["/set [setting] [value]", "Change Jake, idle or rejoin intervals, or fishing path speed. Run /set to see the limits."],
+                                    ["/set [setting] [value]", "Run /set to see supported settings, current values and limits."],
                                     ["/logs [lines]", "Send the last 30 log lines by default"],
                                     ["/biome", "Current biome, last aura and biome counts"],
                                     ["/stats", "Today's macro stats"],

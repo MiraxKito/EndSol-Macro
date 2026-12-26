@@ -4,8 +4,32 @@ import { useT } from "../i18n";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { isDiscordWebhookUrl, moveWebhookJoinRestriction, updateWebhookJoinRestriction } from "../utils/webhookGuard";
 import AccountActivity from "./AccountActivity";
+import ProfileEditor from "./ProfileEditor";
 import "./MultiInstancePage.css";
 
+type AlertProfile = Partial<{ multi_instance_alert_rare_biomes_only: boolean; multi_instance_aura_min_rarity: number; enable_aura_detection: boolean }>;
+type OpenProfile = { saved?: boolean; is_main?: boolean; missing?: boolean; alert_overrides?: AlertProfile; alert_effective?: AlertProfile; user_id: string; username: string; fishing: boolean; craft: boolean; extra?:Record<string,boolean>; cadence?:Record<string,number>; options?:Record<string,string|boolean>; route:boolean; totals?:{fishing:number;craft:number}; calibrated: boolean; selected: boolean; status?: {state?: string; fishing_count?: number; craft_count?: number} };
+const profileTaskGroups: { title: string; tasks: [string, string][] }[] = [
+  { title: "Fishing & crafting", tasks: [
+    ["fishing", "Fishing"], ["sales", "Fishing sales"], ["craft", "Jake Craft"], ["stella", "Stella crafting"],
+  ] },
+  { title: "Merchants & items", tasks: [
+    ["merchant", "Merchant Teleporter"], ["merchant_chat", "Merchant chat detection"], ["items", "Configured consumables"],
+  ] },
+  { title: "Quests & minigames", tasks: [
+    ["quests", "Claim daily quests"], ["board", "Quest Board"], ["checkin", "Daily Check-In"], ["memory", "Memory Match"], ["obby", "Basic Obby"],
+  ] },
+  { title: "Eden", tasks: [
+    ["eden_scan", "Eden chat detection"], ["eden_walk", "Walk to Eden spawn"], ["eden_contract", "Eden contract"],
+  ] },
+  { title: "General actions", tasks: [
+    ["autoroll", "Auto-Roll In Biome"], ["biomes", "Configured biome actions"], ["chat_close", "Auto Chat Close"], ["paths", "Scheduled custom paths"], ["route", "Walk to the activity if missing"],
+  ] },
+];
+function profileTaskEnabled(profile: OpenProfile, task: string): boolean {
+  if (task === "fishing" || task === "craft" || task === "route") return profile[task];
+  return profile.extra?.[task] === true;
+}
 type RobloxWindow = { hwnd: number; pid: number; title: string; rect?: number[]; visible: boolean };
 type InstanceInfo = {
   pid: number;
@@ -49,9 +73,12 @@ type LauncherState = {
 const initial: MultiState = { enabled: false, provider: "EndSol built-in", windows: [], window_count: 0, statistics_enabled: true, capabilities: {} };
 
 export default function MultiInstancePage({ active = true }: { active?: boolean } = {}) {
-  const { config, saveConfig, refreshConfig } = useConfig();
+  const { config, saveConfig, refreshConfig, isMacroRunning } = useConfig();
   const t = useT();
   const [state, setState] = useState<MultiState>(initial);
+  const profilesMode = config?.multi_instance_mode === "open_profiles";
+  const [profiles, setProfiles] = useState<OpenProfile[]>([]);
+  const [editingProfile, setEditingProfile] = useState<OpenProfile | null>(null);
   const [launcher, setLauncher] = useState<LauncherState>({});
   const [message, setMessage] = useState("");
   const [startingLogin, setStartingLogin] = useState(false);
@@ -75,6 +102,8 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
       if (id === request.current) setMessage(String(error));
     }
     try {
+      const res = await api?.open_profiles_view?.();
+      if (id === request.current && res) setProfiles(res.profiles || []);
       const current = await api?.launcher_get_state?.();
       if (id === request.current && current) setLauncher(current as LauncherState);
     } catch { /* Launcher state is optional. */ }
@@ -99,11 +128,11 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
   const toggle = async (enabled: boolean) => {
     try {
       if (!api?.set_multi_instance_enabled) { setMessage(t("API bridge is not ready yet — wait a second and try again.")); return; }
-      const result = await api.set_multi_instance_enabled(enabled);
+      const result = await api.set_multi_instance_enabled(enabled, profilesMode ? "open_profiles" : "main_background");
       if (!result?.success) { setMessage(result?.error || t("Failed to toggle mode.")); return; }
       setState((prev) => ({ ...prev, enabled }));
       await refreshConfig();
-      setMessage(enabled ? t("Mode enabled. The full detector runs on the main window; secondary windows get Anti-AFK and alerts while the macro is active.") : t("Mode disabled. Normal single-window macro is available again."));
+      setMessage(enabled ? t(profilesMode ? "Open window profiles" : "Mode enabled. The full detector runs on the main window; secondary windows get Anti-AFK and alerts while the macro is active.") : t("Mode disabled. Normal single-window macro is available again."));
       await refresh();
     } catch (error) {
       setMessage(t("Toggle failed") + ": " + String(error));
@@ -211,9 +240,16 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
     });
   };
   const instanceFor = (pid: number) => state.instances?.find((i) => i.pid === pid);
+  const knownProfileIds = new Set(profiles.filter(p => !p.is_main).map(p => p.user_id));
+  const priority: string[] = Array.isArray(config?.open_profile_priority)
+    ? (config.open_profile_priority as string[]).filter(id => knownProfileIds.has(id)) : [];
   const accounts = launcher.accounts || [];
   const runningAccounts = new Set(launcher.running_accounts || []);
   const accountSetupActive = startingLogin || launcher.login_active;
+  if (editingProfile) return <main className="multi-page">
+    <ProfileEditor profile={profiles.find(p => p.user_id === editingProfile.user_id) || editingProfile}
+      onClose={() => setEditingProfile(null)} onUpdated={refresh} />
+  </main>;
   return <main className="multi-page">
     <div className="page-header">
       <h2>{t("Multiple-Instances")}</h2>
@@ -228,22 +264,31 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
               <path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M3 11h14" />
             </svg>
           </div>
-          <div><h3>{t("Main + background windows")}</h3>
+          <div><h3>{t(profilesMode ? "Open window profiles" : "Main + background windows")}</h3>
             <p>{state.window_count} {t("Roblox windows detected")}</p></div>
         </div>
         <span className={`multi-status ${state.enabled ? "is-on" : "is-off"}`}>
           <span className="status-dot" aria-hidden="true" />{state.enabled ? t("Enabled") : t("Disabled")}
         </span>
       </div>
-      <div className="multi-roles">
+      <div className="alert-config-row"><label><span>{t("Operating mode")}</span>
+        <select value={profilesMode ? "open_profiles" : "main_background"} disabled={state.enabled}
+          onChange={e => updateConfig("multi_instance_mode", e.target.value)}>
+          <option value="main_background">{t("Main + background windows")}</option>
+          <option value="open_profiles">{t("Open window profiles")} · {t("Experimental")}</option>
+        </select></label></div>
+      {profilesMode && <div className="multi-experiment">
+        <strong>{t("Experimental")}</strong><span>{t("Open window profiles are currently being tested.")}</span>
+      </div>}
+      {profilesMode ? <p className="muted">{t("Main keeps its current settings. Up to two extra profiles run their selected tasks. Other windows receive only Anti-AFK. Saved accounts can be relaunched after a disconnect.")}</p> :       <div className="multi-roles">
         <div><strong>{t("Main window")}</strong><span>{t("All macro routines run here.")}</span></div>
         <div><strong>{t("Background windows")}</strong><span>{t("Anti-AFK and optional alerts while the macro runs.")}</span></div>
-      </div>
+      </div>}
       <ToggleSwitch label={t("Enable multi-instance mode")} description={t("Allow EndSol to manage more than one Roblox window.")} checked={state.enabled} onChange={toggle} />
       {message && <p className="multi-feedback" role="status">{message}</p>}
     </section>
     <div className="multi-notice"><strong>{t("Important")}</strong><span>{state.warning || t("Saved sessions are encrypted with Windows DPAPI and stay on this PC. EndSol uses them with Roblox authentication.")}</span></div>
-    <div className="multi-grid">
+    <div className={"multi-grid" + (profilesMode ? " multi-grid-full" : "")}>
       <div className="card">
         <div className="card-header">
           <div className="card-icon">👥</div>
@@ -260,9 +305,10 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
         </div>
         {launcher.login_status && !launcher.login_active && <p className="form-hint">{t(launcher.login_status)}{launcher.login_username ? ` @${launcher.login_username}` : ""}</p>}
         {state.enabled && <p className="muted">{t("Launches join the private server link from the Webhook page. Without it the client opens at the home screen.")}</p>}
+        {profilesMode && <p className="muted">{t("With Auto Reconnect enabled, selected saved accounts use Launch with their server settings. Accounts without a saved session wait for you to return them.")}</p>}
         {launcher.last_launched && <p className="form-hint">{t("Last launch")}: {launcher.last_launched}</p>}
       </div>
-      {state.enabled && <div className="card">
+      {state.enabled && !profilesMode && <div className="card">
         <div className="card-header">
           <div className="card-icon">🔍</div>
           <div>
@@ -302,8 +348,80 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
         })}</div> : <div className="empty-state">{t("No Roblox windows detected. Launch an instance above or start Roblox manually.")}</div>}
       </div>}
     </div>
-    {active && <AccountActivity accounts={accounts} />}
-    {state.enabled && <details className="card multi-advanced">
+    {active && !profilesMode && <AccountActivity accounts={accounts} />}
+    {(profilesMode || profiles.some(p => p.saved)) && <section className="card profile-panel">
+      <div className="card-header">
+        <div className="card-icon" aria-hidden="true">@</div>
+        <div><h3>{t("Account profiles")}</h3>
+          <p>{t("Set up each account separately. Saved profiles stay here when Roblox closes. Your main account uses the regular macro settings.")}</p>
+        </div>
+      </div>
+      <div className="profile-guide">
+        <div><b>{t("1. Choose accounts")}</b><span>{t("Give up to two extra accounts priority. At Start, only verified open windows are selected; you can change priority without deleting saved profiles.")}</span></div>
+        <div><b>{t("2. Set calibration")}</b><span>{t("Apply a matching preset or copy the main calibration if the windows match.")}</span></div>
+        <div><b>{t("3. Choose activities")}</b><span>{t("Select the tasks, then place the character near the chosen activity. Stop the cycle to edit.")}</span></div>
+      </div>
+      <div className="profile-list-heading">
+        <span>{profiles.length} {t("Account profiles")}</span>
+        <span>{priority.length}/2 {t("Priority accounts")}</span>
+      </div>
+      {!profiles.length && <p className="empty-state">{t("No saved profiles or verified windows yet.")}</p>}
+      <div className="profile-list">
+      {profiles.map(p => {
+        const main = p.is_main ?? (p.username.toLowerCase() === String(config?.roblox_username || "").toLowerCase());
+        const preferred = priority.includes(p.user_id);
+        const status = main ? "Main window" : p.status?.state || (p.missing ? "Waiting for Roblox" : p.calibrated ? "Ready" : "Needs profile calibration");
+        const activeTasks = profileTaskGroups.flatMap(group => group.tasks).filter(([id]) => profileTaskEnabled(p,id));
+        return <article key={p.user_id} className={"profile-card" + (main ? " profile-main" : "")}>
+          <div className="profile-heading">
+            <div className="profile-identity">
+              <span className="profile-avatar" aria-hidden="true">@</span>
+              <div><h4>{p.username}</h4>
+                <span className="profile-status">{t(main ? "Main window" : "Secondary account")}</span>
+              </div>
+            </div>
+            <div className="profile-badges">
+              {!main && <span className={"profile-badge" + (status === "Needs profile calibration" ? " needs-calibration" : "")}>{t(status)}</span>}
+              {!main && p.missing && <span className="profile-badge">{t("Offline")}</span>}
+              {!main && p.saved && <span className="profile-badge">{t("Saved profile")}</span>}
+              {!main && !p.calibrated && status !== "Needs profile calibration" && <span className="profile-badge needs-calibration">{t("Needs profile calibration")}</span>}
+              {!main && preferred && <span className="profile-badge preferred">{t("Priority")}</span>}
+              {!main && isMacroRunning && p.selected && <span className="profile-badge preferred">{t("Selected for this cycle")}</span>}
+            </div>
+          </div>
+          {main ? <p className="profile-main-note">{t("Uses the main macro settings and calibrations.")}</p> : <>
+            <div className="profile-overview">
+              <ToggleSwitch label={t("Prefer on next Start")} description={t("Give this account priority in the next cycle.")}
+                checked={preferred} disabled={!preferred && priority.length >= 2}
+                onChange={value => updateConfig("open_profile_priority",value ? [...priority,p.user_id] : priority.filter(i => i !== p.user_id))}/>
+              <div className="profile-stat"><span>{t("Fish caught")}</span><strong>{p.totals?.fishing ?? 0}</strong></div>
+              <div className="profile-stat"><span>{t("Craft attempts")}</span><strong>{p.totals?.craft ?? 0}</strong></div>
+            </div>
+            <div className="profile-task-summary">
+              <span>{t("Enabled activities")}: <b>{activeTasks.length}</b></span>
+              <div className="profile-chips">{activeTasks.length ? activeTasks.map(([id,label])=><span key={id}>{t(label)}</span>) : <span className="profile-no-tasks">{t("No activities selected")}</span>}</div>
+            </div>
+            <div className="profile-editor-actions">
+              <button className="btn btn-accent" type="button" onClick={() => setEditingProfile(p)}>
+                {t(isMacroRunning ? "View profile settings" : "Edit profile settings")}
+              </button>
+              {isMacroRunning && <span className="form-hint">{t("Stop the cycle to edit a profile.")}</span>}
+            </div>
+          </>}
+        </article>;
+      })}
+      </div>
+      <details className="multi-advanced profile-global-alerts"><summary>{t("Alerts from other windows")}</summary>
+        <p className="muted">{t("Biome and aura detection continue while accounts wait for their turn.")}</p>
+        <ToggleSwitch label={t("Instance alerts")} checked={config?.open_profiles_alerts !== false} onChange={value=>updateConfig("open_profiles_alerts",value)}/>
+        <ToggleSwitch label={t("Rare biomes only")} checked={config?.open_profiles_rare_biomes_only !== false} onChange={value=>updateConfig("open_profiles_rare_biomes_only",value)}/>
+        <ToggleSwitch label={t("Aura alerts")} checked={config?.open_profiles_aura_alerts !== false} onChange={value=>updateConfig("open_profiles_aura_alerts",value)}/>
+        <div className="alert-config-row"><label><span>{t("Aura rarity threshold")}</span><input type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1}
+          key={String(config?.open_profiles_aura_min_rarity ?? 99000001)} defaultValue={Number(config?.open_profiles_aura_min_rarity ?? 99000001)} onBlur={e=>{const n=e.currentTarget.valueAsNumber;if(Number.isSafeInteger(n)&&n>=0)updateConfig("open_profiles_aura_min_rarity",n);else e.currentTarget.value=String(config?.open_profiles_aura_min_rarity??99000001);}}/></label></div>
+      </details>
+      {message && <p className="multi-feedback" role="status">{message}</p>}
+    </section>}
+    {state.enabled && !profilesMode && <details className="card multi-advanced">
       <summary>{t("Advanced settings")}</summary>
       <p className="muted">{t("Locks")}: {launcher.mutex_held ? "✓ " + t("Roblox singleton lock active") : (launcher.mutex_note || "—")} · {launcher.cookie_lock_held ? "✓ " + t("cookie file locked") : (launcher.cookie_lock_note || "—")}</p>
       <div className="card">

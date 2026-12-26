@@ -1,0 +1,167 @@
+.sim-fx {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 80;
+}
+.sim-fx-glitch-static, .sim-fx-glitch-squares, .sim-dream-glow, .sim-cyber-grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sim-fx-glitch-static > i {
+  position: absolute;
+  opacity: .48;
+  box-shadow: 0 0 4px currentColor;
+}
+.sim-fx[data-quality="full"] .sim-fx-glitch-static { opacity: .35; }
+
+.sim-dream-glow {
+  background:
+    radial-gradient(50% 44% at 12% 18%, #d764f336, transparent 70%),
+    radial-gradient(46% 52% at 87% 76%, #9962f33b, transparent 74%),
+    radial-gradient(40% 36% at 66% 6%, #f5bbeb25, transparent 75%);
+}
+.sim-dream-particle {
+  position: absolute;
+  left: var(--fx-x);
+  top: var(--fx-y);
+  width: var(--fx-size);
+  height: var(--fx-size);
+  border-radius: 50%;
+  background: #e9c3ff;
+  opacity: .77;
+  box-shadow: 0 0 6px 2px #c085ff83, 0 0 15px #cb75ff80;
+}
+.sim-dream-spark {
+  border-radius: 0;
+  background: #fff3ff;
+  clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+  filter: drop-shadow(0 0 4px #d695ff);
+}
+.sim-fx[data-quality="full"] .sim-dream-particle {
+  animation: simDreamDrift var(--fx-time) ease-in-out var(--fx-delay) infinite alternate;
+}
+@keyframes simDreamDrift {
+  from { transform: translate(-9px, 12px) scale(.8); opacity: .38; }
+  to { transform: translate(10px, -20px) scale(1.16); opacity: .86; }
+}
+.sim-fx[data-quality="full"] .sim-dream-glow {
+  animation: simDreamGlow 8s ease-in-out infinite alternate;
+}
+@keyframes simDreamGlow {
+  from { opacity: .6; }
+  to { opacity: 1; }
+}
+
+.sim-cyber-grid {
+  background:
+    repeating-linear-gradient(0deg, #51e4ff26 0 1px, transparent 1px 36px),
+    repeating-linear-gradient(90deg, #51e4ff26 0 1px, transparent 1px 36px);
+  mask-image: radial-gradient(ellipse at center, #0006 30%, #000 77%);
+}
+.sim-cyber-beam {
+  position: absolute;
+  inset: 16% 0 auto;
+  height: 40px;
+  background: linear-gradient(0deg, transparent, #13a0c036 82%, #63e3ffa3 96%, transparent);
+  box-shadow: 0 0 10px #25c9ff24;
+}
+.sim-cyber-beam--vertical {
+  inset: 0 auto 0 78%;
+  width: 30px;
+  height: auto;
+  background: linear-gradient(90deg, transparent, #13a0c036 82%, #63e3ffa3 96%, transparent);
+}
+.sim-cyber-node {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #34ddf329;
+  border: 1px solid #68e4ff;
+  box-shadow: 0 0 8px #2ce3ff83;
+}
+.sim-cyber-node::before {
+  content: "";
+  position: absolute;
+  width: 28px;
+  height: 12px;
+  top: -13px;
+  left: 8px;
+  border-bottom: 1px solid #68e4ff8a;
+  border-left: 1px solid #68e4ff8a;
+}
+.sim-fx[data-quality="full"] .sim-cyber-grid {
+  animation: simCyberGrid 2.8s linear infinite;
+}
+.sim-fx[data-quality="full"] .sim-cyber-beam {
+  animation: simCyberScan 4.2s linear infinite;
+}
+.sim-fx[data-quality="full"] .sim-cyber-beam--vertical {
+  animation: simCyberScanVertical 5.8s linear infinite;
+}
+@keyframes simCyberGrid {
+  to { background-position: 36px 36px, 36px 36px; }
+}
+@keyframes simCyberScan {
+  from { top: -40px; }
+  to { top: 100%; }
+}
+@keyframes simCyberScanVertical {
+  from { left: 100%; }
+  to { left: -30px; }
+}
+
+.sim-sing-scene {
+  position: absolute;
+  left: 52%;
+  top: 45%;
+  width: min(42%, 42vmin, 310px);
+  min-width: 90px;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+}
+.sim-sing-core {
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: radial-gradient(circle, #08050938 44%, #19080b48 57%, #ca3d295d 72%, transparent 73%);
+}
+.sim-sing-disk {
+  position: absolute;
+  inset: -9%;
+  border-radius: 50%;
+  background: conic-gradient(from 25deg, #8f182600 4%, #f49743cf 18%, #fff4bcdf 24%, #ec493bf2 33%, #6d27bb28 48%, #9a38d271 60%, #cf4033b0 74%, #ffb955e0 85%, #f8834930 99%);
+  mask-image: radial-gradient(circle, transparent 48%, #000 54%, #000 64%, transparent 74%);
+}
+.sim-sing-wave {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid #feba8c8a;
+  box-shadow: 0 0 12px #f84d3447, inset 0 0 9px #ff74303b;
+  transform: scale(var(--wave-scale));
+  opacity: .68;
+}
+.sim-fx[data-quality="full"] .sim-sing-disk {
+  animation: simSingOrbit 8s linear infinite;
+}
+.sim-fx[data-quality="full"] .sim-sing-wave {
+  animation: simSingPulse 5.4s ease-out var(--fx-delay) infinite;
+}
+@keyframes simSingOrbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes simSingPulse {
+  0% { transform: scale(1.1); opacity: .05; }
+  24% { opacity: .8; }
+  100% { transform: scale(2.35); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sim-fx, .sim-fx *, .sim-fx *::before, .sim-fx *::after { animation: none !important; }
+  .sim-fx-glitch-squares { display: none; }
+  .sim-fx[data-quality="full"] .sim-fx-glitch-static { opacity: 1; }
+}
+

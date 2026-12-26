@@ -32,9 +32,17 @@ interface ConfigContextType {
     lastStartTime: number | null; // Start time of current run
     biomeColors: BiomeColorMap;
     biomeCatalog: BiomeCatalog;
+    profileAccount?: string;
+    profileKeys?: ReadonlySet<string>;
+    profileSaving?: boolean;
+    profileSaveError?: string;
+    clearProfileSaveError?: () => void;
+    profileMarking?: string;
+    profileMarkMessage?: string;
+    markProfileCalibration?: (key: string) => Promise<void>;
 }
 
-const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
+export const ConfigContext = createContext<ConfigContextType | undefined>(undefined);
 
 export function ConfigProvider({ children }: { children: ReactNode }) {
     const [config, setConfigState] = useState<AppConfig | null>(null);

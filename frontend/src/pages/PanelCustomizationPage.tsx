@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useConfig } from "../contexts/ConfigContext";
 import { useT } from "../i18n";
+import ToggleSwitch from "../components/ToggleSwitch";
+import { normalizePanelSoundVolume } from "../utils/panelSounds";
 import { navItems } from "../data/navigation";
 import { isLinuxDesktop } from "../utils/desktop";
 import { DEFAULT_THEME, fontFamily, localPalette, readTheme, secureAddress, themeBackground, type ThemeData } from "../utils/panelTheme";
@@ -43,7 +45,7 @@ const COLOR_META: Record<string, { label: string; hint?: string }> = {
   "--bg-animation": { label: "Background animation (advanced)", hint: "CSS animation value" },
 };
 
-const sections = ["Colors", "Tabs", "Background", "Fonts", "Advanced"];
+const sections = ["Colors", "Tabs", "Background", "Fonts", "Sounds", "Advanced"];
 const colorGroups: { label: string; keys: string[] }[] = [
   { label: "Accent & highlights", keys: ["--accent", "--accent-dim", "--accent-glow", "--ambient-glow", "--border-accent", "--corner-color", "--shadow-glow"] },
   { label: "Backgrounds", keys: ["--bg-root", "--bg-sidebar", "--bg-main", "--bg-card", "--bg-card-hover", "--bg-input", "--bg-input-focus"] },
@@ -124,6 +126,32 @@ function checkStyle(name: string) {
     }
     if (name.startsWith("--shadow-")) return (value: string) => CSS.supports("box-shadow", value);
     return isColor;
+}
+
+function SoundVolume({ value, onSave }: { value: number; onSave: (value: number) => void }) {
+    const t = useT();
+    const [draft, setDraft] = useState(value);
+    const input = useRef<HTMLInputElement>(null);
+    useEffect(() => { setDraft(value); }, [value]);
+    useEffect(() => {
+        const element = input.current;
+        if (!element) return;
+        const commit = () => {
+            const next = Number(element.value);
+            if (next !== value) onSave(next);
+        };
+        element.addEventListener("change", commit);
+        return () => element.removeEventListener("change", commit);
+    }, [value, onSave]);
+    return <label className="toggle-row">
+        <span className="toggle-label">
+            <span className="label-text">{t("Panel sound volume")}</span>
+            <span className="label-desc">{t("Independent of music player volume.")}</span>
+        </span>
+        <input ref={input} type="range" min={0} max={100} step={1} value={draft}
+            aria-label={t("Panel sound volume")} onChange={e => setDraft(Number(e.target.value))} />
+        <span>{draft}%</span>
+    </label>;
 }
 
 const safeUrl = (v: string) => !v || !!secureAddress(v);
@@ -324,6 +352,18 @@ export default function PanelCustomizationPage({ active = true }: { active?: boo
                 <Field label={t("Version label")} value={theme.custom_macro_version} limit={32} placeholder={t("Auto (app version)")}
                     onEdit={value => void edit({ custom_macro_version: value })} />
             </div>
+        </section>}
+
+        {section === "Sounds" && <section className="card">
+            <h3>{t("Panel sounds")}</h3>
+            <ToggleSwitch id="panel-sounds-enabled" label={t("Enable panel sounds")}
+                description={t("Quiet feedback for buttons, settings and manual Start / Stop.")}
+                checked={config.panel_sounds_enabled === true}
+                onChange={value => void saveConfig({ ...config, panel_sounds_enabled: value })} />
+            <SoundVolume value={normalizePanelSoundVolume(config.panel_sound_volume)}
+                onSave={value => void saveConfig({ ...config, panel_sound_volume: value })} />
+            <button type="button" className="btn btn-secondary" data-ui-sound="confirm"
+                disabled={config.panel_sounds_enabled !== true}>{t("Preview sound")}</button>
         </section>}
 
         {section === "Advanced" && <section className="card">

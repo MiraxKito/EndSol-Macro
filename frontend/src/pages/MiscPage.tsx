@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useConfig } from "../contexts/ConfigContext";
 import { isTrackedBiome } from "../data/biomes";
+import { BIOME_SELECTOR_DRIVES, BIOME_SELECTOR_VISIBLE } from "../data/biomeSelector";
 import { isLinuxDesktop } from "../utils/desktop";
 import { useT } from "../i18n";
 
@@ -77,8 +78,12 @@ const GAME_BIOMES = [
 ] as const;
 
 export default function MiscPage({ active = true }: { active?: boolean } = {}) {
-  const { config, saveCalibration, saveConfig, error, biomeCatalog } = useConfig();
+  const { config, saveCalibration, saveConfig, error, biomeCatalog, profileAccount } = useConfig();
   const t = useT();
+  const savedBsDuration = String(config?.bs_duration ?? "60");
+  const [bsDuration, setBsDuration] = useState(savedBsDuration);
+  useEffect(() => { setBsDuration(savedBsDuration); }, [savedBsDuration]);
+  const validBsDuration = /^\d+$/.test(bsDuration) && Number.isSafeInteger(Number(bsDuration)) && Number(bsDuration) >= 60 && Number(bsDuration) <= 1440;
   const savedWait = String(config?.reconnect_game_wait_seconds ?? 360);
   const [gameWait, setGameWait] = useState(savedWait);
   useEffect(() => { setGameWait(savedWait); }, [savedWait]);
@@ -158,6 +163,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
   };
 
   const startOCRCalibration = async () => {
+    if (profileAccount) return;
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -172,6 +178,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
   };
 
   const startReconnectCalibration = async () => {
+    if (profileAccount) return;
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -188,6 +195,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
   const startEdenContractCalibration = async (
     target: "eden_contract" | "eden_contract_extra1" | "eden_contract_extra2" = "eden_contract",
   ) => {
+    if (profileAccount) return;
     const calibrationKey =
       target === "eden_contract" ? "eden_contract_button" : `${target}_button`;
     try {
@@ -203,6 +211,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
     }
   };
   const startAutorollRegionCalibration = async () => {
+    if (profileAccount) return;
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -217,6 +226,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
   };
 
   const startAutorollButtonCalibration = async () => {
+    if (profileAccount) return;
     try {
       if (window.pywebview?.api) {
         await window.pywebview.api.create_calibration_window(
@@ -234,7 +244,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
     <>
       <div className="page-header">
         <h2>Automated Actions</h2>
-        <p>General automation, recovery, screenshot, and quest settings</p>
+        <p>{profileAccount ? t("Use this account's Macro Calibrations page to edit points. Live tests and screen marking stay in the main panel.") : "General automation, recovery, screenshot, and quest settings"}</p>
       </div>
 
       <div
@@ -305,7 +315,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
           <div className="card-icon">📦</div>
           <div>
             <h3>Item Usage</h3>
-            <p>Configure BR, SC, reconnect, and OCR safeguards</p>
+            <p>{BIOME_SELECTOR_VISIBLE ? "Configure BR, SC, BS, reconnect, and OCR safeguards" : "Configure BR, SC, reconnect, and OCR safeguards"}</p>
           </div>
         </div>
 
@@ -328,7 +338,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
             <button
               className="btn btn-accent"
               style={{ fontSize: "11px", padding: "6px 12px" }}
-              onClick={startOCRCalibration}
+              disabled={!!profileAccount} onClick={startOCRCalibration}
             >
               OCR Calibration
             </button>
@@ -378,7 +388,40 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
           </div>
         )}
 
-        {(config.biome_randomizer || config.strange_controller) && (
+        {BIOME_SELECTOR_VISIBLE && <ToggleSwitch
+          label={t("Biome Selector (BS)")}
+          description={t("Use the configured Drive to select its biome.")}
+          checked={config.biome_selector === true}
+          onChange={value => updateConfig("biome_selector", value)}
+        />}
+        {BIOME_SELECTOR_VISIBLE && (config.biome_selector || config.fishing_use_bs_every_x_fish) && (
+          <div className="duration-input" style={{ display: "grid", gap: 8, marginBottom: 8 }}>
+            <label className="form-label" htmlFor="bs-drive">{t("Biome Selector Drive")}</label>
+            <select id="bs-drive" className="form-input" value={config.bs_drive ?? ""}
+              onChange={event => updateConfig("bs_drive", event.target.value)}>
+              <option value="">{t("Select a Drive")}</option>
+              {Object.entries(BIOME_SELECTOR_DRIVES).map(([drive, biome]) => (
+                <option key={drive} value={drive}>{drive} ({biome})</option>
+              ))}
+            </select>
+            <label className="form-label" htmlFor="bs-duration">{t("Usage Duration (minutes):")}</label>
+            <input id="bs-duration" className="form-input" inputMode="numeric"
+              value={bsDuration} aria-invalid={!validBsDuration} aria-describedby="bs-duration-hint"
+              style={{ width: "90px" }} onChange={event => setBsDuration(event.target.value)}
+              onBlur={() => {
+                if (validBsDuration && bsDuration !== savedBsDuration) updateConfig("bs_duration", String(Number(bsDuration)));
+                else setBsDuration(savedBsDuration);
+              }}
+              onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} />
+            <p id="bs-duration-hint" className="form-hint" role={validBsDuration ? undefined : "alert"}>
+              {t(validBsDuration ? "Personal cooldown: minimum 60 minutes. Shared cooldown: 20 minutes."
+                  : "Enter a whole number from 60 to 1440 minutes. Your previous value is still saved.")}
+            </p>
+            {!config.bs_drive && <p className="form-hint">{t("Choose a Drive before using Biome Selector.")}</p>}
+          </div>
+        )}
+
+        {(config.biome_randomizer || config.strange_controller || (BIOME_SELECTOR_VISIBLE && (config.biome_selector || config.fishing_use_bs_every_x_fish))) && (
           <div
             style={{
               marginTop: "12px",
@@ -400,7 +443,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 color: "var(--text-secondary)",
               }}
             >
-              Do NOT use BR/SC during these biomes:
+              {BIOME_SELECTOR_VISIBLE ? "Do NOT use BR/SC/BS during these biomes:" : "Do NOT use BR/SC during these biomes:"}
             </label>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
               {gameBiomes.map((biome) => {
@@ -492,15 +535,14 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 letterSpacing: "0.02em",
               }}
             >
-              Note: GLITCHED, DREAMSPACE, CYBERSPACE are always blocked when
-              using br/sc :aga:
+              {BIOME_SELECTOR_VISIBLE ? "Note: GLITCHED, DREAMSPACE, CYBERSPACE are always blocked for BR/SC/BS." : "Note: GLITCHED, DREAMSPACE, CYBERSPACE are always blocked for BR/SC."}
             </span>
           </div>
         )}
 
         <ToggleSwitch
-          label="Auto reconnect to your PS (experimental)"
-          description="When Roblox disconnects, relaunch and rejoin using your private server link."
+          label={profileAccount ? t("Auto Reconnect") : "Auto reconnect to your PS (experimental)"}
+          description={profileAccount ? t("Reconnect this account through its saved launcher and server settings.") : "When Roblox disconnects, relaunch and rejoin using your private server link."}
           checked={config.auto_reconnect || false}
           onChange={(value) => updateConfig("auto_reconnect", value)}
         />
@@ -530,7 +572,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
               className="form-hint"
               style={{ marginTop: "6px", marginBottom: "8px" }}
             >
-              {t("Private server code links and Roblox share links work here. Calibrate Start on the game's landing screen after opening Roblox in the same mode you will use for reconnect.")}
+              {t(profileAccount ? "Server settings are managed in the account launcher. Calibrate Start for this profile." : "Private server code links and Roblox share links work here. Calibrate Start on the game's landing screen after opening Roblox in the same mode you will use for reconnect.")}
             </div>
             <div
               style={{
@@ -544,7 +586,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 className="btn btn-accent"
                 style={{ fontSize: "11px", padding: "6px 12px" }}
                 id="reconnect-calibration"
-                onClick={startReconnectCalibration}
+                disabled={!!profileAccount} onClick={startReconnectCalibration}
               >
                 Join Button in Sol&apos;s RNG Calibration
               </button>
@@ -608,7 +650,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 <button
                   className="btn"
                   style={{ fontSize: "11px", padding: "6px 12px" }}
-                  onClick={startAutorollRegionCalibration}
+                  disabled={!!profileAccount} onClick={startAutorollRegionCalibration}
                 >
                   Auto-roll status OCR region (calibration)
                 </button>
@@ -620,7 +662,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 <button
                   className="btn"
                   style={{ fontSize: "11px", padding: "6px 12px" }}
-                  onClick={startAutorollButtonCalibration}
+                  disabled={!!profileAccount} onClick={startAutorollButtonCalibration}
                 >
                   Auto-roll toggle button (calibration)
                 </button>
@@ -793,7 +835,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 <button
                   className="btn btn-accent"
                   style={{ fontSize: "11px", padding: "6px 12px" }}
-                  onClick={() => startEdenContractCalibration()}
+                  disabled={!!profileAccount} onClick={() => startEdenContractCalibration()}
                 >
                   Eden Contract button (calibration)
                 </button>
@@ -813,7 +855,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 <button
                   className="btn"
                   style={{ fontSize: "11px", padding: "6px 12px" }}
-                  onClick={() => startEdenContractCalibration("eden_contract_extra1")}
+                  disabled={!!profileAccount} onClick={() => startEdenContractCalibration("eden_contract_extra1")}
                 >
                   Extra point 1 (optional)
                 </button>
@@ -840,7 +882,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
                 <button
                   className="btn"
                   style={{ fontSize: "11px", padding: "6px 12px" }}
-                  onClick={() => startEdenContractCalibration("eden_contract_extra2")}
+                  disabled={!!profileAccount} onClick={() => startEdenContractCalibration("eden_contract_extra2")}
                 >
                   Extra point 2 (optional)
                 </button>
@@ -967,6 +1009,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
         </div>
       </div>
 
+      {!profileAccount && <>
       <div className="card">
         <div className="card-header">
           <div className="card-icon">🎬</div>
@@ -1036,6 +1079,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
         />
       </div>
 
+      </>}
       <div className="card">
         <div className="card-header">
           <div className="card-icon">📸</div>
@@ -1121,11 +1165,11 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
 
       {/* ── MEMORY MATCH ─────────────────────────────────────────────── */}
       <div className="card">
-        <div className="card-header"><div className="card-icon">🧠</div><div style={{ flex: 1 }}><h3>Memory Match (Experimental)</h3><p>Detect the 5×4 board, solve pairs, and stop safely when the board is gone. Working end-to-end, but it can still miss a pair or two — some items may not be recognized yet.</p></div></div>
+        <div className="card-header"><div className="card-icon">🧠</div><div style={{ flex: 1 }}><h3>Memory Match</h3><p>Detect the 5×4 board and solve pairs using item artwork and quantity.</p></div></div>
         <div style={{ padding: "0 20px 16px", display: "grid", gap: "10px" }}>
           <ToggleSwitch label="Enable Memory Match" description="Opens the board on cooldown and solves pairs from a full tile memory." checked={config?.memory_match_enabled ?? false} onChange={(value) => updateConfig("memory_match_enabled", value)} />
           {(config?.memory_match_enabled ?? false) && <>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          {!profileAccount && <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <button
               className="btn"
               onClick={async () => {
@@ -1143,7 +1187,7 @@ export default function MiscPage({ active = true }: { active?: boolean } = {}) {
               ▶ Run now (test)
             </button>
             <span className="form-hint" style={{ margin: 0 }}>Requires the macro to be running.</span>
-          </div>
+          </div>}
           {mmMsg && (
             <p className="form-hint" style={{ margin: 0, color: mmOk ? "#22c55e" : "#f87171" }}>
               {mmMsg}

@@ -11,8 +11,16 @@ interface PyWebViewApi {
   save_config_patch(changes: Record<string, unknown>, before?: Record<string, unknown>): Promise<{ success: boolean }>;
   get_developer_notice_seen?(): Promise<boolean>;
   dismiss_developer_notice?(): Promise<boolean>;
+  open_profiles_view(): Promise<{profiles: {user_id:string; username:string; saved?:boolean; missing?:boolean; is_main?:boolean; fishing:boolean; craft:boolean; extra?:Record<string,boolean>; cadence?:Record<string,number>; options?:Record<string,string|boolean>; route:boolean; totals?:{fishing:number;craft:number}; calibrated:boolean; selected:boolean; status?: {state?:string; fishing_count?:number; craft_count?:number}}[]}>;
+  open_profile_preset(id:string, preset:unknown): Promise<{success:boolean;error?:string}>;
+  open_profile_edit(id:string, task:string, value:boolean|number|string|null): Promise<{success:boolean;error?:string}>;
+  open_profile_config(id:string): Promise<import("../data/profileSettings").ProfileResponse>;
+  open_profile_save_config(id:string, changes:Record<string,unknown>): Promise<import("../data/profileSettings").ProfileResponse>;
+  open_profile_delete(id:string): Promise<{success:boolean;error?:string}>;
+  open_profile_mark_calibration(id:string, key:string): Promise<{success:boolean;error?:string}>;
+
   get_multi_instance_state(): Promise<Record<string, unknown>>;
-  set_multi_instance_enabled(enabled: boolean): Promise<{ success: boolean; error?: string }>;
+  set_multi_instance_enabled(enabled: boolean, expectedMode?:string): Promise<{ success: boolean; error?: string }>;
   set_multi_instance_main(pid: number): Promise<{ success: boolean; main_pid?: number; error?: string }>;
   get_biome_data(): Promise<Record<string, string>>;
   get_biome_catalog(): Promise<import("../data/biomes").BiomeCatalog>;

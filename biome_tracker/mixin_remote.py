@@ -15,6 +15,8 @@ from .base_support import *
 
 REMOTE_LOG_DEFAULT_LINES = 30
 SHUTDOWN_GRACE_SECONDS = 20
+DAILY_QUEST_SELECT_DELAY = 2.5
+DAILY_QUEST_REROLL_DELAY = 2.5
 
 class RemoteMixin:
     # Live state for the panel: True while the Discord gateway is connected.
@@ -44,6 +46,17 @@ class RemoteMixin:
         "daily_checkin": ("collect_daily_event_checkin", "Daily Check-In - collect the daily reward"),
         "jake": ("enable_jake_craft", "Auto Jake Craft - run the configured workshop routine"),
         "low_graphics": ("min_graphics_on_reconnect", "Minimum graphics after reconnect"),
+        "merchant_teleporter": ("merchant_teleporter", "Use the Merchant Teleporter and buy the selected items"),
+        "merchant_chat": ("merchant_ocr", "Check chat for merchants without buying"),
+        "jester_exchange": ("enable_jester_exchange", "Exchange the selected items after shopping at Jester"),
+        "fish_sell": ("fishing_enable_selling", "Sell fish at the configured catch count"),
+        "fish_teleporter": ("fishing_use_merchant_every_x_fish", "Visit a merchant between catches instead of checking chat"),
+        "fish_merchant_chat": ("fishing_use_merchant_ocr_every_x_fish", "Check chat between catches instead of visiting a merchant"),
+        "fish_br_sc": ("fishing_use_br_sc_every_x_fish", "Use BR/SC between catches"),
+        "eden": ("eden_detection", "Check chat for Eden"),
+        "eden_contract": ("auto_eden_contract", "Use the configured Eden contract"),
+        "daily_claim": ("auto_claim_daily_quests", "Claim daily quest rewards"),
+        "scheduled_app_restart": ("scheduled_app_restart_enabled", "Restart EndSol on schedule without closing Roblox"),
     }
     REMOTE_POP_BIOMES = {
         "autopop_glitched": "GLITCHED", "autopop_cyberspace": "CYBERSPACE", "autopop_dreamspace": "DREAMSPACE",
@@ -55,6 +68,12 @@ class RemoteMixin:
         "idle_timeout": ("auto_start_idle_minutes", "Idle timeout (minutes)", 1, 1440, 0),
         "fishing_speed": ("fishing_playback_multiplier", "Fishing path multiplier", 1, 2, 2),
         "rejoin_interval": ("scheduled_rejoin_minutes", "Scheduled rejoin interval (minutes)", 30, 720, 0),
+        "app_restart_hours": ("scheduled_app_restart_hours", "Time between EndSol restarts (hours)", 1, 168, 0),
+        "fish_sell_after": ("fishing_sell_after_x_fish", "Catches before selling", 1, 100000, 0),
+        "fish_sell_count": ("fishing_sell_how_many_fish", "Fish selections per sale visit", 1, 100000, 0),
+        "fish_teleporter_every": ("fishing_merchant_every_x_fish", "Catches between merchant visits", 1, 100000, 0),
+        "fish_chat_every": ("fishing_merchant_ocr_every_x_fish_amt", "Catches between merchant chat checks", 1, 100000, 0),
+        "fish_br_sc_every": ("fishing_br_sc_every_x_fish", "Catches between BR/SC uses", 1, 100000, 0),
     }
 
     def remote_settings_help(self) -> str:
@@ -74,12 +93,14 @@ class RemoteMixin:
         if value is None:
             return key, self.config.get(key, DEFAULT_CONFIG[key])
         raw = str(value).strip()
-        pattern = r"[0-9]{1,4}(?:\.[0-9]{1,2})?" if digits else r"[0-9]{1,4}"
+        pattern = r"[0-9]{1,4}(?:\.[0-9]{1,2})?" if digits else rf"[0-9]{{1,{max(4, len(str(high)))}}}"
         if len(raw) > 8 or not re.fullmatch(pattern, raw):
             raise ValueError(f"{label} must be a {'number (up to two decimals)' if digits else 'whole number'} from {low} to {high}.")
         amount = float(raw) if digits else int(raw)
         if not low <= amount <= high:
             raise ValueError(f"{label} must be from {low} to {high}.")
+        if key.startswith("fishing_") and isinstance(DEFAULT_CONFIG.get(key), str):
+            amount = str(amount)
         return key, amount
 
     def _save_remote_changes(self, changes):
@@ -164,6 +185,15 @@ class RemoteMixin:
         if key == "fishing_failsafe_rejoin" and new and not self.config.get("auto_reconnect"):
             return False, "Enable Auto Reconnect before enabling Fishing Failsafe."
         changes = {key: new}
+        if new and wanted in ("merchant_chat", "merchant_teleporter"):
+            other = "merchant_chat" if wanted == "merchant_teleporter" else "merchant_teleporter"
+            other_key = self.REMOTE_TOGGLE_FEATURES[other][0]
+            if self.config.get(other_key):
+                return False, f"Turn off {other} first with /toggle."
+            changes[other_key] = False
+        if new and wanted in ("fish_teleporter", "fish_merchant_chat"):
+            other = "fish_teleporter" if wanted == "fish_merchant_chat" else "fish_merchant_chat"
+            changes[self.REMOTE_TOGGLE_FEATURES[other][0]] = False
         if biome:
             settings = self.config.get("auto_pop_biomes")
             settings = dict(settings) if isinstance(settings, dict) else {}
@@ -1002,6 +1032,11 @@ class RemoteMixin:
                         break
                     attempt += 1
                     self._remote_bot_running = False
+                    # A failed login can leave an aiohttp session open before the gateway exists.
+                    try:
+                        loop.run_until_complete(asyncio.wait_for(bot.close(), timeout=3))
+                    except Exception:
+                        pass
                     wait = min(60, 10 * attempt)
                     self.append_log(f"[Remote] Connection lost ({type(error).__name__}). Retrying in {wait}s.")
                     stop_event.wait(wait)
@@ -1272,27 +1307,13 @@ class RemoteMixin:
             return False, "Choose quest 1, 2 or 3."
         return self._daily_quest_action(int(quest) - 1)
 
-    def _daily_quest_frame(self, hwnd, rect, selection):
-        from .coordinates import capture_roblox_client, get_client_rect_screen
-        from .daily_quests import daily_panel
-
-        if not rect or get_client_rect_screen(hwnd) != rect or not self._remote_input_ready(hwnd):
-            return None, None
-        image = capture_roblox_client(hwnd)
-        if image is None or not self._remote_input_ready(hwnd):
-            return None, None
-        panel = daily_panel(image, rect, self.config, self.extract_text_winocr, selection=selection)
-        if get_client_rect_screen(hwnd) != rect or not self._remote_input_ready(hwnd):
-            return None, None
-        return panel, image
-
     def _daily_quest_action(self, index=None):
-        from .coordinates import get_client_rect_screen
-        from .daily_quests import replaced
+        from .coordinates import capture_roblox_client, get_client_rect_screen
 
-        keys = ["quest_menu", "inventory_close_button", "quest1_button", "quest2_button", "quest3_button"]
+        keys = ["quest_menu", "inventory_close_button"]
         if index is not None:
-            keys.append("quest_reroll_button")
+            keys.extend((f"quest{index+1}_button", "quest_reroll_button"))
+
         def point(key):
             value = self.config.get(key)
             return tuple(value) if isinstance(value, (tuple, list)) else ()
@@ -1308,82 +1329,45 @@ class RemoteMixin:
             return (self._remote_input_ready(hwnd) and rect and get_client_rect_screen(hwnd) == rect
                     and all(point(k) == v for k, v in points.items()))
 
-        def frame(selection=False):
-            return self._daily_quest_frame(hwnd, rect, selection) if ready() else (None, None)
+        def click(key):
+            return ready() and self._remote_click(hwnd, points[key], guard=ready) and ready()
 
-        def wait_list():
-            for _ in range(6):
-                if not ready():
-                    break
-                time.sleep(0.35)
-                view, image = frame(index is not None)
-                if view and view.visible and any(view.rows):
-                    return view, image
-            return None, None
+        def wait(seconds):
+            time.sleep(seconds)
+            return ready()
 
-        view, image = frame(index is not None)
-        if view is None:
-            return False, "Could not read the Daily Quests panel safely."
+        if not ready():
+            return False, "Roblox window changed. No input was sent."
+
         try:
-            if not view.visible:
-                # A failed read of an already open panel must not toggle it closed.
-                time.sleep(0.2)
-                view, image = frame(index is not None)
-                if view is None:
-                    return False, "Could not verify the current game menu."
-                if not view.visible:
-                    if not ready() or not self._remote_click(hwnd, points["quest_menu"]):
-                        return False, "Could not open Daily Quests safely."
-                    opened = True
-                    view, image = wait_list()
-            if not view or not view.visible or not any(view.rows):
-                return False, "Could not confirm a loaded Daily Quests list."
+            if not click("quest_menu"):
+                return False, "Could not open Daily Quests safely."
+            opened = True
+            if not wait(1.0):
+                return False, "The Roblox window or command changed."
+
+            if index is not None:
+                if not click(f"quest{index+1}_button") or not wait(DAILY_QUEST_SELECT_DELAY):
+                    return False, "Quest selection was interrupted."
+
+                if not click("quest_reroll_button"):
+                    return False, "The reroll input was interrupted. No repeat click was sent."
+                if not wait(DAILY_QUEST_REROLL_DELAY):
+                    return False, "Reroll input sent; the window or command changed before the screenshot. No repeat click was sent."
+
+            image = capture_roblox_client(hwnd) if ready() else None
+            try:
+                sent, detail = (self.remote_take_and_send_screenshot(hwnd, daily_quests=True, verified_image=image)
+                                if image is not None and ready() else (False, "Roblox screenshot unavailable."))
+            except Exception:
+                sent, detail = False, "Screenshot unavailable."
             if index is None:
-                return self.remote_take_and_send_screenshot(hwnd, daily_quests=True, verified_image=image)
-
-            title = view.rows[index]
-            if not title or view.rows.count(title) != 1:
-                return False, "The selected quest could not be identified. No reroll sent."
-            if not ready() or not self._remote_click(hwnd, points[f"quest{index+1}_button"]):
-                return False, "Quest selection was interrupted."
-            confirmed = False
-            for _ in range(5):
-                time.sleep(0.3)
-                selected, _ = frame(True)
-                if not selected or not selected.visible or selected.rows != view.rows:
-                    break
-                if selected.reroll and (selected.detail == title or (not selected.detail and not view.reroll)):
-                    confirmed = True
-                    break
-            if not confirmed:
-                return False, "Quest selection or an available reroll could not be confirmed. No reroll sent."
-
-            uncertain = "The selected quest change was not confirmed. No repeat click was sent."
-            if not ready() or not self._remote_click(hwnd, points["quest_reroll_button"]):
-                return False, uncertain
-            changed = ""
-            for _ in range(9):
-                if not ready():
-                    break
-                time.sleep(0.4)
-                after, image = frame()
-                if not replaced(view, after, index):
-                    changed = ""
-                    continue
-                if changed == after.rows[index]:
-                    try:
-                        sent, _ = self.remote_take_and_send_screenshot(hwnd, daily_quests=True, verified_image=image)
-                    except Exception:
-                        sent = False
-                    note = "Updated Daily Quests screenshot queued." if sent else "Screenshot unavailable."
-                    return True, f"Quest {index+1} changed. {note}"
-                changed = after.rows[index]
-            return False, uncertain
+                return sent, detail
+            note = "Daily Quests screenshot queued." if sent else "Screenshot unavailable."
+            return True, f"Quest {index+1} reroll input sent; the replacement was not verified. {note}"
         finally:
             if opened and ready():
-                current, _ = frame()
-                if current and current.visible and ready():
-                    self._remote_click(hwnd, points["inventory_close_button"])
+                click("inventory_close_button")
 
     def _remote_begin_inventory_action(self, *keys):
         if not self._remote_calibration_ready(*keys):
@@ -1408,66 +1392,110 @@ class RemoteMixin:
         except Exception:
             return False
 
-    def _remote_click(self, hwnd, point):
+    def _remote_click(self, hwnd, point, *, guard=None, on_sent=None):
         def still_ready():
-            if not self._remote_input_ready(hwnd):
+            if not self._remote_input_ready(hwnd) or (guard is not None and not guard()):
                 return False
             if getattr(self, "_remote_action_active", None) and hasattr(self, "is_in_game_now"):
                 return self.is_in_game_now(force=True)
             return True
 
-        return (still_ready() and self.Global_MouseClick(*point, before_click=still_ready, expected_hwnd=hwnd)
-                and self._remote_input_ready(hwnd))
-
-    def _remote_type_search(self, hwnd, point, value):
-        if not self._remote_click(hwnd, point):
+        if not still_ready() or not self.Global_MouseClick(*point, before_click=still_ready, expected_hwnd=hwnd):
             return False
-        return replace_field_text(autoit.send, lambda text: autoit.send(text, 1), value,
-                                  lambda: self._remote_input_ready(hwnd))
+        if on_sent is not None:
+            on_sent()
+        return self._remote_input_ready(hwnd)
+
+    def _remote_type_search(self, hwnd, point, value, *, guard=None):
+        def ready():
+            return self._remote_input_ready(hwnd) and (guard is None or guard())
+        if not ready() or not self._remote_click(hwnd, point, guard=guard):
+            return False
+        return replace_field_text(autoit.send, lambda text: autoit.send(text, 1), value, ready)
 
     def remote_use_item(self, item_name, amount):
-        item_name = " ".join(str(item_name).split())
+        from .item_labels import item_search_text
+
+        item_name = item_search_text(item_name)
         if not item_name or len(item_name) > 150 or not isinstance(amount, int) or amount < 1:
             return False, "Enter an item name and an amount of at least 1."
         if (item_name.casefold() in {"merchant teleporter", "portable crack"}
                 and getattr(self, "_jake_full_owns_game", lambda: False)()):
             return False, "This item moves the character away from Jake's Workshop."
+        lock = self.__dict__.setdefault("_inventory_item_lock", threading.Lock())
+        if not lock.acquire(blocking=False):
+            return False, "Another item is using the inventory. Try again after it finishes."
+        try:
+            return self._remote_use_item_locked(item_name, amount)
+        finally:
+            lock.release()
+
+    def _remote_use_item_locked(self, item_name, amount):
+        from .coordinates import get_client_rect_screen, valid_client_point
+        from .mixin_actions import ActionsMixin
+
         keys = ("inventory_menu", "items_tab", "search_bar", "first_item_inventory_slot_pos",
                 "amount_box", "use_button", "inventory_close_button")
         hwnd = self._remote_begin_inventory_action(*keys)
         if not hwnd:
             return False, "Roblox did not take focus or calibration is missing."
-        menu, items, search, slot, amount_box, use, close = (self.config[key] for key in keys)
+        rect = get_client_rect_screen(hwnd)
+        key = self._input_session_key()
+        if not key or key[0] != hwnd or key[3] != rect:
+            return False, "Roblox window changed."
+        points = {k: tuple(self.config.get(k) or ()) for k in keys}
+        if not all(valid_client_point(point, rect) for point in points.values()):
+            return False, "Roblox calibration changed."
+        menu, items, search, slot, amount_box, use, close = points.values()
         delay = max(0, int(self.config.get("inventory_click_delay") or 0)) / 1000
-        if not self._remote_click(hwnd, menu):
+
+        def ready():
+            return (self._remote_input_ready(hwnd) and self._input_session_key() == key
+                    and get_client_rect_screen(hwnd) == rect
+                    and all(tuple(self.config.get(k) or ()) == value for k, value in points.items()))
+
+        def click(point, on_sent=None):
+            return ready() and self._remote_click(hwnd, point, guard=ready, on_sent=on_sent)
+
+        def opened():
+            ActionsMixin._remember_pending_inventory(self, close, key)
+            if self.detection_running and self.is_fishing_mode_enabled():
+                ActionsMixin._remember_fishing_panel(self, close, key)
+
+        def closed():
+            ActionsMixin._forget_pending_inventory(self, close, key)
+
+        ensure_english_layout_silent()
+        if not ActionsMixin._finish_pending_inventory(self, can_input=ready):
+            return False, "Waiting to close the previous inventory on this Roblox window."
+        if not click(menu, on_sent=opened):
             return False, "Inventory could not be opened safely."
         try:
             time.sleep(0.4 + delay)
-            if not self._remote_input_ready(hwnd):
-                return False, "Roblox lost focus."
-            if not self._remote_click(hwnd, items):
+            if not click(items):
                 return False, "The Items tab could not be selected safely."
             time.sleep(0.4 + delay)
-            if not self._remote_type_search(hwnd, search, item_name):
+            if not self._remote_type_search(hwnd, search, item_name, guard=ready):
                 return False, "Item search was interrupted."
             time.sleep(0.65 + delay)
-            if not self._remote_input_ready(hwnd):
+            if not ready():
                 return False, "Roblox lost focus."
-            if not self._ocr_first_slot_matches(item_name, strict=True):
-                self.append_log("[Remote] Item search could not be confirmed.")
+            if self.config.get("enable_ocr_failsafe") and not self._ocr_first_slot_matches(item_name, strict=True):
+                if not getattr(self, "_remote_running", False):
+                    self.append_log("[Remote] Item search could not be confirmed.")
                 return False, "Item search could not be confirmed."
-            if not self._remote_click(hwnd, slot):
+            if not click(slot):
                 return False, "Item selection was interrupted."
             time.sleep(0.35 + delay)
-            if not self._remote_type_search(hwnd, amount_box, str(amount)):
+            if not self._remote_type_search(hwnd, amount_box, str(amount), guard=ready):
                 return False, "Amount entry was interrupted."
             time.sleep(0.2 + delay)
-            if not self._remote_click(hwnd, use):
+            if not click(use):
                 return False, "The Use action could not be sent safely."
             time.sleep(0.35)
             return True, "Use was sent to Roblox; consumption was not verified."
         finally:
-            if self._remote_click(hwnd, close):
+            if click(close, on_sent=closed):
                 time.sleep(0.3)
 
     def remote_equip_aura(self, aura_name):

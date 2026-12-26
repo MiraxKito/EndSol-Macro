@@ -3,8 +3,21 @@ import re
 import unicodedata
 
 
-def _words(value):
-    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+def item_search_text(value):
+    text = unicodedata.normalize("NFKC", str(value or "")).translate(
+        str.maketrans({"\u2018": "'", "\u2019": "'", "\u02bc": "'", "\u0060": "'", "\u00b4": "'"}))
+    text = " ".join(text.split())
+    if re.fullmatch(r"stella(?:'?s|\s+s)?\s+candle", text, re.I):
+        return "Stella's Candle"
+    return text
+
+
+def _words(value, possessives=()):
+    text = item_search_text(value).casefold()
+    # OCR may join the possessive, separate the s, or drop the apostrophe.
+    for stem in possessives:
+        text = re.sub(rf"\b{re.escape(stem)}(?:\s*['\s]\s*s)\b", stem + "s", text)
+    text = re.sub(r"(?<=[a-z])'(?=s\b)", "", text)
     return re.findall(r"[a-z0-9]+", text)
 
 
@@ -16,7 +29,9 @@ def slot_matches_item(expected, observed):
         if not int(count[1]):
             return False
         raw = raw[:count.start()]
-    want, got = _words(expected), _words(raw)
+    canonical = item_search_text(expected).casefold()
+    possessives = tuple(re.findall(r"\b([a-z]+)'s\b", canonical))
+    want, got = _words(canonical, possessives), _words(raw, possessives)
     if not want or len(want) != len(got):
         return False
 

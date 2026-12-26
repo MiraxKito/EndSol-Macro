@@ -79,7 +79,7 @@ export default function DeveloperNotice() {
                     <div>
                         <span>{t("A note from the developer")}</span>
                         <h2 id="developer-notice-title" tabIndex={-1}>
-                            {confirming ? t("Are you sure you want to close this notice?") : t("EndSol’s winter update")}
+                            {confirming ? t("Are you sure you want to close this notice?") : "Merry Christmas!"}
                         </h2>
                     </div>
                 </header>
@@ -87,7 +87,9 @@ export default function DeveloperNotice() {
                     <p>{t("This notice won’t appear the next time you start EndSol.")}</p>
                     {saveFailed && <p role="alert">{t("Could not save your choice. Please try again.")}</p>}
                 </> : <>
+                    <p data-no-i18n>Thank you for being part of EndSol! Wishing you a wonderful holiday season.</p>
                     <p>{t("The default calibrations have changed. If you use a standard 1920×1080 display at 100% scaling, I recommend reapplying the preset for your Roblox window mode.")}</p>
+                    <p>{t("On Windows 11 with a 48 px taskbar, the maximized Roblox client may be 1920×1009 rather than 1920×1017. Choose the Windowed preset matching your client height. Other window sizes may require manual calibration.")}</p>
                     <ol>
                         <li>{t("Macro Calibrations")} <span>→</span> {t("Built-in calibration presets")}</li>
                         <li>1920×1080 <span>·</span> 100% <span>·</span> {t("Windowed")} / {t("Fullscreen")}</li>

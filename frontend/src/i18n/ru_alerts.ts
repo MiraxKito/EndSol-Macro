@@ -39,7 +39,7 @@ export const RU_ALERTS: Record<string, string> = {
     "Remote access is off.": "Удалённый доступ выключен.",
     "The last session is still closing. Try again shortly.": "Прошлое подключение ещё закрывается. Попробуй чуть позже.",
     "Use a separate application. Turn on Remote Access, enter the token and owner ID, then select Save and connect.": "Используй отдельное приложение. Включи удалённый доступ, введи токен и свой ID, затем нажми «Сохранить и подключить».",
-    "Change Jake, idle or rejoin intervals, or fishing path speed. Run /set to see the limits.": "Меняй интервалы крафта у Джейка, простоя и перезахода, а также скорость маршрута рыбалки. Границы значений есть в /set.",
+    "Run /set to see supported settings, current values and limits.": "Введите /set, чтобы увидеть доступные настройки, их текущие значения и диапазоны.",
     "Close Roblox and stop the macro": "Закрыть Roblox и остановить макрос",
     "Only your Discord user ID can send commands. While fishing, actions wait for a catch or sale to finish. A full screenshot keeps you at the fishing spot.": "Команды принимаются только от указанного ID пользователя Discord. При рыбалке действия ждут завершения вылова или продажи. Обычный скриншот не сбивает маршрут."
 };

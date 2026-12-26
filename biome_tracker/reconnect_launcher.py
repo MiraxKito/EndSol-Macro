@@ -99,7 +99,8 @@ def _single_player_launch_tail(wrapper_name, born, root):
         for path in _launch_logs(wrapper_name, born, root):
             with path.open("rb") as f:
                 head = f.read(32768).decode("utf-8", errors="replace").casefold()
-            if "[launchhandler::launchroblox] opening bootstrapper (player)" in head:
+            if ("[launchhandler::launchroblox] opening bootstrapper (player)" in head
+                    or "[launchhandler::processlaunchargs] opening bootstrapper (player)" in head):
                 matching.append(path)
         # Without a Player PID, two concurrent Player launches are ambiguous.
         return _launch_log_tail(matching[0]) if len(matching) == 1 else ""
@@ -148,7 +149,7 @@ def handle_launch_windows(psutil, gui, wp, con, *, since, baseline, active,
             proc = psutil.Process(pid)
             name = proc.name().casefold().removesuffix(".exe")
             born = proc.create_time()
-            key = (hwnd, pid, born, phase)
+            key = (hwnd, pid, born, "ready" if phase == "player_error" else phase)
             if (name not in WRAPPERS or (pid, name) in baseline or born < since
                     or proc.username().strip().casefold() != owner or key in seen):
                 return True
@@ -183,7 +184,7 @@ def handle_launch_windows(psutil, gui, wp, con, *, since, baseline, active,
                 elif phase != "ready":
                     return True
                 msg, param = con.WM_CLOSE, 0
-            elif phase == "ready" and title == product and modal and player_pid and (
+            elif phase in ("ready", "player_error") and title == product and modal and player_pid and (
                     psutil.Process(player_pid).ppid() == pid and _logged_player_error(name, born, player_pid)):
                 msg, param = con.WM_CLOSE, 0
             elif phase == "timeout" and progress:

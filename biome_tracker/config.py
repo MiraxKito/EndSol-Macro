@@ -57,6 +57,7 @@ RETIRED_CONFIG_KEYS = frozenset({
     # Quest Board always accepts the quests it can complete, so the switch had
     # no meaning left.
     "quest_board_auto_accept",
+    "quest_board_left_arrow",
     # Snowman path was removed with its winter event.
     "enable_snowman_path", "snowman_claim_interval",
     # Dry-run mode was removed entirely; old configs may still carry the key.
@@ -502,9 +503,10 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
     if "enable_auto_obby" in data:
         data.setdefault("enable_obby_path", data["enable_auto_obby"])
     calibrations_added = False
+    merchant_items_added = False
     try:
-        from .defaults import (get_default_config, normalize_panel_effect_quality, normalize_sol_book_cache_mb,
-                               normalize_game_load_seconds, normalize_crafting_settings)
+        from .defaults import (BS_PRESETS, get_default_config, normalize_panel_effect_quality, normalize_sol_book_cache_mb,
+                               normalize_game_load_seconds, normalize_crafting_settings, normalize_panel_sound_volume)
         for key, default in get_default_config().items():
             is_calibration = (isinstance(default, (list, tuple)) and len(default) in (2, 4)
                               and all(type(part) in (int, float) for part in default))
@@ -512,14 +514,44 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
                 saved = data.get(key)
                 # A zero point/region is an explicit unset marker, not a missing value.
                 if saved is None or saved in ("", [], ()):
-                    data[key] = default
+                    if key == "merchant_leave_button":
+                        from .merchant import legacy_merchant_leave_point
+                        data[key] = legacy_merchant_leave_point(data)
+                    elif key.startswith("bs_"):
+                        rect = data.get("_calibration_reference_rect")
+                        known = (isinstance(rect, (list, tuple)) and len(rect) == 4 and all(type(n) is int for n in rect)
+                                 and str(data.get("calibration_preset_scale", "100%")) == "100%")
+                        preset = BS_PRESETS.get(tuple(rect), {}) if known else {}
+                        data[key] = list(preset.get(key, [0] * len(default)))
+                    elif key == "memory_match_start_close_button":
+                        rect = data.get("_calibration_reference_rect")
+                        # New point only: use literal coordinates for a known reference area.
+                        options = {(0, 0, 1920, 1080): [1233, 455],
+                                   (0, 23, 1920, 1017): [1233, 448],
+                                   (0, 23, 1920, 1009): [1233, 444]}
+                        valid_rect = isinstance(rect, (list, tuple)) and len(rect) == 4 and all(type(n) is int for n in rect)
+                        data[key] = options.get(tuple(rect), [0, 0]) if valid_rect and str(data.get("calibration_preset_scale", "100%")) == "100%" else [0, 0]
+                    else:
+                        data[key] = default
                     calibrations_added = True
+            elif key == "Mari_Items" and isinstance(data.get(key), dict):
+                for name, selection in default.items():
+                    if name not in data[key]:
+                        data[key][name] = selection
+                        merchant_items_added = True
             else:
                 data.setdefault(key, default)
         data["sol_book_media_cache_mb"] = normalize_sol_book_cache_mb(data["sol_book_media_cache_mb"])
         data["panel_effect_quality"] = normalize_panel_effect_quality(data["panel_effect_quality"])
+        data["panel_sounds_enabled"] = data["panel_sounds_enabled"] is True
+        data["panel_sound_volume"] = normalize_panel_sound_volume(data["panel_sound_volume"])
         data["reconnect_game_wait_seconds"] = normalize_game_load_seconds(data.get("reconnect_game_wait_seconds"))
         normalize_crafting_settings(data)
+        from .biome_selector import duration_minutes, target_drive
+        data["bs_drive"] = target_drive(data.get("bs_drive"))
+        data["bs_duration"] = str(duration_minutes(data.get("bs_duration")))
+        data["biome_selector"] = data.get("biome_selector") is True
+        data["fishing_use_bs_every_x_fish"] = data.get("fishing_use_bs_every_x_fish") is True
     except Exception:
         pass
     try:
@@ -563,7 +595,7 @@ def _backfill_and_normalize(data: dict, *, persist: bool = False) -> dict:
             icons_migrated = True
     except Exception:
         pass
-    if retired_removed or icons_migrated or calibrations_added:
+    if retired_removed or icons_migrated or calibrations_added or merchant_items_added:
         if persist:
             try:
                 _write_config(get_config_file(), data)

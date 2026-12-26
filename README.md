@@ -8,7 +8,7 @@
 
 Track biomes and auras, send Discord alerts, or set up routines for fishing, quests and crafting.
 
-[Download the stable v1.1.9 release](https://github.com/MiraxKito/EndSol-Macro/releases/tag/v1.1.9) · [EndSol Discord](https://discord.gg/JxWAVRY8Xj) · [Report a bug](https://github.com/MiraxKito/EndSol-Macro/issues) · [Discussions](https://github.com/MiraxKito/EndSol-Macro/discussions)
+[Download the latest release](https://github.com/MiraxKito/EndSol-Macro/releases/latest) · [EndSol Discord](https://discord.gg/JxWAVRY8Xj) · [Report a bug](https://github.com/MiraxKito/EndSol-Macro/issues) · [Discussions](https://github.com/MiraxKito/EndSol-Macro/discussions)
 
 </div>
 
@@ -18,7 +18,7 @@ EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by x
 
 ## Get started
 
-1. Download **EndSolMacro.exe** from the [v1.1.9 release](https://github.com/MiraxKito/EndSol-Macro/releases/tag/v1.1.9). The desktop app uses Microsoft Edge WebView2; if the runtime is missing, install [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/).
+1. Download **EndSolMacro.exe** from [GitHub Releases](https://github.com/MiraxKito/EndSol-Macro/releases/latest). The desktop app uses Microsoft Edge WebView2; if the runtime is missing, install [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/).
 2. Open Sol's RNG in Roblox Player and keep the game UI in **English** so text recognition can read it. The EndSol panel itself supports English and Russian.
 3. In **Other Features**, set **Make Roblox instance on fullscreen** to match how you want the game to run. In **Macro Calibrations**, apply the corresponding **1920×1080 at 100% Windows scaling** preset: **Fullscreen**, or **Windowed** for a maximized window with the taskbar visible. For a different setup, calibrate the features you plan to use.
 4. Enable one feature first so you can check its route and buttons before adding more. Press **F1** to start and **F2** to stop. Discord webhooks and a private server link are optional unless the feature you're setting up needs them.
@@ -29,7 +29,7 @@ EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by x
 
 ### Linux
 
-Download [**EndSol-Macro-1.1.9-x86_64.AppImage**](https://github.com/MiraxKito/EndSol-Macro/releases/download/v1.1.9/EndSol-Macro-1.1.9-x86_64.AppImage) and its matching [**EndSol-Macro-1.1.9-x86_64.AppImage.sha256**](https://github.com/MiraxKito/EndSol-Macro/releases/download/v1.1.9/EndSol-Macro-1.1.9-x86_64.AppImage.sha256) file. The Linux build uses the same panel and catalog. Use an X11 session for actions such as fishing, quests, crafting and merchants. On Wayland, you can still open the panel, Sol’s Book and Sol’s Sim; live game input, screen capture, and visual calibration need X11.
+Download the Linux **AppImage** and matching **.sha256** file from the [v1.1.9 release](https://github.com/MiraxKito/EndSol-Macro/releases/tag/v1.1.9). The Linux build uses the same panel and catalog. Use an X11 session for actions such as fishing, quests, crafting and merchants. On Wayland, you can still open the panel, Sol’s Book and Sol’s Sim; live game input, screen capture, and visual calibration need X11.
 
 Linux uses one running game session. The Windows account launcher, multiple-instance mode, clip hotkeys, and EXE updater are not included. See the [Linux setup and checks](ports/linux/README.md) before turning on game actions.
 
@@ -43,10 +43,10 @@ Linux uses one running game session. The Windows account launcher, multiple-inst
 | **Merchants and items** | Set up merchant checks, potion or buff use, and other item actions from the panel. Enable only the actions you want. |
 | **Crafting** | Set up potion crafting at Stella's Workshop, or add ingredients to selected gear, aura or item recipes at Jake's Workshop. Use a fixed station or a scheduled visit where supported. |
 | **Custom Functions** | Record a route or an action. Disable a custom recording to go back to the built-in route for that feature, if there is one. |
-| **Multiple Roblox windows** | Full automation runs on **one selected main window**. Other windows can report biome, aura and disconnect events. Accounts linked through the built-in launcher can keep separate monitoring settings, event counts and recent history. Open **Multiple-Instances** and enable multi-instance mode to use it. Other windows do not get independent fishing or crafting routines. |
+| **Multiple Roblox windows** | Choose **Main + background windows** for one fully automated account, or **Open window profiles** to run up to three accounts in turn, including the main account. Each additional account has saved activity settings, calibration and statistics. Full fishing uses its own route, sales and item settings. Further windows receive Anti-AFK. |
 | **Discord remote controls** | Optional owner-only controls for checking status and toggling features from Discord. Use `/set` to list supported settings and adjust their values. For queued actions, the bot updates its original private reply when the macro reports the result. |
 
-**Status** shows what is running or waiting. Expand system details only when you need them, or open the log file from the panel. Themes live in **Panel Customization**. If you use the built-in account launcher, add an account from the panel with all Roblox Player windows closed, then join from a browser already signed into that account. The selected main window is still the target for full automation.
+**Status** shows what is running or waiting. Expand system details only when you need them, or open the log file from the panel. Themes live in **Panel Customization**. If you use the built-in account launcher, add an account from the panel with all Roblox Player windows closed, then join from a browser already signed into that account. In Open window profiles, enable the mode, launch the accounts and choose up to two additional profiles. Each saved profile starts with a copy of the main activity settings and can be edited separately, even after its window closes. Stop the cycle before editing profiles or adding accounts. Close an account before deleting its saved profile. Login sessions, shared route recordings, Discord destinations and application-level controls stay shared. With **Auto Reconnect** enabled, a selected saved account can return through the built-in launcher after a disconnect. Set its private server link or Own Server before starting; accounts without a saved session must be returned manually.
 
 ### Scheduled rejoin
 

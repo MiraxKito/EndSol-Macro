@@ -309,21 +309,8 @@ def _replay_walk_path(events, sleep_interruptible, should_continue, can_run, spe
 
 
 # ---------------------------------------------------------------------------
-# OCR helpers (uses project's winocr if available)
+# Tile image helpers
 # ---------------------------------------------------------------------------
-
-def _ocr_image(image_path: str) -> str:
-    """Run OCR on an image file, return lowercased text. Falls back to '' on error."""
-    try:
-        if sys.platform == "linux":
-            from ports.linux import ocr as winocr
-        else:
-            import winocr  # type: ignore
-        result = winocr.image_to_text(image_path)
-        return (result or "").lower().strip()
-    except Exception:
-        return ""
-
 
 def _capture_tile_screenshot(x: int, y: int, w: int, h: int, save_path: str) -> bool:
     """Capture a screen region and save to a file. Returns True on success."""
@@ -694,50 +681,116 @@ def _fmt_center(c) -> str:
         return "?"
 
 
-def _tile_qty_descriptor(img) -> tuple | None:
-    """
-    Background-invariant image descriptor of the tile's bottom strip (the
-    quantity text, plus whatever item art reaches into the strip).
-
-    The pairing rule is "same item AND same quantity", so the quantity is
-    part of the tile's identity - but it is compared AS AN IMAGE, never
-    OCR'd (OCR on the small translucent text was unreliable and cost ~3s
-    per cell). Same recipe as the icon descriptor:
-      1. background estimate = median color of the tile's outer ring;
-      2. content mask = pixels clearly different from that background;
-      3. bounding box of the masked content, resized to a fixed 24x12 grid.
-
-    Two tiles with the same quantity render nearly identical masks
-    (distance ~0.0); a different quantity changes the digit shapes and the
-    box width. A tile whose strip mask comes out empty on ONE side is
-    treated as unknown when selecting a pair from memory.
-    """
+def _tile_art_descriptor(img) -> tuple | None:
+    """Item silhouette and opaque foreground color, excluding the quantity."""
     try:
-        arr = np.asarray(img.convert("RGB")).astype(float)
-        h, w, _ = arr.shape
-        bg = np.array(_tile_bg_color(img) or (0.0, 0.0, 0.0))
-        strip = arr[int(h * 0.58):int(h * 0.98), int(w * 0.08):int(w * 0.92)]
-        mask = (np.abs(strip - bg).max(axis=2) > 50).astype(float) * 255.0
-        ys, xs = np.nonzero(mask > 0)
-        if len(xs) < 6:
-            return None
         from PIL import Image
+        rgb = np.asarray(img.convert("RGB"), dtype=float)
+        h, w, _ = rgb.shape
+        art = rgb[int(h * 0.08):int(h * 0.81), int(w * 0.10):int(w * 0.90)]
+        if not art.size:
+            return None
+        edge = max(2, round(w * 0.06))
+        bg = np.median(np.concatenate([art[:, :edge].reshape(-1, 3),
+                                       art[:, -edge:].reshape(-1, 3)]), axis=0)
+        # Include pale potion bodies, not just the strongly saturated cork.
+        mask = (np.abs(art - bg).max(axis=2) > 48) & (art.max(axis=2) > 80)
+        ys, xs = np.nonzero(mask)
+        if len(xs) < max(30, int(mask.size * 0.05)):
+            return None
         crop = mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-        small = Image.fromarray(crop.astype(np.uint8)).resize((24, 12), Image.BOX)
-        return tuple(np.asarray(small).astype(float).ravel() / 255.0)
+        if min(crop.shape) < 4:
+            return None
+        shape = np.asarray(Image.fromarray((crop * 255).astype(np.uint8)).resize(
+            (20, 20), Image.BOX), dtype=float) / 255.0
+        color = np.median(art[mask], axis=0)
+        return tuple(shape.ravel()), tuple(color), crop.shape[1] / crop.shape[0]
+    except Exception:
+        return None
+
+
+def _tile_art_distance(a, b) -> float:
+    if a is None or b is None:
+        return float("inf")
+    try:
+        shape_a, color_a, ratio_a = a
+        shape_b, color_b, ratio_b = b
+        color = np.abs(np.asarray(color_a) - np.asarray(color_b))
+        # A near-identical outline must not override a different potion color.
+        if color.max() > 13 or abs(ratio_a - ratio_b) / max(ratio_a, ratio_b) > 0.18:
+            return float("inf")
+        return 50.0 * float(np.abs(np.asarray(shape_a) - np.asarray(shape_b)).mean()) + 1.5 * float(color.mean())
+    except Exception:
+        return float("inf")
+
+
+def _tile_qty_descriptor(img) -> tuple | None:
+    """Compare each light glyph in the quantity line, independently of the art."""
+    try:
+        from PIL import Image
+        # Normalize the tile crop, not screen coordinates. A lower threshold
+        # captures antialiased strokes without mixing in the colored item.
+        rgb = np.asarray(img.convert("RGB").resize((96, 96), Image.BICUBIC), dtype=float)
+        strip = rgb[int(96 * 0.82):int(96 * 0.985), int(96 * 0.10):int(96 * 0.90)]
+        min_channel = strip.min(axis=2)
+        mask = (min_channel > 110) & (strip.max(axis=2) - min_channel < 55)
+        ys, xs = np.nonzero(mask)
+        if len(xs) < 10:
+            return None
+        crop = mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        height, width = crop.shape
+        if height < 4 or height > 15 or width > 0.80 * 96:
+            return None
+        # Keep distinct glyph boundaries and relative widths: adding or
+        # changing one digit must not be averaged away by the other digits.
+        columns = np.flatnonzero(crop.any(axis=0))
+        runs = np.split(columns, np.flatnonzero(np.diff(columns) > 1) + 1)
+        if not 2 <= len(runs) <= 10:
+            return None
+        intensity = min_channel[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        weights = np.clip((intensity - 55) / 200, 0, 1) * crop
+        glyphs = []
+        for run in runs:
+            glyph = weights[:, run[0]:run[-1] + 1]
+            shape = np.asarray(Image.fromarray((glyph * 255).astype(np.uint8)).resize(
+                (12, 16), Image.BOX), dtype=float) / 255.0
+            glyphs.append((glyph.shape[1] / height, tuple(shape.ravel())))
+        return tuple(glyphs)
     except Exception:
         return None
 
 
 def _qty_mask_distance(a: tuple | None, b: tuple | None) -> float:
-    """Mean per-pixel difference between two quantity masks (0..1, 0 = same)."""
-    if a is None or b is None:
+    """Largest glyph difference (0 = same); missing glyphs are unknown."""
+    if not a or not b or len(a) != len(b):
         return 1.0
     try:
-        total = sum(abs(pa - pb) for pa, pb in zip(a, b))
-        return total / max(1, len(a))
+        distance = 0.0
+        for (width_a, shape_a), (width_b, shape_b) in zip(a, b):
+            width = abs(width_a - width_b) / max(width_a, width_b)
+            if width > 0.35:
+                return 1.0
+            shape = float(np.abs(np.asarray(shape_a) - np.asarray(shape_b)).mean())
+            distance = max(distance, shape, width * 0.25)
+        return distance
     except Exception:
         return 1.0
+
+
+def _matching_tile_distance(a, b, art_tol, qty_tol):
+    """Both identity signals must agree in the same pair of samples."""
+    best = None
+    if not a or not b:
+        return best
+    for prefix_a in ("", "alt_"):
+        for prefix_b in ("", "alt_"):
+            qty_a, qty_b = a.get(prefix_a + "qty_sig"), b.get(prefix_b + "qty_sig")
+            if qty_a is None or qty_b is None or _qty_mask_distance(qty_a, qty_b) > qty_tol:
+                continue
+            distance = _tile_art_distance(a.get(prefix_a + "art"), b.get(prefix_b + "art"))
+            if distance <= art_tol and (best is None or distance < best):
+                best = distance
+    return best
 
 
 def _grid_mean_abs_diff(path_a: str, path_b: str) -> float:
@@ -803,22 +856,7 @@ def _download_thumbnail_to_cache(url: str, biome: str) -> str | None:
 # ---------------------------------------------------------------------------
 
 class MemoryMatchMixin:
-    """
-    Provides Memory Match automation for Sol's RNG.
-
-    Configuration keys (all in config.json):
-        memory_match_enabled: bool
-        memory_match_play_on_fishing: bool            (also run while fishing)
-        memory_match_grid_region: [x, y, w, h]       (calibrated screen rect)
-        memory_match_cell_padding: int               (default 4, gap between tiles)
-        memory_match_start_button: [x, y]            (calibrated "Start" button)
-        memory_match_close_button: [x, y]            (calibrated "Close" button)
-        Flip and verdict timings use the module constants.
-        memory_match_tile_match_threshold / _center_tolerance / _icon_tolerance /
-            _qty_tolerance / _pixel_floor / _min_icon_pixels / _green_fraction:
-            identity tuning (see _mm_play_grid)
-        memory_match_last_played: ISO timestamp      (cooldown tracking)
-    """
+    """Memory Match automation and saved cooldown."""
 
     # ---- configuration helpers ----
     def _mm_get(self, key, default=None):
@@ -869,6 +907,11 @@ class MemoryMatchMixin:
 
     # ---- main entry point ----
     def _mm_input_rect(self):
+        if getattr(self, "reconnecting_state", False):
+            return None
+        hold = getattr(self, "_mm_resume_state", None)
+        if hold and hold.get("generation") != self._mm_owner_key():
+            return None
         hwnd = getattr(self, "_mm_input_hwnd", None)
         if hwnd and win32gui.GetForegroundWindow() == hwnd:
             rect = get_client_rect_screen(hwnd)
@@ -909,40 +952,19 @@ class MemoryMatchMixin:
     def _mm_panel_state(self, grid, start):
         from .calibration_detection import memory_match_start_region
 
-        x, y, w, h = grid
-        dialog = self._mm_read_controls((x - 80, y - 130, w + 160, h + 240))
-        # The start prompt also mentions remaining chances in its warning.
-        counter = r"(?:(?:attempts|chances|tries)\s+(?:left|remaining)|(?:left|remaining)\s+(?:attempts|chances|tries))"
-        attempts = re.search(rf"^\W*{counter}\s*[:=]?\s*(\d+)\b", dialog, re.I | re.M)
-        if attempts:
-            return "finished" if int(attempts[1]) == 0 else "active"
+        # The calibrated Start button is the only text read here. Neither the
+        # title, the chance counter nor the two close controls are OCR gates.
         label = self._mm_read_controls(memory_match_start_region(start, grid))
-        start_label = r"[^\w?]*st[ao]rt\s+memory\s+m[ao]tch[^\w?]*"
-        if any(re.fullmatch(start_label, line, re.I) for line in label.splitlines()):
-            return "ready"
-        title = bool(re.search(r"\bmemory\s+m[ao]tch\b", dialog, re.I))
-        if title:
-            if re.search(r"\b(?:available (?:in|after)|next (?:match|game)|cool\s*down|watch (?:an )?ad)\b", dialog, re.I):
-                return "cooldown"
-            if re.search(r"\bst[ao]rt\s+memory\s+m[ao]tch\s*\?", dialog, re.I):
-                return "start_unconfirmed"
-            stats = self._mm_read_controls((x - round(w * 0.34), y, round(w * 0.30), round(h * 0.39)))
-            if re.search(r"^\s*chances\s*$", stats, re.I | re.M) and re.search(r"^\s*matched\s*$", stats, re.I | re.M):
-                close = self._mm_get("memory_match_close_button")
-                return "finished" if close and self._mm_close_label_visible(close) else "active"
-            if not re.search(r"\bready\s*!|^\s*E\s*$", dialog, re.I | re.M):
-                return "unknown"
-        if re.search(r"\b(?:attempts|chances|tries)\s*:", dialog, re.I):
-            return "unknown"
-        return "absent"
+        start_label = r"[^\w?]*st[ao]rt(?:\s+memory\s+m[ao]tch)?[^\w?]*"
+        return "ready" if any(re.fullmatch(start_label, line, re.I) for line in label.splitlines()) else "absent"
 
     def _mm_dismiss_start_panel(self, grid, start):
-        if self._mm_panel_state(grid, start) not in {"ready", "cooldown", "start_unconfirmed"}:
+        # Only called after this visit sent E and the Start control did not appear.
+        point = self._mm_get("memory_match_start_close_button", [0, 0])
+        if not valid_client_point(point, self._mm_input_rect()):
+            self._mm_log("[MemoryMatch] Calibrate the Start Dialog Close button to dismiss a cooldown.")
             return False
-        menu = self._mm_get("glitched_menu_button")
-        if not self._mm_click(menu) or not self._mm_sleep(0.35):
-            return False
-        return self._mm_click(menu)
+        return self._mm_click(point)
 
     def _mm_interact(self):
         if not self._mm_input_rect() or not self.detection_running:
@@ -956,39 +978,114 @@ class MemoryMatchMixin:
         finally:
             autoit.send("{E up}")
 
+    def _mm_owner_key(self):
+        return (getattr(self, "_detection_gen", None), getattr(self, "_reconnect_generation", None))
+
+    def _mm_hold_active(self):
+        """Keep an unfinished match bound to its original client, not the scheduler lock."""
+        hold = getattr(self, "_mm_resume_state", None)
+        if not isinstance(hold, dict):
+            return False
+        if not self.detection_running or hold["generation"] != self._mm_owner_key():
+            self._mm_resume_state = None
+            self._mm_solver_state = None
+            return False
+        current = getattr(self, "_input_session_key", lambda: None)()
+        if current and hold.get("window") and current != hold["window"]:
+            self._mm_resume_state = None
+            self._mm_solver_state = None
+            return False
+        return True
+
+    def _mm_resume_due(self):
+        return (self._mm_hold_active() and not getattr(self, "reconnecting_state", False)
+                and self._game_ready_for_actions()
+                and time.monotonic() >= self._mm_resume_state.get("resume_at", 0.0))
+
+    def _mm_result(self, hold, error=None):
+        played = hold.get("played") or {"matches": 0, "turns_used": 0}
+        return {"ok": bool(hold.get("finished")), "error": error,
+                "matches": played.get("matches", 0), "turns_used": played.get("turns_used", 0)}
+
+    def _mm_continue_started(self, hold):
+        grid, start, close = hold["controls"]
+        if (not self._mm_input_rect() or not self._game_ready_for_actions()
+                or self._mm_owner_key() != hold["generation"]):
+            return self._mm_result(hold, "Memory Match paused; original window is not ready.")
+        if not hold.get("finished"):
+            if not hold.get("board_ready"):
+                try:
+                    timeout = float(self._mm_get("memory_match_board_timeout", 20.0))
+                except (TypeError, ValueError):
+                    timeout = 20.0
+                if not self._mm_wait_for_tiles(grid, baseline_path=hold["baseline"], timeout=timeout):
+                    return self._mm_result(hold, "Memory Match board was not confirmed; waiting to resume.")
+                hold["board_ready"] = True
+                self._mm_set("memory_match_last_played", datetime.now().isoformat())
+            self._mm_solver_state = hold["solver"]
+            played = self._mm_play_grid(grid)
+            hold["played"] = dict(played)
+            matches = int(played.get("matches", 0))
+            try:
+                new_matches = max(0, matches - hold.get("reported_matches", 0))
+                if new_matches:
+                    self._daily_bump("mm_pairs", new_matches)
+            except Exception:
+                pass
+            hold["reported_matches"] = matches
+            hold["finished"] = played.get("turns_used", 0) >= MM_MAX_TURNS or matches >= MM_MAX_TURNS
+        if not hold["finished"]:
+            return self._mm_result(hold, "Memory Match paused before the tenth turn; will resume.")
+        if not self._mm_wait_for_match_end(grid, start, close, finished=True):
+            return self._mm_result(hold, "Memory Match finished; waiting to close the original window.")
+        result = self._mm_result(hold)
+        self._mm_resume_state = None
+        self._mm_solver_state = None
+        return result
+
+    def _mm_pause_match(self, hold):
+        hold["pauses"] = hold.get("pauses", 0) + 1
+        hold["resume_at"] = time.monotonic() + (5.0 if hold["pauses"] <= 3 else 30.0)
+        if hold["pauses"] <= 3 or hold["pauses"] % 10 == 0:
+            self._mm_log("[MemoryMatch] Match paused. Will resume on the same Player; Stop or Rejoin is still available.")
+
+    def _mm_resume_match(self):
+        if not self._mm_hold_active() or getattr(self, "_mm_session_active", False):
+            return None
+        hold = self._mm_resume_state
+        self._mm_session_active = True
+        self._mm_input_hwnd = hold["hwnd"]
+        self._mm_input_frame = hold["rect"]
+        try:
+            result = self._mm_continue_started(hold)
+            if result["error"] and self._mm_hold_active():
+                self._mm_pause_match(hold)
+            elif result["ok"]:
+                self._mm_log(f"[MemoryMatch] Done: {result['matches']} pairs in {result['turns_used']} turns.")
+            return result
+        except Exception as exc:
+            self._mm_pause_match(hold)
+            self._mm_log(f"[MemoryMatch] Resume interrupted: {type(exc).__name__}.")
+            return self._mm_result(hold, "Memory Match resume interrupted.")
+        finally:
+            self._mm_session_active = False
+            self._mm_input_hwnd = None
+            self._mm_input_frame = None
+
     def play_memory_match(self) -> dict:
-        """
-        Reset, walk to Memory Match board, click E, play one match.
-
-        Sequence (mirrors the Obby / Eden path prelude so the recorded walk
-        always starts from the same deterministic state):
-            1. activate Roblox window
-            2. reset character (Esc -> R -> Enter, respawn at spawn point)
-            3. close chat / leftover collections UI + align camera (blocking)
-            4. replay the walk path (custom recorded path > built-in default)
-            5. click Start and WAIT until the tiles are actually rendered
-            6. play the match with a full 20-tile memory and strict pairing
-
-        Returns:
-            {
-                "ok": bool,
-                "error": str | None,
-                "matches": int,   # how many pairs successfully made
-                "turns_used": int,
-            }
-        """
+        """Walk to the board, recognise only Start, then play ten pairs of tiles."""
         result = {"ok": False, "error": None, "matches": 0, "turns_used": 0}
         if getattr(self, "_mm_session_active", False):
             result["error"] = "Another Memory Match session is already running"
             return result
+        if self._mm_hold_active():
+            return self._mm_resume_match() or result
         self._mm_session_active = True
-        protect_open_match = False
-        finished = False
+        hold = None
         try:
             if not self.detection_running or not self._game_ready_for_actions() or self._is_fishing_blocked():
                 result["error"] = "The game is not ready for Memory Match."
                 return result
-
             if not self.activate_roblox_window():
                 result["error"] = "Could not focus the calibrated Roblox window."
                 return result
@@ -1004,21 +1101,10 @@ class MemoryMatchMixin:
                 return result
             grid, start_btn, close_btn = controls
             state = self._mm_panel_state(grid, start_btn)
-            if state == "cooldown":
-                dismissed = self._mm_dismiss_start_panel(grid, start_btn)
-                result["error"] = "Memory Match is on cooldown." if dismissed else "Memory Match is on cooldown; menu did not close."
-                self._mm_retry_later()
-                return result
-            if state in {"active", "finished", "unknown"}:
-                result["error"] = "A Memory Match dialog is already open."
-                self._mm_retry_later()
-                protect_open_match = state in {"active", "finished"}
-                return result
-
             sleep_interruptible = self._mm_sleep
             should_continue = lambda: bool(self.detection_running)
             can_run = lambda: bool(self._mm_input_rect())
-            if state not in {"ready", "start_unconfirmed"}:
+            if state != "ready":
                 if not self._feature_walk_prelude("MemoryMatch"):
                     result["error"] = "Cancelled"
                     return result
@@ -1028,15 +1114,13 @@ class MemoryMatchMixin:
                     return result
                 grid, start_btn, close_btn = controls
 
-                # 4. Walk to board via replayed path
+                # Replay the route to the board.
                 events, path_meta = _load_memory_match_path()
                 if events:
                     source = "bundled" if (path_meta or {}).get("bundled") else "custom"
                     self._mm_log(f"[MemoryMatch] Using {source} route ({len(events)} events).")
                 else:
-                    # No user-recorded path — fall back to a hardcoded default walk
-                    # (VIP / non-VIP aware). The user can record their own path via
-                    # the Custom Paths tab for higher accuracy.
+                    # The built-in route is the fallback for an unrecorded path.
                     has_vip = bool(self.config.get("gamepass_vip", False) or
                                     self.config.get("has_gamepass", False) or
                                     self.config.get("vip", False))
@@ -1046,11 +1130,7 @@ class MemoryMatchMixin:
                         f"(VIP={has_vip})."
                     )
 
-                # Non-VIP characters walk slower — stretch movement timing the
-                # same way the fishing paths do (non_vip_movement_path x1.22).
-                # Custom paths carry a walk-speed stamp: if the path was recorded
-                # in the current mode it plays back exactly as recorded; only a
-                # mode mismatch stretches/compresses the timing.
+                # Adjust timing only when the recorded and current walk speeds differ.
                 try:
                     from .fishing import NON_VIP_WALK_SPEED_MULTIPLIER
                     _nv = float(NON_VIP_WALK_SPEED_MULTIPLIER)
@@ -1067,156 +1147,83 @@ class MemoryMatchMixin:
                     eff = None
                 walk_mult = eff if eff is not None else (_nv if non_vip_now else 1.0)
                 speed = walk_mult * float(self._mm_get("memory_match_playback_multiplier", 1.0))
-                if not _replay_walk_path(events, sleep_interruptible, should_continue, can_run, speed):
+                if not getattr(self, "_mm_walk", _replay_walk_path)(events, sleep_interruptible, should_continue, can_run, speed):
                     result["error"] = "Cancelled"
                     return result
 
-                # The Memory Match dialog opens with E. Custom walk recordings
-                # often capture the walk only — if the recording contains no E
-                # press, interact once after the walk (same as the default path).
+                # Some custom routes end before the E interaction.
                 if not any(str(e.get("key", "")).lower() == "e" for e in events):
                     self._mm_log("[MemoryMatch] Path has no E press — interacting (E) to open the game.")
                     if not self._mm_interact():
                         result["error"] = "Could not interact with Memory Match."
                         return result
 
-            # 5. Wait for UI to appear, snapshot the empty board, click "Start"
-            if not sleep_interruptible(1.2):
-                result["error"] = "Cancelled"
-                return result
-            for attempt in range(3):
-                state = self._mm_panel_state(grid, start_btn)
-                if state in {"ready", "cooldown", "active", "finished"}:
-                    break
-                if attempt == 0 and state == "absent" and not self._mm_interact():
-                    result["error"] = "Could not interact with Memory Match."
-                    return result
-                if attempt < 2 and not sleep_interruptible(0.45):
+                if not sleep_interruptible(1.2):
                     result["error"] = "Cancelled"
                     return result
-            if state != "ready":
-                if state == "cooldown":
+                for attempt in range(3):
+                    if not self._mm_input_rect() or not self.detection_running:
+                        result["error"] = "Cancelled"
+                        return result
+                    state = self._mm_panel_state(grid, start_btn)
+                    if state == "ready":
+                        break
+                    if attempt < 2 and not sleep_interruptible(1.0):
+                        result["error"] = "Cancelled"
+                        return result
+                if state != "ready":
                     dismissed = self._mm_dismiss_start_panel(grid, start_btn)
-                    result["error"] = "Memory Match is on cooldown." if dismissed else "Memory Match is on cooldown; menu did not close."
-                elif state in {"active", "finished"}:
-                    result["error"] = "A Memory Match dialog is already open."
-                    protect_open_match = True
-                else:
-                    result["error"] = ("Memory Match panel did not open." if state == "absent"
-                                       else "Memory Match Start button was not confirmed.")
-                    if state == "start_unconfirmed":
-                        self._mm_dismiss_start_panel(grid, start_btn)
-                self._mm_retry_later()
-                return result
-            _tmpdir0 = self._mm_get("memory_match_screenshot_dir") or _mm_data_dir()
-            try:
-                os.makedirs(_tmpdir0, exist_ok=True)
-            except Exception:
-                pass
-            # only the LATEST session's screenshots are kept —
-            # wipe the previous session's captures before this one starts.
-            _mm_purge_previous_session(_tmpdir0)
-            _baseline = os.path.join(_tmpdir0, "grid_baseline.png")
-            if not _capture_tile_screenshot(*grid, _baseline) or not self._mm_click(start_btn):
-                result["error"] = "Could not safely start Memory Match."
+                    result["error"] = ("Memory Match is on cooldown or Start was not found."
+                                       if dismissed else "Memory Match Start not found; Start Dialog Close calibration or window is unavailable.")
+                    self._mm_retry_later()
+                    return result
+            tmpdir = self._mm_get("memory_match_screenshot_dir") or _mm_data_dir()
+            os.makedirs(tmpdir, exist_ok=True)
+            _mm_purge_previous_session(tmpdir)
+            baseline = os.path.join(tmpdir, "grid_baseline.png")
+            if not getattr(self, "_mm_capture", _capture_tile_screenshot)(*grid, baseline):
                 self._mm_dismiss_start_panel(grid, start_btn)
                 self._mm_retry_later()
+                result["error"] = "Could not capture the Memory Match board."
                 return result
-            protect_open_match = True
-            # The panel needs time to load after Start: the tiles flip in
-            # one by one. Fixed delay first, then the render probe.
+            window = getattr(self, "_input_session_key", lambda: None)()
+            if not self._mm_click(start_btn):
+                result["error"] = "Could not safely start Memory Match."
+                return result
+            hold = {"generation": self._mm_owner_key(), "window": window,
+                    "hwnd": self._mm_input_hwnd, "rect": self._mm_input_frame,
+                    "controls": (grid, start_btn, close_btn), "baseline": baseline,
+                    "solver": {}, "finished": False, "reported_matches": 0}
+            self._mm_resume_state = hold
             if not sleep_interruptible(MM_START_DELAY):
                 result["error"] = "Cancelled"
                 return result
-
-            # 5b. The tiles flip in with an animation — never click before
-            #     they are actually rendered (compared against the baseline).
+            result = self._mm_continue_started(hold)
+            return result
+        except Exception as exc:
             try:
-                board_timeout = float(self._mm_get("memory_match_board_timeout", 20.0))
-            except Exception:
-                board_timeout = 20.0
-            tiles_ready = self._mm_wait_for_tiles(grid, baseline_path=_baseline, timeout=board_timeout)
-            if not tiles_ready and self._mm_input_rect() and self._mm_panel_state(grid, start_btn) == "active":
-                tiles_ready = self._mm_wait_for_tiles(grid, baseline_path=_baseline, timeout=8.0)
-            if not tiles_ready:
-                result["error"] = "Memory Match board was not confirmed."
-                if self.detection_running and self._mm_input_rect():
-                    protect_open_match = not self._mm_dismiss_start_panel(grid, start_btn)
-                self._mm_retry_later()
-                return result
-            self._mm_set("memory_match_last_played", datetime.now().isoformat())
-            play_res = self._mm_play_grid(grid)
-            result["matches"] = play_res.get("matches", 0)
-            result["turns_used"] = play_res.get("turns_used", 0)
-            finished = result["turns_used"] >= MM_MAX_TURNS or result["matches"] >= MM_MAX_TURNS
-            result["ok"] = finished
-            # Feed the persistent daily stats (mixin_extras).
-            try:
-                self._daily_bump("mm_pairs", int(result.get("matches", 0) or 0))
+                self.error_logging(exc, "play_memory_match error")
             except Exception:
                 pass
-            if not finished:
-                result["error"] = "Memory Match did not finish."
-                return result
-
-            if self.detection_running and self._mm_input_rect():
-                protect_open_match = not self._mm_close_finished_match(close_btn)
-        except Exception as e:
-            try:
-                self.error_logging(e, "play_memory_match error")
-            except Exception:
-                pass
-            result["error"] = str(e)
+            result["error"] = str(exc)
+            return result
         finally:
-            try:
-                if protect_open_match:
-                    self._mm_wait_for_match_end(grid, start_btn, close_btn, finished=finished)
-            finally:
-                self._mm_session_active = False
-                self._mm_input_hwnd = None
-                self._mm_input_frame = None
-        return result
+            if hold and self._mm_hold_active():
+                self._mm_pause_match(hold)
+            self._mm_session_active = False
+            self._mm_input_hwnd = None
+            self._mm_input_frame = None
 
     def _mm_retry_later(self):
         self._mm_retry_at = time.monotonic() + 30 * 60
 
-    def _mm_close_label_visible(self, close):
-        from .calibration_detection import button_probe_region
-
-        label = self._mm_read_controls(button_probe_region("memory_match_close_button", close))
-        return any(re.fullmatch(r"[\W_]*(?:close|x)[\W_]*", line, re.I) for line in label.splitlines())
-
     def _mm_close_finished_match(self, close):
-        return self._mm_close_label_visible(close) and self._mm_click(close)
-
-    def _mm_remaining_chances(self, grid):
-        x, y, w, h = grid
-        stats = self._mm_read_controls((x - round(w * 0.34), y, round(w * 0.30), round(h * 0.39)))
-        match = re.search(r"^\s*chances\s*:?\s*(\d{1,2})\s*/\s*10\b", stats, re.I | re.M)
-        if match and 0 <= int(match[1]) <= MM_MAX_TURNS:
-            return int(match[1])
-        return None
+        return self._mm_click(close)
 
     def _mm_wait_for_match_end(self, grid, start, close, *, finished=False):
-        if not self.detection_running or getattr(self, "reconnecting_state", False):
-            return
-        self._mm_log("[MemoryMatch] Waiting for the open match to end before running other game actions.")
-        clear_reads = 0
-        while self.detection_running and not getattr(self, "reconnecting_state", False):
-            if self._mm_input_rect():
-                if finished and self._mm_close_finished_match(close):
-                    return
-                state = self._mm_panel_state(grid, start)
-                if not finished and state == "finished" and self._mm_close_finished_match(close):
-                    return
-                clear_reads = clear_reads + 1 if state in {"absent", "cooldown", "ready", "start_unconfirmed"} else 0
-                if clear_reads >= 3:
-                    return
-            else:
-                clear_reads = 0
-                if not win32gui.IsWindow(self._mm_input_hwnd):
-                    return
-            time.sleep(0.5)
+        # Close animates in after the last turn.
+        return bool(finished and self._mm_sleep(1.2) and self._mm_input_rect()
+                    and self._mm_close_finished_match(close))
 
     def _mm_log(self, message: str):
         try:
@@ -1316,13 +1323,7 @@ class MemoryMatchMixin:
                 autoit.mouse_up("right")
 
     def _mm_wait_for_tiles(self, grid, baseline_path: str | None = None, timeout: float = 8.0) -> bool:
-        """
-        After pressing Start the tiles flip in one by one. The tiles are
-        IMAGES (no item text), so "tiles appeared" is detected by comparing
-        the current grid screenshot against the pre-Start baseline: a large
-        mean pixel difference means the board changed. Returns False when
-        the wait timed out or the macro was stopped.
-        """
+        """Wait for the changed board to settle after Start."""
         try:
             x0, y0, w, h = int(grid[0]), int(grid[1]), int(grid[2]), int(grid[3])
         except Exception:
@@ -1343,22 +1344,13 @@ class MemoryMatchMixin:
             if not getattr(self, "detection_running", False) or not self._mm_input_rect():
                 return False
             try:
-                if _capture_tile_screenshot(x0, y0, w, h, probe):
+                if getattr(self, "_mm_capture", _capture_tile_screenshot)(x0, y0, w, h, probe):
                     confirmed = False
-                    if use_baseline:
-                        changed = _grid_mean_abs_diff(probe, baseline_path) >= 8.0
-                        if changed and os.path.exists(probe_prev):
-                            # The game board is STATIC once rendered; a live
-                            # world behind an unopened dialog keeps animating.
-                            # Require both "changed vs baseline" and "stable
-                            # across two frames" before declaring tiles ready.
-                            stable = _grid_mean_abs_diff(probe, probe_prev) <= 4.0
-                            confirmed = stable
-                    else:
-                        # No baseline: fall back to OCR — the quantity text,
-                        # tab labels or any dialog text all count as "rendered".
-                        text = _ocr_image(probe)
-                        confirmed = len((text or "").strip()) >= 6
+                    changed = _grid_mean_abs_diff(probe, baseline_path) >= 8.0
+                    if changed and os.path.exists(probe_prev):
+                        # A rendered board is static, unlike the world behind it.
+                        stable = _grid_mean_abs_diff(probe, probe_prev) <= 4.0
+                        confirmed = stable
                     if confirmed:
                         return True
                     try:
@@ -1402,39 +1394,14 @@ class MemoryMatchMixin:
         return centers
 
     def _mm_play_grid(self, grid, board_confirmed: bool = True) -> dict:
-        """
-        Play one Memory Match game using the calibrated grid ( rewrite).
-
-        Game rules (Sol's RNG, per the Fandom wiki page "Memory Match" and the
-        live board):
-          - 5x4 grid = 20 covered tiles; 10 attempts; one attempt = 2 flipped
-            tiles.
-          - Same item AND same quantity -> both tiles stay revealed with a
-            GREEN highlight (the pair is scored). Anything else -> both tiles
-            flip back covered, and their content never changes: the same item
-            stays on the same position, so every reveal is worth remembering.
-          - An item type may appear as ONE pair (2 tiles) or TWO pairs
-            (4 tiles) - never more.
-          - After the 10th attempt the game reveals every remaining tile and
-            shows the Close button (handled by play_memory_match).
-
-        Player algorithm (memory-first, never blind):
-          memory  : every revealed tile is remembered as (item art, quantity)
-                    at its exact position for the whole session;
-          attempt : 1) two unmatched known tiles of the same identity are collected
-                       from memory - no exploration spent on it;
-                    2) otherwise reveal the first unknown tile; if it matches
-                       a remembered tile, that tile becomes the second flip
-                       and the pair is banked immediately;
-                    3) otherwise reveal a second unknown tile; a match with
-                       the first tile banks a pair, a match with an older
-                       tile stays in memory and is collected NEXT attempt;
-          verdict : poll both cards after the second flip. Both green scores,
-                    both covered ends the turn with the memories retained.
-        """
-        out = {"matches": 0, "turns_used": 0}
+        """Use remembered item art and quantity to play up to ten turns."""
+        runtime = getattr(self, "_mm_solver_state", None)
+        if not isinstance(runtime, dict):
+            runtime = {}
+            self._mm_solver_state = runtime
+        out = runtime.setdefault("out", {"matches": 0, "turns_used": 0})
         if not board_confirmed:
-            return out
+            return dict(out)
         cells = self._mm_cell_centers(grid)
 
         # ---- identity settings ----
@@ -1446,19 +1413,9 @@ class MemoryMatchMixin:
 
         reveal_delay = MM_REVEAL_DELAY
         second_reveal_delay = MM_SECOND_REVEAL_DELAY
-        # identity tolerance on the NEW descriptor scale (50*shape +
-        # 1.5*color; same item ~4, different items 26+). The old
-        # memory_match_icon_tolerance key belonged to the retired descriptor
-        # scale and is intentionally no longer read.
-        icon_tol = _cfg_float("memory_match_identity_tolerance", 12.0)
-        center_tol = _cfg_float("memory_match_center_tolerance", 20.0)
-        # dedicated tolerance for WHITE/GRAY items (mono descriptors).
-        # Real-board calibration ( archive): the same desaturated
-        # item in two cells compares at ~8.8, different items at 50+ — 24
-        # sits ~2.7x above 'same' and ~2x below 'different'.
-        mono_tol = _cfg_float("memory_match_mono_tolerance", 24.0)
+        icon_tol = min(12.0, max(0.0, _cfg_float("memory_match_identity_tolerance", 12.0)))
         cover_diff_tol = _cfg_float("memory_match_cover_diff_tolerance", 6.0)
-        qty_tol = _cfg_float("memory_match_qty_tolerance", 0.12)
+        qty_tol = min(0.12, max(0.0, _cfg_float("memory_match_qty_tolerance", 0.12)))
         green_threshold = MM_GREEN_FRACTION
         global _MIN_ICON_PIXELS, _MIN_ART_PIXELS
         _MIN_ICON_PIXELS = max(8, int(_cfg_float("memory_match_min_icon_pixels", 40)))
@@ -1492,9 +1449,9 @@ class MemoryMatchMixin:
 
         # Prefer the covered board after Start. The pre-Start capture is
         # only a fallback if the board cannot be sampled again.
-        covered_crops: dict[tuple[int, int], Any] = {}
+        covered_crops = runtime.setdefault("covered_crops", {})
         baseline_path = os.path.join(tmpdir, "grid_baseline.png")
-        if os.path.exists(baseline_path):
+        if not covered_crops and os.path.exists(baseline_path):
             try:
                 from PIL import Image
                 _pad0 = int(self._mm_get("memory_match_cell_padding", 4))
@@ -1524,11 +1481,11 @@ class MemoryMatchMixin:
                 snap_a = os.path.join(tmpdir, "cover_ref.png")
                 snap_b = os.path.join(tmpdir, "cover_ref2.png")
                 for _try in range(3):
-                    if not _capture_tile_screenshot(x0, y0, w, h, snap_a):
+                    if not getattr(self, "_mm_capture", _capture_tile_screenshot)(x0, y0, w, h, snap_a):
                         return False
                     if not self._mm_sleep(0.9):
                         return False
-                    if not _capture_tile_screenshot(x0, y0, w, h, snap_b):
+                    if not getattr(self, "_mm_capture", _capture_tile_screenshot)(x0, y0, w, h, snap_b):
                         return False
                     if _grid_mean_abs_diff(snap_a, snap_b) <= 6.0:
                         break
@@ -1577,7 +1534,7 @@ class MemoryMatchMixin:
                 dbg = os.path.join(tmpdir, "debug")
                 os.makedirs(dbg, exist_ok=True)
                 stamp = datetime.now().strftime("%H%M%S")
-                _capture_tile_screenshot(x0, y0, w, h, os.path.join(dbg, f"{stamp}_{tag}_grid.png"))
+                getattr(self, "_mm_capture", _capture_tile_screenshot)(x0, y0, w, h, os.path.join(dbg, f"{stamp}_{tag}_grid.png"))
                 for _cx, _cy, _cc, _cr in cells:
                     _src = os.path.join(tmpdir, f"cell_{_cc}_{_cr}.png")
                     if os.path.exists(_src):
@@ -1595,10 +1552,10 @@ class MemoryMatchMixin:
                 pass
 
         # ---- session state ----
-        tile_state: dict[tuple[int, int], dict] = {}
-        explored: set[tuple[int, int]] = set()
-        matched: set[tuple[int, int]] = set()
-        failed_pairs: set[frozenset] = set()
+        tile_state = runtime.setdefault("tile_state", {})
+        explored = runtime.setdefault("explored", set())
+        matched = runtime.setdefault("matched", set())
+        failed_pairs = runtime.setdefault("failed_pairs", set())
 
         def _click_cell(c, r):
             target = next((t for t in cells if t[2] == c and t[3] == r), None)
@@ -1612,7 +1569,7 @@ class MemoryMatchMixin:
         def _park_mouse():
             try:
                 if valid_client_point((park_x, park_y), self._mm_input_rect()):
-                    autoit.mouse_move(int(park_x), int(park_y), 3)
+                    getattr(self, "_bound_profile_device", autoit).mouse_move(int(park_x), int(park_y), 3)
             except Exception:
                 pass
 
@@ -1626,8 +1583,8 @@ class MemoryMatchMixin:
             state dict; "readable" is False for covered or unreadable cells."""
             target = next((t for t in cells if t[2] == c and t[3] == r), None)
             path = os.path.join(tmpdir, f"cell_{c}_{r}.png")
-            state = {"icon": None, "center": None, "qty_sig": None, "sig": None,
-                     "alt_icon": None, "alt_center": None, "alt_qty_sig": None, "alt_sig": None,
+            state = {"icon": None, "art": None, "qty_sig": None, "sig": None,
+                     "alt_icon": None, "alt_art": None, "alt_qty_sig": None, "alt_sig": None,
                      "micon": None, "alt_micon": None,
                      "green": 0.0, "path": path, "readable": False, "covered": False,
                      "pos": (c, r)}
@@ -1637,29 +1594,24 @@ class MemoryMatchMixin:
             cw, ch = max(50, crop_width), max(40, crop_height)
 
             def _read_once(suffix: str) -> dict:
-                read = {"icon": None, "center": None, "qty_sig": None, "sig": None,
+                read = {"icon": None, "art": None, "qty_sig": None, "sig": None,
                         "micon": None, "green": 0.0, "covered": False}
                 img_path = path if not suffix else path.replace(".png", f"{suffix}.png")
-                if not _capture_tile_screenshot(cx - cw // 2, cy - ch // 2, cw, ch, img_path):
+                if not getattr(self, "_mm_capture", _capture_tile_screenshot)(cx - cw // 2, cy - ch // 2, cw, ch, img_path):
                     return read
                 try:
                     from PIL import Image
                     with Image.open(img_path) as screenshot:
                         tile_img = screenshot.convert("RGB")
                     read["sig"] = _tile_signature(tile_img)
-                    read["center"] = _center_signature(tile_img)
-                    # Primary identity signal: background-invariant icon
-                    # descriptor (the panel background changes constantly,
-                    # so raw pixel signatures never match between cells).
                     read["icon"] = _tile_icon_descriptor(tile_img)
-                    # Quantity as an image: the bottom-strip mask is part
-                    # of the tile identity (same art + same qty = pair).
+                    read["art"] = _tile_art_descriptor(tile_img)
                     read["qty_sig"] = _tile_qty_descriptor(tile_img)
                     arr = np.asarray(tile_img.convert("RGB")).astype(float)
                     _r, _g, _b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
                     read["green"] = float(((_g > 140) & (_g - _r > 60) & (_g - _b > 60)).sum() / arr.shape[0] / arr.shape[1])
                 except Exception:
-                    return {"icon": None, "center": None, "qty_sig": None, "sig": None,
+                    return {"icon": None, "art": None, "qty_sig": None, "sig": None,
                             "micon": None, "green": 0.0, "covered": False}
                 ref_crop = covered_crops.get((c, r))
                 if ref_crop is not None:
@@ -1673,6 +1625,7 @@ class MemoryMatchMixin:
                     # No reference for this cell (it was already revealed at
                     # session start): fall back to the art-gate logic.
                     cov = (read["icon"] is None
+                           and not (read["art"] is not None and read["qty_sig"] is not None)
                            and _tile_bgdiff_pixels(tile_img) < _tile_bgdiff_reveal_threshold(cw, ch))
                 read["covered"] = cov
                 if not cov:
@@ -1680,22 +1633,27 @@ class MemoryMatchMixin:
                     # fully desaturated (white/gray) item art, which passes
                     # neither the saturation gate nor the dim-bar gate (the
                     # covered-reference diff above already proved the tile is
-                    # NOT the covered card). Stored for COLORED tiles too, so
-                    # a white item is never compared against a colored one
-                    # through the weak center-signature fallback.
+                    # NOT the covered card). This is only a readability signal;
+                    # pairing uses the separate art and quantity descriptors.
                     try:
                         read["micon"] = _tile_mono_descriptor(tile_img)
                     except Exception:
                         read["micon"] = None
                 return read
 
+            sample_keys = ("icon", "art", "qty_sig", "sig", "green", "covered", "micon")
+
+            def identified(sample):
+                return (not sample["covered"] and sample["art"] is not None
+                        and sample["qty_sig"] is not None)
+
             for attempt_no in range(1, retries + 1):
                 read = _read_once("")
-                for k in ("icon", "center", "qty_sig", "sig", "green", "covered", "micon"):
+                for k in sample_keys:
                     state[k] = read[k]
-                state["readable"] = ((state["icon"] is not None or state["micon"] is not None)
+                state["readable"] = ((state["icon"] is not None or state["micon"] is not None or identified(state))
                                      and not state["covered"])
-                if state["readable"] or attempt_no == retries:
+                if identified(state) or attempt_no == retries:
                     break
                 if not self._mm_sleep(retry_delay):
                     break
@@ -1710,11 +1668,7 @@ class MemoryMatchMixin:
                     if not self._mm_sleep(0.18):
                         break
                     alt = _read_once("_alt")
-                    same_icon = (alt["icon"] is not None and state["icon"] is not None
-                                 and _icon_distance(state["icon"], alt["icon"]) <= icon_tol)
-                    same_mono = (alt.get("micon") is not None and state.get("micon") is not None
-                                 and _icon_distance(state["micon"], alt["micon"]) <= mono_tol)
-                    unstable = not (same_icon or same_mono)
+                    stable = (_matching_tile_distance(state, alt, icon_tol, qty_tol) is not None)
                     alt_green = float(alt.get("green") or 0.0)
                     if (alt_green >= green_threshold and state["readable"]
                             and float(state.get("green") or 0.0) < green_threshold):
@@ -1728,15 +1682,20 @@ class MemoryMatchMixin:
                         state["green"] = alt_green
                         break
                     # The second tile can flip back between captures.
-                    if alt["covered"] or (alt["icon"] is None and alt["micon"] is None):
+                    if alt["covered"] or (alt["icon"] is None and alt["micon"] is None and not identified(alt)):
                         break
-                    for k in ("icon", "center", "qty_sig", "sig", "green", "covered", "micon"):
-                        state["alt_" + k] = alt[k]
-                    if not unstable:
+                    if stable:
+                        for k in sample_keys:
+                            state["alt_" + k] = alt[k]
                         break
-                    for k in ("icon", "center", "qty_sig", "sig", "green", "covered", "micon"):
+                    # An unreadable animation frame must not displace a
+                    # complete identity or contribute a partial alternative.
+                    if identified(state) and not identified(alt):
+                        continue
+                    for k in sample_keys:
                         state[k] = alt[k]
-                    state["readable"] = ((state["icon"] is not None or state["micon"] is not None)
+                        state["alt_" + k] = None
+                    state["readable"] = ((state["icon"] is not None or state["micon"] is not None or identified(state))
                                          and not state["covered"])
                     if not state["readable"]:
                         break
@@ -1746,6 +1705,9 @@ class MemoryMatchMixin:
             delay = second_reveal_delay if second else reveal_delay
             if not _click_cell(c, r):
                 return None
+            pending = runtime.get("pending")
+            if pending is not None:
+                pending["b_sent" if second else "a_sent"] = True
             _park_mouse()
             if not self._mm_sleep(delay):
                 return None
@@ -1763,67 +1725,11 @@ class MemoryMatchMixin:
             return state
 
         def _identity_distance(a, b):
-            """Primary identity distance: the background-invariant icon
-            descriptor when available on BOTH tiles, else the legacy center
-            signature. Each tile may carry TWO samples (main + alt); the
-            BEST (minimum) pairwise distance wins, so one noisy frame (a
-            mid-flip artifact) no longer breaks a real match.
-            Returns (distance, tolerance_used) or (None, None)."""
-            best = None
-            for ka in ("icon", "alt_icon"):
-                for kb in ("icon", "alt_icon"):
-                    va, vb = a.get(ka), b.get(kb)
-                    if va is not None and vb is not None:
-                        d = _icon_distance(va, vb)
-                        if best is None or d < best:
-                            best = d
-            if best is not None:
-                return best, icon_tol
-            # white/gray items carry the background-silhouette
-            # descriptor instead of the art descriptor; the two kinds are
-            # never cross-compared (different mask semantics), so mono pairs
-            # get their own tolerance.
-            best_mono = None
-            for ka in ("micon", "alt_micon"):
-                for kb in ("micon", "alt_micon"):
-                    va, vb = a.get(ka), b.get(kb)
-                    if va is not None and vb is not None:
-                        d = _icon_distance(va, vb)
-                        if best_mono is None or d < best_mono:
-                            best_mono = d
-            if best_mono is not None:
-                return best_mono, mono_tol
-            for ka in ("center", "alt_center"):
-                for kb in ("center", "alt_center"):
-                    va, vb = a.get(ka), b.get(kb)
-                    if va is not None and vb is not None:
-                        d = _center_distance(va, vb)
-                        if best is None or d < best:
-                            best = d
-            if best is not None:
-                return best, center_tol
-            return None, None
-
-        def _tiles_same(a, b, *, require_quantity=False) -> bool:
-            if not a or not b:
-                return False
-            d, tol_now = _identity_distance(a, b)
-            if d is None or d > tol_now:
-                return False
-            best_q = None
-            for ka in ("qty_sig", "alt_qty_sig"):
-                for kb in ("qty_sig", "alt_qty_sig"):
-                    va, vb = a.get(ka), b.get(kb)
-                    if va is not None and vb is not None:
-                        qd = _qty_mask_distance(va, vb)
-                        if best_q is None or qd < best_q:
-                            best_q = qd
-            if best_q is None:
-                return not require_quantity
-            return best_q <= qty_tol
+            return _matching_tile_distance(a, b, icon_tol, qty_tol)
 
         def _remember(pos, state):
-            if state["readable"] and state["green"] < green_threshold:
+            if (state["readable"] and state["green"] < green_threshold
+                    and state.get("art") is not None and state.get("qty_sig") is not None):
                 tile_state[pos] = state
 
         def _partner_from_memory(state) -> tuple | None:
@@ -1837,10 +1743,8 @@ class MemoryMatchMixin:
                     continue
                 if frozenset((pos, state.get("pos"))) in failed_pairs:
                     continue
-                d, _tol = _identity_distance(state, st)
-                if d is None:
-                    continue
-                if _tiles_same(state, st, require_quantity=True) and d < best_dist:
+                d = _identity_distance(state, st)
+                if d is not None and d < best_dist:
                     best_pos = pos
                     best_dist = d
             return best_pos
@@ -1854,7 +1758,7 @@ class MemoryMatchMixin:
                     pos_b, st_b = entries[j]
                     if frozenset((pos_a, pos_b)) in failed_pairs:
                         continue
-                    if _tiles_same(st_a, st_b, require_quantity=True):
+                    if _identity_distance(st_a, st_b) is not None:
                         return (pos_a, pos_b)
             return None
 
@@ -1912,87 +1816,173 @@ class MemoryMatchMixin:
                 return "missed"
             return "unknown"
 
-        # The board is fully covered right now - build the REAL per-cell
-        # covered references from the post-Start board (stability-verified).
-        # This is the ground truth for every "covered" verdict in this
-        # session; the pre-Start baseline stays only as a fallback.
-        if not _capture_cover_refs():
-            self._mm_log(
-                "[MemoryMatch] Post-Start cover reference failed - relying on the "
-                "pre-Start baseline (verdicts may be unreliable).")
+        # Capture the covered board once. Re-capturing it on a resumed turn
+        # would mistake already revealed cards for the backs.
+        if not runtime.get("cover_attempted"):
+            if not _capture_cover_refs():
+                self._mm_log("[MemoryMatch] Could not capture every covered card; using available references.")
+            runtime["cover_attempted"] = True
 
         unreadable_streak = 0
         unreadable_limit = max(2, int(_cfg_float("memory_match_unreadable_limit", 4)))
-        while self.detection_running and out["turns_used"] < MM_MAX_TURNS:
-            pair = _pair_from_memory()
+        deadline = time.monotonic() + 180.0
+
+        def progress():
+            callback = getattr(self, "_mm_progress", None)
+            if callback:
+                callback(out["turns_used"], out["matches"])
+
+        def finish_turn(pending, verdict):
+            pos_a, pos_b = pending["a"], pending["b"]
+            if not pending.get("counted"):
+                out["turns_used"] += 1
+                pending["counted"] = True
+            if verdict == "scored":
+                matched.update((pos_a, pos_b))
+                out["matches"] += 1
+            if verdict == "failed":
+                failed_pairs.add(frozenset((pos_a, pos_b)))
+            if verdict != "unconfirmed":
+                runtime.pop("pending", None)
+            explored.add(pos_b)
+            progress()
+            self._mm_log(f"[MemoryMatch] Turn {out['turns_used']}: {pos_a}+{pos_b} {verdict} ({out['matches']} matched).")
+            _mm_debug_snapshot(f"turn{out['turns_used']}_{verdict}")
+
+        for _attempt in range(80):
+            if (not self.detection_running or not self._mm_input_rect()
+                    or time.monotonic() >= deadline or out["turns_used"] >= MM_MAX_TURNS):
+                break
+            pending = runtime.get("pending")
             available = [t[2:] for t in cells if t[2:] not in matched]
             unknown = [pos for pos in available if pos not in explored]
-            if len(available) < 2 or (pair is None and not unknown):
-                break
+            pair = _pair_from_memory()
 
-            pos_a = pair[0] if pair else unknown[0]
-            st_a = _reveal_cell(*pos_a)
-            if st_a is None:
-                break
-            explored.add(pos_a)
-            if _tile_green(st_a):
-                matched.add(pos_a)
-                continue
-            if not _tile_open(st_a):
-                tile_state.pop(pos_a, None)
-                unreadable_streak += 1
-                if unreadable_streak >= unreadable_limit:
-                    self._mm_log(f"[MemoryMatch] {unreadable_streak} cells did not open; check the grid calibration.")
+            if pending and pending.get("b_sent"):
+                # The previous lease may have lost focus after sending the
+                # second card click. Observe that same pair before choosing
+                # another one; never count a second turn for the saved pair.
+                a_pos, b_pos = pending["a"], pending["b"]
+                aa = _capture_cell(*a_pos, retries=1)
+                bb = _capture_cell(*b_pos, retries=1)
+                if _tile_green(aa) and _tile_green(bb):
+                    verdict = "scored"
+                elif aa["covered"] and bb["covered"] and pending.get("a_opened"):
+                    verdict = "failed"
+                else:
+                    verdict = _await_pair_verdict(a_pos, b_pos, bb)
+                if verdict in ("scored", "failed", "unconfirmed"):
+                    finish_turn(pending, verdict)
+                    if verdict == "unconfirmed":
+                        break
+                    continue
+                if verdict not in ("already_matched", "missed"):
                     break
-                continue
-            unreadable_streak = 0
-            _remember(pos_a, st_a)
+                if verdict == "already_matched":
+                    matched.add(b_pos)
+                else:
+                    failed_pairs.add(frozenset((a_pos, b_pos)))
+                pending.pop("b_sent", None)
+                pending.pop("b", None)
 
-            # A remembered pair starts with both cards covered. During
-            # exploration only this turn's first card is already open.
-            partner = pair[1] if pair else _partner_from_memory(st_a)
+            if pending:
+                pos_a = pending["a"]
+                if not pending.get("a_sent"):
+                    runtime.pop("pending", None)
+                    continue
+                st_a = _capture_cell(*pos_a, retries=1)
+                if _tile_green(st_a):
+                    matched.add(pos_a)
+                    runtime.pop("pending", None)
+                    continue
+                if st_a["covered"]:
+                    # No first card remains open. This is not a played pair.
+                    explored.add(pos_a)
+                    runtime.pop("pending", None)
+                    continue
+                if not _tile_open(st_a):
+                    break
+                pending["a_opened"] = True
+                _remember(pos_a, st_a)
+            else:
+                if len(available) < 2:
+                    break
+                # Prefer remembered pairs; if every card has been seen,
+                # continue with untried known combinations rather than
+                # abandoning the remaining chances.
+                eligible = [pos for pos in unknown + [p for p in available if p not in unknown]
+                            if any(other != pos and frozenset((pos, other)) not in failed_pairs for other in available)]
+                if pair:
+                    pos_a = pair[0]
+                elif eligible:
+                    pos_a = eligible[0]
+                else:
+                    break
+                pending = runtime["pending"] = {"a": pos_a}
+                st_a = _reveal_cell(*pos_a)
+                if st_a is None:
+                    break
+                explored.add(pos_a)
+                if _tile_green(st_a):
+                    matched.add(pos_a)
+                    runtime.pop("pending", None)
+                    continue
+                if not _tile_open(st_a):
+                    tile_state.pop(pos_a, None)
+                    unreadable_streak += 1
+                    if st_a["covered"]:
+                        runtime.pop("pending", None)
+                    if unreadable_streak >= unreadable_limit:
+                        self._mm_log(f"[MemoryMatch] {unreadable_streak} cells did not open; check the grid calibration.")
+                        break
+                    continue
+                unreadable_streak = 0
+                pending["a_opened"] = True
+                _remember(pos_a, st_a)
+
+            partner = _partner_from_memory(st_a)
+            if pair and pair[0] == pos_a and _identity_distance(st_a, tile_state.get(pair[1])) is not None:
+                partner = pair[1]
             alternatives = unknown + [pos for pos in available if pos not in unknown]
-            candidates = ([partner] if partner is not None else []) + [
+            candidates = ([partner] if partner is not None and partner != pos_a and partner not in matched
+                           and frozenset((pos_a, partner)) not in failed_pairs else []) + [
                 pos for pos in alternatives
-                if pos != pos_a and pos != partner and frozenset((pos_a, pos)) not in failed_pairs
+                if pos != pos_a and pos != partner and pos not in matched
+                and frozenset((pos_a, pos)) not in failed_pairs
             ]
+            if not candidates:
+                break
             for pos_b in candidates:
+                if not self._mm_input_rect() or time.monotonic() >= deadline:
+                    return dict(out)
+                pending["b"] = pos_b
+                pending.pop("b_sent", None)
                 st_b = _reveal_cell(*pos_b, second=True)
                 if st_b is None:
-                    return out
+                    return dict(out)
                 _remember(pos_b, st_b)
                 verdict = _await_pair_verdict(pos_a, pos_b, st_b)
                 if verdict == "cancelled":
-                    return out
+                    return dict(out)
                 if verdict == "already_matched":
                     matched.add(pos_b)
                     continue
-                if verdict in ("unconfirmed", "missed", "unknown"):
-                    remaining = self._mm_remaining_chances(grid)
-                    if remaining is not None and MM_MAX_TURNS - remaining > out["turns_used"]:
-                        out["turns_used"] = MM_MAX_TURNS - remaining - 1
-                    elif verdict == "missed":
-                        continue
-                    elif verdict == "unknown":
-                        return out
-
-                explored.add(pos_b)
-                out["turns_used"] += 1
-                turn = out["turns_used"]
-                if verdict == "scored":
-                    matched.update((pos_a, pos_b))
-                    out["matches"] += 1
-                else:
-                    # An accepted flip still costs a turn when the
-                    # animation or the score color cannot be read.
+                if verdict == "missed":
                     failed_pairs.add(frozenset((pos_a, pos_b)))
-                self._mm_log(f"[MemoryMatch] Turn {turn}: {pos_a}+{pos_b} {verdict} "
-                             f"({out['matches']} matched).")
-                _mm_debug_snapshot(f"turn{turn}_{verdict}")
+                    continue
+                if verdict == "unknown":
+                    return dict(out)
+                # 'unconfirmed' means the second card actually opened, so a
+                # chance was used. Keep the pending pair to settle on resume.
+                finish_turn(pending, verdict)
+                if verdict == "unconfirmed":
+                    return dict(out)
                 break
             else:
+                pending.pop("b_sent", None)
+                pending.pop("b", None)
                 break
-        return out
+        return dict(out)
 
     # ---- periodic loop ----
     def memory_match_loop(self):

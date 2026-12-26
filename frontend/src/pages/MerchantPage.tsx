@@ -82,7 +82,7 @@ function ItemTable({ items, onChange, accent }: {
 
 export default function MerchantPage() {
     const t = useT();
-    const { config, saveConfig, error } = useConfig();
+    const { config, saveConfig, error, profileAccount } = useConfig();
 
 
     const [mariOpen, setMariOpen] = useState(false);
@@ -176,7 +176,7 @@ export default function MerchantPage() {
                 />
                 {config.merchant_ocr && (
                     <div className="info-banner" style={{ marginTop: "10px", marginBottom: "10px" }}>
-                        {!isLinuxDesktop && <ToggleSwitch
+                        {!profileAccount && !isLinuxDesktop && <ToggleSwitch
                             id="merchant-cache-hint"
                             label="Use Roblox cache hints"
                             description="Check chat sooner when the local cache shows fresh merchant activity. The cache is never changed, and chat still has to confirm each arrival."
@@ -289,7 +289,7 @@ export default function MerchantPage() {
                     <div className="card-icon">🔔</div>
                     <div>
                         <h3>Discord Pings</h3>
-                        <p>Get notified when merchants are found</p>
+                        <p>{profileAccount ? t("Ping recipients come from the main panel.") : "Get notified when merchants are found"}</p>
                     </div>
                 </div>
 
@@ -299,7 +299,7 @@ export default function MerchantPage() {
                     checked={config.ping_mari || false}
                     onChange={(val) => updateConfig("ping_mari", val)}
                 />
-                {config.ping_mari && (
+                {!profileAccount && config.ping_mari && (
                     <div className="form-group" style={{ marginTop: "6px", marginBottom: "10px" }}>
                         <label className="form-label">{t("Discord ping IDs")}</label>
                         <input
@@ -319,7 +319,7 @@ export default function MerchantPage() {
                     checked={config.ping_jester || false}
                     onChange={(val) => updateConfig("ping_jester", val)}
                 />
-                {config.ping_jester && (
+                {!profileAccount && config.ping_jester && (
                     <div className="form-group" style={{ marginTop: "6px", marginBottom: "10px" }}>
                         <label className="form-label">{t("Discord ping IDs")}</label>
                         <input
@@ -339,7 +339,7 @@ export default function MerchantPage() {
                     checked={config.ping_rin || false}
                     onChange={(val) => updateConfig("ping_rin", val)}
                 />
-                {config.ping_rin && (
+                {!profileAccount && config.ping_rin && (
                     <div className="form-group" style={{ marginTop: "6px", marginBottom: "10px" }}>
                         <label className="form-label">{t("Discord ping IDs")}</label>
                         <input

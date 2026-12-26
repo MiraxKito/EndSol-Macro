@@ -1,6 +1,7 @@
 import { useConfig } from "../contexts/ConfigContext";
 import { useState, useEffect } from "react";
 import { BUILTIN_CALIBRATION_PRESETS } from "../data/calibrationPresets";
+import { BIOME_SELECTOR_VISIBLE } from "../data/biomeSelector";
 import { useT } from "../i18n";
 
 type CalibrationField = {
@@ -45,7 +46,7 @@ type MouseActionRequirement = {
     calibrations: string[];
 };
 
-const CALIBRATION_GROUPS: CalibrationGroup[] = [
+export const CALIBRATION_GROUPS: CalibrationGroup[] = [
     {
         id: "movements",
         label: "Movements Calibration",
@@ -81,6 +82,7 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
         color: "#7c5bf5",
         fields: [
             { key: "merchant_open_button", label: "Open Button" },
+            { key: "merchant_leave_button", label: "Merchant Leave Button" },
             { key: "jester_exchange_button", label: "Jester Exchange Button" },
             { key: "merchant_dialogue_box", label: "Dialogue Box" },
             { key: "purchase_amount_button", label: "Amount Input" },
@@ -111,6 +113,7 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
         fields: [
             { key: "memory_match_grid_region", label: "Memory Match Grid Region (drag the 5×4 area)", isRegion: true },
             { key: "memory_match_start_button", label: "Memory Match Start Button" },
+            { key: "memory_match_start_close_button", label: "Memory Match Start Panel Close (X)" },
             { key: "memory_match_close_button", label: "Memory Match Close Button" },
             { key: "daily_event_check_button", label: "Daily Event Check Button" },
             { key: "daily_event_close_button", label: "Daily Event Pop-up Close Button" },
@@ -119,7 +122,6 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
             { key: "quest_board_accept_button", label: "Quest Board Accept Button" },
             { key: "quest_board_dismiss_button", label: "Quest Board Dismiss Button" },
             { key: "quest_board_claim_button", label: "Quest Board Claim Button" },
-            { key: "quest_board_left_arrow", label: "Quest Board Left Arrow" },
             { key: "quest_board_right_arrow", label: "Quest Board Right Arrow" },
             { key: "quest_board_close_button", label: "Quest Board Close Button" },
             { key: "autoroll_status_region", label: "Auto-Roll Status OCR Region (Auto-roll: ON/OFF)", isRegion: true },
@@ -188,6 +190,21 @@ const CALIBRATION_GROUPS: CalibrationGroup[] = [
             { key: "jake_workshop_close_button", label: "Close Workshop Button" },
         ],
     },
+    ...(BIOME_SELECTOR_VISIBLE ? [{
+        id: "biome-selector",
+        label: "Biome Selector Calibration",
+        color: "#7edbb3",
+        fields: [
+            { key: "bs_charge_region", label: "BS Charge Region", isRegion: true },
+            { key: "bs_drive_list_region", label: "BS Drive List Region", isRegion: true },
+            { key: "bs_close_button", label: "BS Close Button" },
+            { key: "bs_selected_region", label: "BS Selected Drive Region", isRegion: true },
+            { key: "bs_confirm_region", label: "BS Confirmation Region", isRegion: true },
+            { key: "bs_confirm_charge_region", label: "BS Ready Text on Confirmation", isRegion: true },
+            { key: "bs_confirm_close_button", label: "BS Confirmation Close Button" },
+            { key: "bs_confirm_button", label: "BS Confirm Button" },
+        ],
+    }] : []),
     {
         id: "fishing",
         label: "Fishing Calibration",
@@ -234,7 +251,15 @@ const WORKBENCH_GROUPS: CalibrationGroup[] = [
 ].map(group => ({ ...group, fields: [...group.fields, ...EXTRA_OVERVIEW_FIELDS.filter(field =>
     field.group === group.id && group.id !== "eden" && !group.fields.some(existing => existing.key === field.key))] }));
 
-const FIELD_HINTS: Record<string, string> = {
+export const FIELD_HINTS: Record<string, string> = {
+    bs_charge_region: "Outline the entire visible charge and cooldown text in Biome Selector.",
+    bs_drive_list_region: "Outline the visible list of Drives inside Biome Selector.",
+    bs_selected_region: "Include both You have selected and the Drive name below it.",
+    bs_confirm_region: "Outline only the question Are you sure?",
+    bs_confirm_charge_region: "Outline the ready message at the bottom of the confirmation panel.",
+    bs_close_button: "Select the X on the Drive list.",
+    bs_confirm_close_button: "Select the X on the confirmation panel.",
+    bs_confirm_button: "Select the center of the confirmation button.",
     fishing_click_position: "Open the fishing panel and select the center of Fish.",
     fishing_start_button_region: "If Fish is missed at your window size, outline the entire Fish button. Keep the click point inside.",
     fishing_bar_region: "Draw a rectangle around the entire upper fishing bar.",
@@ -243,6 +268,7 @@ const FIELD_HINTS: Record<string, string> = {
     fishing_close_button_pos: "With a catch result open, select its X.",
     fishing_confirm_sell_all_button: "Open Sell All and select the center of the green Sell in the confirmation.",
     fishing_shop_sell_all_button: "Select Sell All in the shop, not Sell in the confirmation.",
+    merchant_leave_button: "Open the merchant dialogue and select the center of the red Leave button, not the shop X.",
     item_name_ocr_pos: "Include the full item title, with room for longer names. Leave out the description.",
     fishing_shop_sell_tab: "Select the Sell tab at the top of the fishing shop.",
 };
@@ -265,6 +291,7 @@ const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
     { page: "Fishing", feature: "Fishing Auto Merchant Every X Fish", calibrations: ["Inventory Click Calibration", "Merchant Calibrations"] },
     { page: "Fishing", feature: "Fishing Merchant Chat OCR", calibrations: ["Movements Calibration"] },
     { page: "Fishing", feature: "Fishing BR/SC Every X Fish", calibrations: ["Inventory Click Calibration"] },
+    ...(BIOME_SELECTOR_VISIBLE ? [{ page: "Fishing", feature: "Fishing BS Every X Fish", calibrations: ["Inventory Click Calibration", "Biome Selector Calibration"] }] : []),
 
     { page: "Merchant", feature: "Auto Merchant Teleporter", calibrations: ["Inventory Click Calibration", "Merchant Calibrations"] },
     { page: "Merchant", feature: "Merchant Chat OCR", calibrations: ["Movements Calibration"] },
@@ -272,6 +299,7 @@ const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
 
     { page: "Misc", feature: "Biome Randomizer (BR)", calibrations: ["Inventory Click Calibration"] },
     { page: "Misc", feature: "Strange Controller (SC)", calibrations: ["Inventory Click Calibration"] },
+    ...(BIOME_SELECTOR_VISIBLE ? [{ page: "Misc", feature: "Biome Selector (BS)", calibrations: ["Inventory Click Calibration", "Biome Selector Calibration"] }] : []),
     { page: "Auto Pop Buff", feature: "Auto Pop Buffs", calibrations: ["Inventory Click Calibration"] },
     { page: "Misc", feature: "Auto Reconnect (Join Button in Sol's RNG)", calibrations: ["Inventory Click Calibration"] },
     { page: "Misc", feature: "Periodical Aura Screenshot", calibrations: ["Equip Aura Calibration", "Inventory Click Calibration"] },
@@ -293,12 +321,12 @@ const MOUSE_ACTION_REQUIREMENTS: MouseActionRequirement[] = [
 ];
 
 // Helper component for coordinate inputs
-function CoordInput({ label, value, onChange, isRegion = false, onCalibrate, disabled }: {
+export function CoordInput({ label, value, onChange, isRegion = false, onCalibrate, disabled }: {
     label: string,
     value: number[],
     onChange: (val: number[]) => void,
     isRegion?: boolean,
-    onCalibrate: () => void;
+    onCalibrate?: () => void;
     disabled?: boolean;
 }) {
     const t = useT();
@@ -328,12 +356,12 @@ function CoordInput({ label, value, onChange, isRegion = false, onCalibrate, dis
                         {label}
                     </label>
                 </div>
-                <button
+{onCalibrate && <button
                     className="btn btn-sm"
                     onClick={onCalibrate} disabled={disabled}
                 >
                     {t(isRegion ? "Mark a region" : "Mark a point")}
-                </button>
+                </button>}
             </div>
             <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                 {/* X */}
@@ -397,6 +425,7 @@ export default function CalibrationPage() {
     enableGroup(!!(cfg.fishing_mode && !cfg.fishing_on_spot), "movements");
     enableGroup(!!(cfg.merchant_teleporter || cfg.fishing_use_merchant_every_x_fish), "merchant", "inventory");
     enableGroup(!!cfg.fishing_use_br_sc_every_x_fish, "inventory");
+    enableGroup(BIOME_SELECTOR_VISIBLE && !!(cfg.biome_selector || cfg.fishing_use_bs_every_x_fish), "biome-selector", "inventory");
     enableGroup(!!cfg.fishing_equip_aura_before_movement, "aura", "inventory");
     enableGroup(!!(cfg.enable_potion_crafting || cfg.enable_potion_switching), "potion");
     enableGroup(!!cfg.enable_jake_craft, "jakecraft");
@@ -537,8 +566,10 @@ export default function CalibrationPage() {
         if (!config) return;
         setSelectedRes(String((config as any).calibration_preset_resolution || "1920x1080"));
         setSelectedScale(String((config as any).calibration_preset_scale || "100%"));
-        setSelectedMode(String((config as any).calibration_preset_mode || "Fullscreen"));
-    }, [config?.calibration_preset_resolution, config?.calibration_preset_scale, config?.calibration_preset_mode]);
+        const storedMode = String((config as any).calibration_preset_mode || "Fullscreen");
+        setSelectedMode(storedMode === "Windowed" && (config as any)._calibration_reference_rect?.[3] === 1009
+            ? "Windowed:1009" : storedMode);
+    }, [config?.calibration_preset_resolution, config?.calibration_preset_scale, config?.calibration_preset_mode, config?._calibration_reference_rect?.[3]]);
 
     if (error) return <div style={{ padding: "20px", color: "red" }}>Error: {error}</div>;
     if (!config) return <div style={{ padding: "20px" }}>Loading...</div>;
@@ -556,12 +587,16 @@ export default function CalibrationPage() {
     };
 
 
+    const modeId = (p: any) => p.mode === "Windowed" && p.client_rect?.[2] === 1920
+        && p.client_rect?.[3] === 1009 ? "Windowed:1009" : p.mode;
+    const modeLabel = (id: string) => id === "Windowed:1009" ? t("Windowed (Windows 11 · 1920×1009, 48 px taskbar)")
+        : id === "Windowed" && selectedRes === "1920x1080" && selectedScale === "100%" ? t("Windowed (1920×1017, 40 px taskbar)") : t(id);
     const uniqueResolutions = Array.from(new Set(presets.map(p => p.resolution)));
     const availableScales = Array.from(new Set(presets.filter(p => p.resolution === selectedRes).map(p => p.scale)));
-    const availableModes = Array.from(new Set(presets.filter(p => p.resolution === selectedRes && p.scale === selectedScale).map(p => p.mode)));
+    const availableModes = Array.from(new Set(presets.filter(p => p.resolution === selectedRes && p.scale === selectedScale).map(modeId)));
 
     const handleApplyClick = () => {
-        const preset = presets.find(p => p.resolution === selectedRes && p.scale === selectedScale && p.mode === selectedMode);
+        const preset = presets.find(p => p.resolution === selectedRes && p.scale === selectedScale && modeId(p) === selectedMode);
         if (!preset || !preset.calibrations) {
             setCalibrationStatus(t("Choose a resolution, scale and window mode."));
             return;
@@ -754,7 +789,7 @@ export default function CalibrationPage() {
                         >
                             <option value="">Select Mode</option>
                             {availableModes.map((mode: any) => (
-                                <option key={mode} value={mode}>{mode}</option>
+                                <option key={mode} value={mode}>{modeLabel(mode)}</option>
                             ))}
                         </select>
                     </div>

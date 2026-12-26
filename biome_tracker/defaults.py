@@ -34,6 +34,15 @@ def normalize_panel_effect_quality(value):
     return value if value in ("auto", "full", "light", "static") else "auto"
 
 
+def normalize_panel_sound_volume(value):
+    if type(value) not in (int, float):
+        return 30
+    try:
+        return max(0, min(100, round(value)))
+    except (ValueError, OverflowError):
+        return 30
+
+
 DEFAULT_GAME_LOAD_SECONDS = 360
 
 
@@ -58,6 +67,40 @@ def normalize_crafting_settings(cfg):
         if not isinstance(cfg.get(key), str):
             cfg[key] = ""
 
+
+# Both selector panels have their own close point. Values are screen pixels.
+BS_PRESETS = {
+    (0, 0, 1920, 1080): {
+        "bs_charge_region": [634, 693, 479, 29],
+        "bs_drive_list_region": [635, 388, 476, 299],
+        "bs_close_button": [1281, 358],
+        "bs_selected_region": [707, 454, 330, 64],
+        "bs_confirm_region": [775, 547, 210, 34],
+        "bs_confirm_charge_region": [631, 706, 483, 26],
+        "bs_confirm_close_button": [1281, 370],
+        "bs_confirm_button": [785, 607],
+    },
+    (0, 23, 1920, 1017): {
+        "bs_charge_region": [634, 685, 479, 29],
+        "bs_drive_list_region": [635, 380, 476, 299],
+        "bs_close_button": [1281, 350],
+        "bs_selected_region": [707, 446, 330, 64],
+        "bs_confirm_region": [775, 539, 210, 34],
+        "bs_confirm_charge_region": [631, 698, 483, 26],
+        "bs_confirm_close_button": [1281, 362],
+        "bs_confirm_button": [785, 599],
+    },
+    (0, 23, 1920, 1009): {
+        "bs_charge_region": [634, 681, 479, 29],
+        "bs_drive_list_region": [635, 376, 476, 299],
+        "bs_close_button": [1281, 346],
+        "bs_selected_region": [707, 442, 330, 64],
+        "bs_confirm_region": [775, 535, 210, 34],
+        "bs_confirm_charge_region": [631, 694, 483, 26],
+        "bs_confirm_close_button": [1281, 358],
+        "bs_confirm_button": [785, 595],
+    },
+}
 
 DEFAULT_CONFIG: dict = {
     **JAKE_CALIBRATIONS,
@@ -91,6 +134,10 @@ DEFAULT_CONFIG: dict = {
     "br_duration": "30",
     "strange_controller": False,
     "sc_duration": "15",
+    "biome_selector": False,
+    "bs_drive": "",
+    "bs_duration": "60",
+    **BS_PRESETS[(0, 0, 1920, 1080)],
     "disabled_biomes_br_sc": [],
 
     # ── Rare biome actions ───────────────────────────────────────────
@@ -102,6 +149,8 @@ DEFAULT_CONFIG: dict = {
     "detailed_logs_excluded": [],
     "auto_reconnect": False,
     "reconnect_game_wait_seconds": DEFAULT_GAME_LOAD_SECONDS,
+    "scheduled_app_restart_enabled": False,
+    "scheduled_app_restart_hours": 6,
     "scheduled_rejoin_enabled": False,
     "scheduled_rejoin_mode": "interval",
     "scheduled_rejoin_minutes": 180,
@@ -146,6 +195,10 @@ DEFAULT_CONFIG: dict = {
     "multi_instance_jump_settle_wait": 1.0,
     "multi_instance_alerts": False,
     "multi_instance_aura_min_rarity": 100000,
+    "open_profiles_alerts": True,
+    "open_profiles_aura_min_rarity": 99000001,
+    "open_profiles_rare_biomes_only": True,
+    "open_profiles_aura_alerts": True,
     "multi_instance_alert_rare_biomes_only": True,
 
     # ── Optional extras (all OFF by default) ─────────────────────────
@@ -172,6 +225,7 @@ DEFAULT_CONFIG: dict = {
     "fishing_use_merchant_every_x_fish": False,
     "fishing_merchant_every_x_fish": "30",
     "fishing_use_br_sc_every_x_fish": False,
+    "fishing_use_bs_every_x_fish": False,
     "fishing_br_sc_every_x_fish": "30",
     "fishing_actions_delay_ms": "200",
     "fishing_playback_multiplier": 1.0,
@@ -235,6 +289,8 @@ DEFAULT_CONFIG: dict = {
 
     # ── Multiple-Instances (opt-in) ───────────────────────────────────
     "multiple_instances_enabled": False,
+    "multi_instance_mode": "main_background",
+    "open_profile_priority": [],
     "custom_webhook_messages": {},
 
     # ── Selected built-in calibration preset ───────────────────
@@ -277,6 +333,7 @@ DEFAULT_CONFIG: dict = {
     "memory_match_grid_region": [779, 326, 534, 434],
     "memory_match_start_button": [963, 614],
     "memory_match_close_button": [956, 812],
+    "memory_match_start_close_button": [1233, 455],
     "memory_match_playback_multiplier": 1.0,
     "memory_match_last_played": "",
 
@@ -314,6 +371,9 @@ DEFAULT_CONFIG: dict = {
 
     # ── Merchant (Mari / Jester / Rin items) ─────────────────────────
     "Mari_Items": {
+        "Fortune Spoid I": [False, 1, False],
+        "Fortune Spoid II": [False, 1, False],
+        "Fortune Spoid III": [False, 1, False],
         "Gear A": [False, 1, False],
         "Gear B": [False, 1, False],
         "Lucky Penny": [False, 1, False],
@@ -380,11 +440,14 @@ DEFAULT_CONFIG: dict = {
     "update_notifications_disabled": False,  # "Don't notify again" on the update banner
     "webview_gpu_acceleration": False,  # opt-in GPU compositing for the panel (restart required)
     "panel_effect_quality": "auto",
+    "panel_sounds_enabled": True,
+    "panel_sound_volume": 30,
 
     # ── Memory / tick rate ───────────────────────────────────────────
     "merchant_dialogue_box": [768, 836],
     "merchant_name_ocr_pos": [730, 683, 276, 52],
     "merchant_open_button": [654, 946],
+    "merchant_leave_button": [1266, 946],
     "merchant_counts": {"Jester": 0, "Mari": 0, "Rin": 0},
     "merchant_extra_slot": "0",
     "jester_exchange_count": 0,
@@ -458,7 +521,6 @@ DEFAULT_CONFIG: dict = {
     "quest_board_open_button": [0, 0],
     "quest_board_accept_button": [1587, 822],
     "quest_board_claim_button": [1604, 817],
-    "quest_board_left_arrow": [565, 544],
     "quest_board_right_arrow": [1362, 541],
     "quest_board_quest_preferences": {},
     "quest_board_variant_prefs": {},
@@ -553,7 +615,7 @@ def get_default_config() -> dict:
     return copy.deepcopy(DEFAULT_CONFIG)
 
 
-# --- Memory Match 5x4 Defaults ( player rewrite) ---
+# --- Memory Match defaults ---
 # Player timings are FIXED module constants in mixin_memory_match
 # (MM_*_DELAY) - intentionally not configurable.
 # Identity tuning: item art descriptor + quantity strip mask, images only.

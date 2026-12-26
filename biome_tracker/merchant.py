@@ -1,18 +1,20 @@
 import re
 
+from .npc_dialogue import skip_npc_dialogue
+
 MERCHANT_ALERT_COOLDOWN = 15 * 60
 
 _NAMES = {
     "mari": "Mari", "marl": "Mari", "mar1": "Mari", "mori": "Mari",
     "jester": "Jester", "jestor": "Jester", "dester": "Jester", "joster": "Jester",
-    "rin": "Rin", "r1n": "Rin",
+    "rin": "Rin", "r1n": "Rin", "rln": "Rin", "r|n": "Rin",
 }
 _ARRIVAL = re.compile(
     r"^[ \t]*(?:\[server\][ \t]*:?[ \t]*)?\[\s*merchant\s*\][ \t]*:?\s*"
-    r"([a-z0-9]+)\s+has\s+arrived\s+(?:on|at)\s+the\s+island\b",
+    r"([a-z0-9|]+)\s+has\s+arrived\s+(?:on|at)\s+the\s+island\b",
     re.IGNORECASE | re.MULTILINE,
 )
-_DIALOGUE = re.compile(r"^\s*(?:\[?merchant\]?\s*:?\s*)?\[?([a-z0-9]+)\]?\s*(?:[!.]*$|:)")
+_DIALOGUE = re.compile(r"^\s*(?:\[?merchant\]?\s*:?\s*)?\[?([a-z0-9|]+)\]?\s*(?:[!.]*$|:)")
 _ITEM_RARITY = re.compile(
     r"\s+[il1!]\s+(?:common|uncommon|r[ao]re|epic|unique|legendary|mythic(?:al)?|exotic|divine|special|limited|unclassified)$"
 )
@@ -49,6 +51,32 @@ def merchant_item_name(text):
     name = re.sub(r"[li1]\s*<", "k", name)
     name = _ITEM_RARITY.sub("", name)
     return "curruptaine" if name == "curruptoine" else name
+
+
+def advance_merchant_dialogue(point, click, wait, input_delay):
+    return wait(max(0.35, input_delay)) and skip_npc_dialogue(
+        lambda: click(point), wait, between=0.3 + input_delay, settle=0.65 + input_delay
+    )
+
+
+def legacy_merchant_leave_point(config):
+    rect = config.get("_calibration_reference_rect")
+    point = config.get("merchant_open_button")
+    if (not isinstance(rect, (list, tuple)) or len(rect) != 4
+            or not all(type(n) is int for n in rect)
+            or not merchant_point_configured(point)):
+        return [0, 0]
+    left, top, width, height = rect
+    x, y = point
+    if not (width > 0 and height > 0 and left <= x < left + width and top <= y < top + height):
+        return [0, 0]
+    presets = {
+        ((0, 0, 1920, 1080), (654, 946)): [1266, 946],
+        ((0, 23, 1920, 1017), (660, 905)): [1260, 905],
+        ((0, 23, 1920, 1009), (660, 897)): [1260, 897],
+    }
+    # Keep the former click location for an existing custom calibration.
+    return presets.get((tuple(rect), tuple(point)), [2 * left + width - 1 - x, y])
 
 
 def merchant_point_configured(value):
@@ -93,10 +121,20 @@ def exchange_progress(config):
     return min(count + 1, threshold), threshold
 
 
+def _mari_potion_name(match):
+    prefix, size = match.groups()
+    name = "lucky" if prefix.endswith("ucky") else "speed" if prefix.startswith("sp") else "mixed"
+    suffix = " xl" if size and size.startswith("x") else " l" if size else ""
+    return name + " potion" + suffix
+
+
 _MARI_ALIASES = (
-    (re.compile(r"ge[aon]r\s*([ab])"), lambda m: "gear " + m[1]),
-    (re.compile(r"(?:v[o0][i1l]d|vola)\s*c[o0][i1l]n"), lambda m: "void coin"),
-    (re.compile(r"[l1]ucky\s*penny"), lambda m: "lucky penny"),
+    (re.compile(r"ge[aon]r\s*([ab])"), lambda match: "gear " + match[1]),
+    (re.compile(r"(?:v[o0][i1l]d|vola)\s*c[o0][i1l]n"), lambda match: "void coin"),
+    (re.compile(r"[l1i]ucky\s*p[eoa]nny"), lambda match: "lucky penny"),
+    (re.compile(r"([l1i]ucky|sp[eoa][eoa]d|m[i1l]x[eoa]d)\s+p[o0]t[i1l][o0]n(?:\s+(l|x[l1i]))?"), _mari_potion_name),
+    (re.compile(r"f[o0]rtune\s+sp[o0][i1l]d\s+([i1l]{1,3})"),
+     lambda match: "fortune spoid " + "i" * len(match[1])),
 )
 
 
@@ -124,16 +162,3 @@ def stock_title(text, merchant, catalog):
     name = found.pop()
     return name, name
 
-
-def shop_crop(image, rect, title, first, close, last):
-    """Exclude chat and the world around the shop without resizing the item cards."""
-    x, y, w, h = rect
-    if image.size != (w, h):
-        return None
-    left = max(0, min(first[0], title[0]) - x - round(h * 0.14))
-    top = max(0, min(close[1], title[1]) - y - round(h * 0.075))
-    right = min(w, max(close[0], title[0] + title[2], last[0]) - x + round(h * 0.11))
-    bottom = min(h, max(first[1], last[1]) - y + round(h * 0.16))
-    if left >= right or top >= bottom:
-        return None
-    return image.crop((left, top, right, bottom))

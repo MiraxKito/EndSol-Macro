@@ -14,11 +14,11 @@ secondary window.
 SECONDARY WINDOWS: jumps are queued for windows whose PID differs from the
 main PID. The scheduler keeps them between the main cycle's actions.
 
-Instance monitor (multi_instance_alerts): each secondary window's Roblox
-client writes its own log file in %LOCALAPPDATA%\Roblox\logs. The monitor
-maps every window's PID to ITS log file (process start time vs file creation
-time), reads the new lines incrementally (line-safe binary reads) and sends
-webhook alerts for biome changes, rare aura rolls and client disconnects.
+Instance monitor: each selected secondary window has a verified PID/log
+binding. Full mode follows the scheduler's maximum-three-account roster
+(including the main); additional windows get Anti-AFK only. Legacy mode can
+monitor all verified secondaries, as before. Logs are read incrementally
+(line-safe binary reads) while running, even if outbound alerts are disabled.
 The main instance is skipped (the main detector already covers it).
 
 Both threads run under supervisor wrappers and restart after any error.
@@ -129,6 +129,11 @@ _MAIN_BUSY_FLAGS = (
     "auto_pop_state",         # auto-pop buff sequence
     "reconnecting_state",     # disconnect/reconnect flow
 )
+
+
+def _open_profiles_mode(tracker=None):
+    from .open_profiles import enabled
+    return enabled(getattr(tracker or _TRACKER, "config", {}))
 
 
 def _main_busy(tracker: Any = None) -> bool:
@@ -868,6 +873,14 @@ def _loop_impl() -> None:
                 _LAST_ACTION = {"status": "waiting_for_main", "at": time.time()}
             _STOP.wait(2.0)
             continue
+        if _open_profiles_mode(tracker):
+            from .open_profiles import open_windows, roster, queue_round
+            verified = open_windows()
+            chosen = roster(tracker,verified)
+            if chosen:
+                queue_round(tracker,verified,chosen,pinned_missing=waiting_for_main)
+            next_round = time.monotonic() + 5.0
+            continue
         secondaries = _verified_secondary_windows(windows)
         if waiting_for_main:
             if not secondaries:
@@ -974,7 +987,7 @@ def _queue_secondary_jumps(tracker, secondaries, *, waiting_for_main=False) -> b
 def _alerts_enabled() -> bool:
     try:
         cfg = getattr(_TRACKER, "config", {}) or {}
-        return bool(cfg.get("multi_instance_alerts", False))
+        return bool(cfg.get("open_profiles_alerts",True) if _open_profiles_mode() else cfg.get("multi_instance_alerts",False))
     except Exception:
         return False
 
@@ -1326,14 +1339,15 @@ def get_configured_identity(tracker=None) -> tuple[str, str]:
         if now - float(cached.get("at") or 0.0) < ttl:
             return str(cached.get("userid") or ""), name
     userid = ""
-    try:
-        from . import instance_launcher
-        for account in instance_launcher._load_accounts():
-            if str(account.get("username", "") or "").strip().lower() == name:
-                userid = str(account.get("userid", "") or "").strip()
-                break
-    except Exception:
-        userid = ""
+    if not _open_profiles_mode(source):
+        try:
+            from . import instance_launcher
+            for account in instance_launcher._load_accounts():
+                if str(account.get("username", "") or "").strip().lower() == name:
+                    userid = str(account.get("userid", "") or "").strip()
+                    break
+        except Exception:
+            userid = ""
     if not userid:
         with _LOCK:
             hit = _USERID_FOR_NAME_CACHE.get(name)
@@ -1558,6 +1572,7 @@ def _send_instance_alert(description: str, color: int = 0xffa500, content: str =
     """Per-window event alert (biome / aura / disconnect). `description` is
     the FULL embed description (main-style heading + account line);
     `content` is an optional mention ping delivered outside the embed."""
+    if not _alerts_enabled():return
     from .base_support import current_ver
     _post_multi_embed(description, color,
                       f"EndSol Macro {current_ver} - instance monitor", content,
@@ -1572,22 +1587,24 @@ def _send_multi_status(text: str, color: int = 0x5865f2) -> None:
                       title="Multi-Instance")
 
 
-def _instance_biome_ping(biome: str) -> str:
+def _instance_biome_ping(biome: str, config=None) -> str:
     from .mixin_webhook import biome_webhook_content
-    return biome_webhook_content(getattr(_TRACKER, "config", {}) or {}, biome, "start", "Message")
+    cfg = (getattr(_TRACKER, "config", {}) or {}) if config is None else config
+    return biome_webhook_content(cfg, biome, "start", "Message")
 
 
-def _instance_aura_alert(aura, biome, account_line):
+def _instance_aura_alert(aura, biome, account_line, config=None):
     from .aura_alerts import aura_alert, roll_rarity
     from .aura_lookup import pretty_aura_name
     from .mixin_webhook import webhook_mentions
 
     tracker = _TRACKER
-    if not tracker or not tracker.config.get("enable_aura_detection", False):
+    cfg=tracker.config if tracker and config is None else config or {}
+    if not tracker or not cfg.get("enable_aura_detection", False):
         return
     key, info = tracker._resolve_aura_info_for_webhook(aura, hydrate=False)
     rarity = roll_rarity(info, biome)
-    decision = aura_alert(tracker.config, aura, key, info, rarity, secondary=True)
+    decision = aura_alert(cfg, aura, key, info, rarity, secondary=True)
     if not decision.report:
         return
     name = pretty_aura_name(aura, key)
@@ -1595,7 +1612,7 @@ def _instance_aura_alert(aura, biome, account_line):
     _send_instance_alert(
         f"> ## ✨ Aura equipped: {name}\n{rarity_line}{account_line}",
         color=0xffd700,
-        content=webhook_mentions(tracker.config.get("aura_user_id")) if decision.ping else "",
+        content=webhook_mentions(cfg.get("aura_user_id")) if decision.ping else "",
     )
 
 
@@ -1693,7 +1710,13 @@ def _profile_event(pid, state, kind, value=""):
         from .config import APPDATA_BASE
         from .instance_launcher import verified_profile_source
         from .profile_activity import record_account
-        identity = verified_profile_source(pid, str(state.get("log_file") or ""))
+        path=str(state.get("log_file") or "")
+        identity = verified_profile_source(pid,path)
+        if not identity and _open_profiles_mode() and state.get("identity"):
+            uid,name=state["identity"]
+            if (_live_window_birth(pid,state.get("hwnd"))==state.get("birth") and state.get("birth") is not None
+                    and _log_identity(path)==(uid,name)):
+                identity=(name or uid,uid)
         if identity:
             record_account(APPDATA_BASE, identity, kind, value)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -1744,6 +1767,14 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
             label = uname
     except Exception:
         pass
+    cfg=getattr(_TRACKER,"config",{}) or {}
+    if _open_profiles_mode():
+        from .open_profiles import settings,alert_settings
+        overrides={}
+        try:
+            if state.get("identity"):overrides=settings({"identity":state["identity"]})
+        except (OSError,ValueError,TypeError):pass
+        cfg=alert_settings(cfg,overrides)
     account_line = f"> **Account:** {label}"
     join_link = _instance_join_link(uname) if uname else ""
     for line in lines:
@@ -1763,24 +1794,27 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
                         name = biome_display_name(biome)
                         state["last_event"] = f"{'concert' if concert else 'biome'} {name}"
                         _profile_event(pid, state, "biome", name)
-                        mode = _TRACKER.config.get("biome_notifier", {}).get(biome, "Message")
-                        hot = not _rare_biomes_only() or biome in special_message_biomes
+                        mode = cfg.get("biome_notifier", {}).get(biome, "Message")
+                        rare = biome in rare_biomes or catalog[biome].get("category") == "rare"
+                        hot = not cfg.get("multi_instance_alert_rare_biomes_only",True) or rare
                         if hot and (str(mode).casefold() != "none" or biome in WEBHOOK_SPECIAL_MESSAGE_BIOMES):
                             unix_ts = int(time.time())
                             stamp = f"<t:{unix_ts}:F> (<t:{unix_ts}:R>)"
                             kind = "Concert" if concert else "Biome"
-                            rare = biome in rare_biomes or catalog[biome].get("category") == "rare"
                             _send_instance_alert(
                                 f"{stamp}\n> ## {kind} Started - {name}\n{account_line}",
                                 color=0x4aff65,
-                                content=_instance_biome_ping(biome), join_link=join_link, rare_biome=rare)
+                                content=_instance_biome_ping(biome, cfg), join_link=join_link, rare_biome=rare)
             aura = equipped_aura(line)
             if aura:
                 if aura != state.get("aura"):
                     state["aura"] = aura
                     state["last_event"] = f"aura {aura}"
                     _profile_event(pid, state, "aura", aura)
-                    _instance_aura_alert(aura, state.get("biome"), account_line)
+                    record = getattr(_TRACKER, "_consider_aura_record", None)
+                    if callable(record):
+                        record(aura, state.get("biome"))
+                    if _alerts_enabled():_instance_aura_alert(aura,state.get("biome"),account_line,cfg)
                 continue
             low = (line or "").lower()
             if any(pat in low for pat in DISCONNECT_LOG_PATTERNS):
@@ -1790,14 +1824,7 @@ def _process_instance_events(pid: int, lines: list[str], order: int) -> None:
                     _send_instance_alert(
                         f"> ## Client disconnected\n{account_line}",
                         color=0xff0000)
-                    # secondary auto-rejoin was REMOVED at the owner's
-                    # request — relaunching from the macro cannot work
-                    # reliably behind launchers that confirm/serialize
-                    # launches (Bloxstrap's "close running instance?" dialog
-                    # blocks the programmatic launch until a human clicks),
-                    # and a dead disconnected window piling up is better
-                    # handled manually from the panel. The disconnect ALERT
-                    # itself is unchanged.
+                    # Legacy reports disconnects; Full profiles recover them separately.
         except Exception:
             continue
 
@@ -1824,11 +1851,12 @@ def _alert_loop() -> None:
 
 
 def _alert_loop_impl() -> None:
-    """Monitor thread: maps windows to their logs and reports events.
+    """Monitor selected secondary accounts while the macro is running.
 
-    Runs while the multi-instance mode is on; does real work only when
-    `multi_instance_alerts` is enabled in the config and the macro is
-    running (same lifecycle as the Anti-AFK idle loop)."""
+    Full mode follows the existing scheduler roster, including reserved
+    slots when the main client is temporarily missing. Unselected clients
+    are Anti-AFK only. Legacy mode still monitors all verified secondaries.
+    Event history and reading do not depend on the outbound alerts toggle."""
     import sys
     print("[MultiInstance] Instance monitor thread started.", file=sys.stderr)
     while not _STOP.is_set():
@@ -1862,68 +1890,59 @@ def _alert_loop_impl() -> None:
             else:
                 _announce_window_count(len(windows), main_pid)
 
-        if not _alerts_enabled():
-            _STOP.wait(3.0)
-            continue
-
+        # Local monitoring stays active even if outbound alerts are switched off.
         windows = _windows()
         pids = [w["pid"] for w in windows]
         titles = {w["pid"]: w["title"] for w in windows}
-        mapping = _main_sources(pids)
-
-        # The main instance is already covered by the main detector.
-        main_pid = get_main_pid()
-        if not main_pid:
-            _STOP.wait(2.0)
-            continue
-
-        # Dead windows: were monitored, now gone -> one alert each.
+        # Do not let the monitor choose accounts independently of the action queue.
+        # The roster includes the reserved main even when its client is absent.
+        secondary = _verified_secondary_windows(windows)
+        full_mode = _open_profiles_mode(tracker)
+        if full_mode:
+            from .open_profiles import monitor_slots, unique_windows
+            selected = set(monitor_slots(tracker)[1:])
+            secondary = [w for w in unique_windows(secondary) if w["identity"][0] in selected]
+            from .profile_urgent import refresh
+            refresh(tracker, monitor_slots(tracker), secondary)
+        verified = {w["pid"]: w for w in secondary}
         with _LOCK:
-            gone = [pid for pid in list(_INSTANCE_STATE.keys()) if pid not in set(pids)]
-            for pid in gone:
-                _INSTANCE_STATE.pop(pid, None)
-
-        for pid in gone:
-            _send_instance_alert(
-                f"[Instance] Window closed (PID {pid})", color=0xffaa00)
-
-        for idx, window in enumerate(windows):
-            pid = window["pid"]
-            log_path = mapping.get(pid)
-            if not log_path:
-                continue
-            if pid == main_pid:
-                with _LOCK:
-                    prev = _INSTANCE_STATE.get(pid) or {}
-                    prev_file = str(prev.get("log_file") or "")
-                    changed = bool(prev_file) and os.path.abspath(prev_file) != os.path.abspath(log_path)
-                    _INSTANCE_STATE[pid] = {
-                        **prev,
-                        "title": titles.get(pid, "Roblox"),
-                        "log_file": log_path, "main": True,
-                    }
-                    if changed:
-                        # Fresh client log under the same PID (reconnect):
-                        # the retained read offset would be past the new
-                        # file's size and reset to 0 -> full-history replay.
-                        # Drop the stale offset and event memory.
-                        _INSTANCE_STATE[pid].pop("pos", None)
-                        _INSTANCE_STATE[pid].pop("biome", None)
-                        _INSTANCE_STATE[pid].pop("aura", None)
-                continue
-            lines, new_pos, _st = _read_new_lines(log_path, pid)
+            if full_mode:
+                # A roster change must not send a spurious "window closed" event
+                # for a still-open background account. Drop ambiguous live bindings too.
+                retired = [pid for pid, state in _INSTANCE_STATE.items()
+                           if (state.get("identity") or ("", ""))[0] not in selected
+                           or (pid in pids and pid not in verified)]
+                for pid in retired:
+                    _INSTANCE_STATE.pop(pid, None)
+            gone=[pid for pid in list(_INSTANCE_STATE) if pid not in pids]
+            for pid in gone:_INSTANCE_STATE.pop(pid,None)
+        for pid in gone:_send_instance_alert(f"[Instance] Window closed (PID {pid})",color=0xffaa00)
+        for idx,w in enumerate(windows):
+            pid=w["pid"]
+            bound=verified.get(pid)
+            if not bound:continue
+            log_path=bound["source"]
+            signature=(bound["hwnd"],bound["birth"],bound["identity"],log_path)
             with _LOCK:
-                st = _INSTANCE_STATE.setdefault(pid, {})
-                st["title"] = titles.get(pid, "Roblox")
-                st["log_file"] = log_path
-                st["pos"] = new_pos
-                st["main"] = False
-                st.setdefault("biome", None)
-                st.setdefault("aura", None)
-                st.setdefault("last_event", None)
-            if lines:
-                _process_instance_events(pid, lines, idx + 1)
+                old=_INSTANCE_STATE.get(pid)
+                if old and old.get("binding")!=signature:
+                    _INSTANCE_STATE.pop(pid,None)
+            lines,new_pos,_st=_read_new_lines(log_path,pid)
+            # Do not attribute reads from a now-replaced or no-longer-selected window.
+            if not _secondary_is_current(bound):continue
+            if full_mode and (not _open_profiles_mode(tracker)
+                    or bound["identity"][0] not in monitor_slots(tracker)[1:]):
+                continue
+            with _LOCK:
+                st=_INSTANCE_STATE.setdefault(pid,{})
+                st.update(title=titles.get(pid,"Roblox"),log_file=log_path,pos=new_pos,main=False,
+                          hwnd=bound["hwnd"],birth=bound["birth"],identity=bound["identity"],binding=signature)
+                st.setdefault("biome",None);st.setdefault("aura",None);st.setdefault("last_event",None)
+            if lines:_process_instance_events(pid,lines,idx+1)
 
+        if full_mode and tracker.config.get("multiple_instances_enabled"):
+            from .profile_recovery import monitor
+            monitor(tracker, monitor_slots(tracker)[1:], list(verified.values()))
         _STOP.wait(2.0)
     print("[MultiInstance] Instance monitor thread stopped.", file=sys.stderr)
 
@@ -1944,6 +1963,8 @@ def set_enabled(enabled: bool, tracker: Any = None) -> dict[str, Any]:
     try:
         from . import instance_launcher
         if _ENABLED:
+            if _TRACKER is not None:
+                instance_launcher.attach_tracker(_TRACKER)
             instance_launcher.ensure_locks()
         else:
             instance_launcher.release_locks()
@@ -1954,7 +1975,7 @@ def set_enabled(enabled: bool, tracker: Any = None) -> dict[str, Any]:
 
 def start_idle_loop() -> None:
     """Start the idle loop (called when detection starts in multi-instance mode)."""
-    global _THREAD, _ALERT_THREAD
+    global _THREAD, _ALERT_THREAD, _LAST_WINDOWS
     with _LOCK:
         if not _ENABLED:
             import sys
@@ -1967,8 +1988,7 @@ def start_idle_loop() -> None:
             _THREAD.start()
             import sys
             print("[MultiInstance] Idle loop thread started.", file=sys.stderr)
-        # The instance monitor shares the same lifecycle; it does real work
-        # only when `multi_instance_alerts` is enabled in the config.
+        # Both modes need event monitoring even with outbound alerts off.
         if not _ALERT_THREAD or not _ALERT_THREAD.is_alive():
             _ALERT_THREAD = threading.Thread(target=_alert_loop, name="Multi-instance alert monitor", daemon=True)
             _ALERT_THREAD.start()
@@ -1986,7 +2006,7 @@ def start_idle_loop() -> None:
 def stop_idle_loop() -> None:
     """Stop the idle loop (called when detection stops).
 
-    This pauses the secondary Anti-AFK loop ONLY. The user preference
+    This stops secondary actions and monitoring/recovery. The user preference
     `multiple_instances_enabled` is NEVER touched here: F2 / macro stop must
     never disable the mode itself (the toggle is displayed from the
     persisted config, so stopping/restarting the macro never flips it)."""
@@ -2109,6 +2129,68 @@ def _pid_alive(pid: int) -> bool:
         return psutil.pid_exists(int(pid))
     except Exception:
         return False
+
+
+def close_verified_secondary(window, allowed):
+    """Ask only this verified disconnected client to exit, never a reused PID."""
+    pid, hwnd, birth = window["pid"], window["hwnd"], window["birth"]
+    try:
+        import win32gui, win32con
+        proc = psutil.Process(pid)
+    except psutil.NoSuchProcess:
+        return True
+    except Exception:
+        return False
+
+    def current():
+        try:
+            return (allowed() and proc.is_running() and proc.create_time() == birth
+                    and _secondary_is_current(window))
+        except Exception:
+            return False
+
+    def exited():
+        try:
+            return not proc.is_running() or proc.create_time() != birth
+        except psutil.NoSuchProcess:
+            return True
+        except Exception:
+            return False
+
+    if exited():
+        return True
+    if not current():
+        return False
+    try:
+        win32gui.PostMessage(int(hwnd), win32con.WM_CLOSE, 0, 0)
+    except Exception:
+        return False
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline and not exited():
+        if not allowed():
+            return False
+        time.sleep(.2)
+    if not exited():
+        # A visible window might have gone away before the process actually
+        # exits. Never kill a process if the verified HWND can no longer be proved.
+        if not current():
+            return False
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except psutil.TimeoutExpired:
+            if not current():
+                return False
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except Exception:
+                return False
+        except psutil.NoSuchProcess:
+            return True
+        except Exception:
+            return False
+    return exited()
 
 
 def close_instance(pid: int, tracker: Any = None) -> dict[str, Any]:

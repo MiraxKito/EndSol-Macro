@@ -466,7 +466,7 @@ def load_path_for_feature_with_vip(feature: str, has_vip: bool = True) -> list[d
         return []
 
 
-def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
+def replay_custom_events(events, rect, can_run, walk_multiplier=1.0, *, input_devices=None) -> bool:
     import sys
     if sys.platform == "linux":
         from ports.linux.inputs import autoit, keyboard
@@ -475,6 +475,7 @@ def replay_custom_events(events, rect, can_run, walk_multiplier=1.0) -> bool:
         import keyboard
     from .coordinates import valid_client_point
 
+    if input_devices is not None:autoit,keyboard=input_devices
     keys = set()
     buttons = set()
     point = None

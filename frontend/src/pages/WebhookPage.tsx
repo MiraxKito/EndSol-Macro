@@ -55,7 +55,7 @@ function displayedMentions(entry?: BiomePingEntry) {
 }
 
 export default function WebhookPage({ active = true }: { active?: boolean } = {}) {
-    const { config, saveConfig, error, biomeColors, biomeCatalog, waitForSaves } = useConfig();
+    const { config, saveConfig, error, biomeColors, biomeCatalog, waitForSaves, profileAccount } = useConfig();
     const t = useT();
     const [testing, setTesting] = useState(false);
     const [delivery, setDelivery] = useState("");
@@ -88,6 +88,7 @@ export default function WebhookPage({ active = true }: { active?: boolean } = {}
     // 5-minute cache + a 2 s process-wide gap, so no typing session can
     // spam the Roblox users API.
     const checkUsernameOnline = async (raw: string) => {
+        if (profileAccount) return;
         const id = ++checkId.current;
         if (!raw || usernameFormatError(raw)) {
             setUsernameCheck({ state: "idle", message: "" });
@@ -305,7 +306,7 @@ export default function WebhookPage({ active = true }: { active?: boolean } = {}
                         </select>
                     )}
 
-                    {(isSpecial || notify) && <div style={{ flex: "1 1 155px", minWidth: 0 }}>
+                    {!profileAccount && (isSpecial || notify) && <div style={{ flex: "1 1 155px", minWidth: 0 }}>
                         <input
                             className="form-input" aria-label={name + ": " + t("Discord ping IDs")}
                             aria-invalid={invalid} aria-describedby="biome-mention-hint"
@@ -325,6 +326,7 @@ export default function WebhookPage({ active = true }: { active?: boolean } = {}
 
     return (
         <>
+            {!profileAccount && <>
             <div className="page-header">
                 <h2>Webhook</h2>
                 <p>Configure Discord webhook URLs for notifications</p>
@@ -479,22 +481,25 @@ export default function WebhookPage({ active = true }: { active?: boolean } = {}
                 />
             </div>
 
+            </>}
             {/* Other Biomes */}
             <div className="card">
                 <div className="card-header">
                     <div className="card-icon">⚙️</div>
                     <div>
                         <h3>Biome Configuration</h3>
-                        <p>Configure notifications and individual pings per biome</p>
+                        <p>{profileAccount ? t("Choose which biomes this account reports. Ping recipients come from the main panel.") : "Configure notifications and individual pings per biome"}</p>
                     </div>
                 </div>
 
+                {!profileAccount && <>
                 <p id="biome-mention-hint" style={{ fontSize: "13px", color: "var(--text-secondary)", marginBottom: "12px", lineHeight: 1.55 }}>
                     {t("Use ID for a user and &ID for a role. Separate entries with commas, e.g. 12345, &67890. Leave blank for a message without a ping.")}
                 </p>
                 <p className="form-hint" style={{ color: "#ef4444", fontSize: "13px", fontWeight: 600 }}>
                     {t("Only GLITCHED, DREAMSPACE and CYBERSPACE use @everyone. Admin biomes use the IDs you enter.")}
                 </p>
+                </>}
 
                 <div>
                     {otherBiomeNames.map(renderBiomeRow)}

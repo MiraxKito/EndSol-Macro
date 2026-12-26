@@ -1,11 +1,10 @@
 """Read-only checks for the two calibrated fishing controls."""
-import numpy as np
 from PIL import Image
 
-from .calibration_detection import fish_probe_frame, fish_probe_region
+from .calibration_detection import fish_probe_region
 from .captain_sale import capture_plan, inspect_sale
 from .coordinates import valid_client_point, valid_client_region
-from .fishing_controls import cast_state
+from .fish_label import read_fish
 
 
 def _pixels(value, size):
@@ -13,7 +12,7 @@ def _pixels(value, size):
             and all(type(n) is int for n in value))
 
 
-def preview_calibration(key, point, rect, capture, config=None) -> dict:
+def preview_calibration(key, point, rect, capture, config=None, ocr=None) -> dict:
     """Check one frame in screen coordinates. The caller owns the window guard."""
     if (key not in ("fishing_click_position", "fishing_confirm_sell_all_button")
             or not _pixels(point, 2) or tuple(point) == (0, 0)):
@@ -42,8 +41,9 @@ def preview_calibration(key, point, rect, capture, config=None) -> dict:
         if not isinstance(image, Image.Image) or image.size != region[2:] or image.mode != "RGB":
             return result
         if fish:
-            # The live loop can request OCR for "label". Preview never does.
-            recognized = cast_state(np.asarray(fish_probe_frame(image))[:, :, ::-1]) == "ready"
+            if not callable(ocr):
+                return result
+            recognized = read_fish(image, region, ocr)
         else:
             recognized, _ = inspect_sale(image, region, scale, point)
     except Exception:

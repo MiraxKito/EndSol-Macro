@@ -52,6 +52,7 @@ _NTDLL: Any = None
 _AUTH_SESSION: Any = None
 _LOGIN_CANCEL = threading.Event()
 _LAUNCH_IN_FLIGHT = 0
+_LAUNCH_SERIAL = threading.Lock()
 _SINGLETON_THREAD: threading.Thread | None = None
 _SINGLETON_STOP = threading.Event()
 
@@ -1108,27 +1109,79 @@ def _start_launch_watch(username: str, gen: int) -> None:
     threading.Thread(target=_work, name=f"EndSol launch watch {username}", daemon=True).start()
 
 
+def launch_configured_account(tracker, username, *, expected_user_id=None, ready=None, prepare=None):
+    """The same saved-account launch used by the panel and selected-profile recovery."""
+    attach_tracker(tracker)
+    config = getattr(tracker, "config", {}) or {}
+    return launch_account(username, str(config.get("private_server_link") or ""),
+                          expected_user_id=expected_user_id, ready=ready, prepare=prepare)
+
+
 def launch_account(username: str, ps_link: str = "", own_server: bool | None = None,
-                   rejoin: bool = False) -> dict[str, Any]:
+                   rejoin: bool = False, *, expected_user_id=None, ready=None, prepare=None) -> dict[str, Any]:
     global _LAUNCH_IN_FLIGHT
-    with _LOCK:
-        if _STATE["login_active"]:
-            return {"success": False, "error": "Finish adding the account before launching another client."}
-        _LAUNCH_IN_FLIGHT += 1
+    # Account registration and every panel/recovery launch share one transaction.
+    # Do not let a queued recovery close its client while another launch is resolving.
+    if not _LAUNCH_SERIAL.acquire(blocking=False):
+        return {"success": False, "locked": True, "error": "Another Roblox launch is in progress."}
+    claimed = False
     try:
-        return _launch_account(username, ps_link, own_server, rejoin)
-    finally:
         with _LOCK:
-            _LAUNCH_IN_FLIGHT -= 1
+            if _STATE["login_active"]:
+                return {"success": False, "locked": True, "error": "Finish adding the account before launching another client."}
+            now=time.time()
+            if any(now-started < _LAUNCH_LOCK_TTL and _LAUNCH_CONFIRMED.get(name,0.0) <= started
+                   for name,started in _RUNNING_LOCK.items()):
+                return {"success": False, "locked": True, "error": "Wait for the pending Roblox launch to finish."}
+            _LAUNCH_IN_FLIGHT += 1
+            claimed = True
+        return _launch_account(username, ps_link, own_server, rejoin,
+                               expected_user_id=expected_user_id, ready=ready, prepare=prepare)
+    finally:
+        if claimed:
+            with _LOCK:
+                _LAUNCH_IN_FLIGHT -= 1
+        _LAUNCH_SERIAL.release()
 
 
-def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin: bool) -> dict[str, Any]:
+def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin: bool,
+                    *, expected_user_id=None, ready=None, prepare=None) -> dict[str, Any]:
     username = str(username or "").strip().lower()
-    account = next((a for a in _load_accounts() if a.get("username") == username), None)
-    if not account:
-        return {"success": False, "error": f"Account @{username} is not stored."}
+    accounts = [a for a in _load_accounts() if a.get("username") == username]
+    if len(accounts) != 1:
+        return {"success": False, "error": f"Account @{username} is not stored unambiguously."}
+    account = accounts[0]
     if not account.get("token_enc"):
         return {"success": False, "error": "Start this account from your signed-in Roblox session."}
+    if expected_user_id is not None and str(account.get("userid") or "") != str(expected_user_id):
+        return {"success": False, "error": "Saved account identity changed."}
+    if ready is not None and not ready():
+        return {"success": False, "cancelled": True}
+    token = ""
+    if expected_user_id is not None:
+        # Verify the existing saved session BEFORE recovery is allowed to close
+        # any window. Never fall back to another account or a stale token.
+        try:
+            token = _dpapi_unprotect(str(account.get("token_enc", "")))
+        except Exception:
+            token = ""
+        verified_uid, _ = _validate_token(token) if token else ("", "")
+        if str(verified_uid or "") != str(expected_user_id):
+            return {"success": False, "error": "Saved session could not be verified for this account."}
+    if prepare is not None:
+        # A recovery may only close its old, confirmed client after the shared
+        # launch is claimed. Missing server configuration cannot lead to Home.
+        rejoin = False
+        if not (bool(account.get("own_server", False)) if own_server is None else own_server) and not _parse_private_server_link(ps_link):
+            return {"success": False, "error": "Configure a private server link or Own Server first."}
+        if not prepare():
+            return {"success": False, "cancelled": True}
+        # Just closed that specific client. Invalidate only the scan cache;
+        # normal duplicate/TTL protections below remain in force.
+        with _LOCK:
+            _RUN_SCAN.update(at=0.0, map=None)
+        if ready is not None and not ready():
+            return {"success": False, "cancelled": True}
     # refuse a second client of the SAME account while one is running.
     # a DISCONNECT REJOIN skips these checks — the old client just died
     # (the monitor saw the disconnect line), but its TTL entry and its log
@@ -1247,13 +1300,16 @@ def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin
                 pass
         except Exception:
             pass
-    try:
-        token = _dpapi_unprotect(str(account.get("token_enc", "")))
-    except Exception:
-        token = ""
+    if not token:
+        try:
+            token = _dpapi_unprotect(str(account.get("token_enc", "")))
+        except Exception:
+            token = ""
     if not token:
         return _launch_fail(username, {"success": False,
                                         "error": f"No stored session for @{username} — add the account again using your signed-in browser."})
+    if ready is not None and not ready():
+        return _launch_fail(username, {"success": False, "cancelled": True})
     ticket = _mint_ticket(token)
     if not ticket:
         # distinguish a dead session from a transient Roblox/network
@@ -1351,6 +1407,10 @@ def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin
             pids_before = set(_roblox_pids())
         except Exception:
             pids_before = set()
+        # A lengthy private-server resolution may overlap Stop or a client's
+        # own rejoin. Check the recorded owner again just before launching.
+        if ready is not None and not ready():
+            return _launch_fail(username, {"success": False, "cancelled": True})
         launch_started_at = time.time()
         os.startfile(_build_launch_link(ticket, join_url))  # type: ignore[attr-defined]
         _track_launched_pid(username, str(account.get("userid") or ""), pids_before, launch_started_at)

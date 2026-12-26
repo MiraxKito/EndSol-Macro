@@ -9,6 +9,7 @@ else:
     import win32gui
 
 from .field_input import replace_field_text
+from .npc_dialogue import skip_npc_dialogue
 from .calibration_detection import BUTTON_PROBES, button_probe_region, clip_probe_region
 from .coordinates import get_client_rect_screen, valid_client_point
 from .custom_path_manager import load_path_for_feature_meta, resolve_walk_multiplier
@@ -18,6 +19,7 @@ from .jake_catalog import JAKE_CALIBRATIONS, JAKE_JAPANESE_TITLES, JAKE_RECIPES
 
 JAKE_ACTION = "jake:craft"
 JAKE_FULL_PRIORITY = 20
+JAKE_WORKSHOP_OPEN_DELAY = 2.0
 JAKE_FULL_ACTIONS = {
     JAKE_ACTION, "biome", "merchant_ocr", "secondary_antiafk",
     "remote:use", "remote:rejoin", "remote:screenshot", "remote:screenshot:all",
@@ -218,7 +220,7 @@ class JakeCraftMixin:
                     if dialogue_requested and not wait(0.65):
                         return True, moved
                 workshop_opened = self._jake_open_workshop(available, wait, click, open_visible, dialogue_requested)
-                if not workshop_opened or not wait(1.0):
+                if not workshop_opened or not wait(JAKE_WORKSHOP_OPEN_DELAY):
                     return True, moved
                 if not (click(f"jake_{category}_tab") and wait(0.8)):
                     return True, moved
@@ -262,22 +264,22 @@ class JakeCraftMixin:
             self._jake_crafting = False
 
     def _jake_open_workshop(self, available, wait, click, open_visible, dialogue_requested):
-        if open_visible():
-            return click("jake_open_button")
         if not available():
             return False
-        if not dialogue_requested:
+        # A manually opened dialogue (or one opened by the recorded walk) is
+        # reused; never toggle the interaction again if Open is already visible.
+        if not dialogue_requested and not open_visible():
             autoit.send("e")
             if not wait(0.65):
                 return False
-        if open_visible():
-            return click("jake_open_button")
-        if not (click("jake_dialogue_box") and wait(0.65)):
+        if not skip_npc_dialogue(
+            lambda: available() and click("jake_dialogue_box"), wait, between=0.22, settle=0.9
+        ):
             return False
-        for _ in range(4):
+        for attempt in range(3):
             if open_visible():
                 return click("jake_open_button")
-            if not wait(0.35):
+            if attempt < 2 and not wait(0.35):
                 return False
         self.append_log("[Jake Craft] Open was not found. Stand near Jake or open his dialogue.")
         return False

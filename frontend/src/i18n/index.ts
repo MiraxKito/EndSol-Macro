@@ -11,6 +11,12 @@ export type Lang = "en" | "ru";
  */
 const RU: Record<string, string> = {
     ...RU_EXTRA,
+    "Account alerts": "Уведомления аккаунта",
+    "Aura alerts": "Уведомления об аурах",
+    "Use global setting": "Общая настройка",
+    "Leave the threshold empty to use the global setting.": "Оставьте порог пустым, чтобы использовать общую настройку.",
+    "Biome and aura detection continue while accounts wait for their turn.": "Биомы и ауры отслеживаются, даже пока аккаунты ждут своей очереди.",
+
     "Show all coordinates": "Показать все координаты",
     "Hover to identify a marker. Click anywhere or press Esc to close.": "Наведите на точку или зону. Чтобы закрыть, нажмите в любом месте или нажмите Esc.",
     "No calibrated coordinates to show.": "Нет заданных координат для просмотра.",
@@ -60,6 +66,7 @@ const RU: Record<string, string> = {
     "Workshop Craft Button": "Кнопка Craft в мастерской",
     "Close Workshop Button": "Кнопка закрытия мастерской",
     "A note from the developer": "Сообщение от разработчика",
+    "On Windows 11 with a 48 px taskbar, the maximized Roblox client may be 1920×1009 rather than 1920×1017. Choose the Windowed preset matching your client height. Other window sizes may require manual calibration.": "В Windows 11 с панелью задач 48 пикселей размер клиента Roblox в развёрнутом окне может быть 1920×1009 вместо 1920×1017. Выберите оконный пресет по высоте клиента. Для других размеров может потребоваться ручная калибровка.",
     "EndSol’s winter update": "Предновогоднее обновление EndSol",
     "The default calibrations have changed. If you use a standard 1920×1080 display at 100% scaling, I recommend reapplying the preset for your Roblox window mode.":
         "Калибровки по умолчанию изменились. Если у вас обычный экран 1920×1080 с масштабом 100%, рекомендую заново применить пресет для вашего режима окна Roblox.",
