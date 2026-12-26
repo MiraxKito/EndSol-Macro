@@ -12,7 +12,8 @@ Track biomes and auras, send Discord alerts, or set up routines for fishing, que
 
 </div>
 
-![EndSol Macro desktop dashboard](https://github.com/user-attachments/assets/5c362477-af4e-4aea-9d40-704cb3380ad0)
+![EndSol Macro desktop dashboard](https://github.com/user-attachments/assets/9a7b3cd3-d0e7-4c1d-82f5-fa56da0a7eb6)
+
 
 EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by xVapure. Thanks to the original author and everyone who has sent in routes, calibrations or bug reports.
 
@@ -61,8 +62,8 @@ In **Other Features → Game & Controls**, set Roblox to rejoin every 30 minutes
 <details>
 <summary>Sol's Book and Sol's Sim screenshots</summary>
 
-![Sol's Book entry in EndSol Macro](https://github.com/user-attachments/assets/1dfa2be2-1725-4efc-a2b4-c9ad8620442c)
-![Sol's Sim rolling interface](https://github.com/user-attachments/assets/b42f4551-bd6e-4024-bbdc-95374d6fbb06)
+![Sol's Book entry in EndSol Macro](https://github.com/user-attachments/assets/6955c8f1-9727-426c-b244-d1f49a6c9a50)
+![Sol's Sim rolling interface](https://github.com/user-attachments/assets/38712b9d-7407-4389-a189-fb29d0ea2958)
 
 </details>
 
