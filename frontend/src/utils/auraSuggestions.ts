@@ -1,4 +1,4 @@
-function nameKey(name: string) {
+export function nameKey(name: string) {
     const normalized = name.normalize("NFKC").trim().toLowerCase();
     return normalized.replace(/[^\p{L}\p{N}]+/gu, "") || normalized;
 }
@@ -13,9 +13,9 @@ export function auraToken(value: string, caret: number, csv: boolean) {
     return { before, after, query };
 }
 
-export function matchingAuras(names: string[], token: ReturnType<typeof auraToken>) {
+export function matchingAuras(names: string[], token: ReturnType<typeof auraToken>, excluded: readonly string[] = []) {
     const needle = nameKey(token.query);
-    const taken = new Set((token.before + "," + token.after).split(",").map(nameKey));
+    const taken = new Set([...(token.before + "," + token.after).split(","), ...excluded].map(nameKey));
     const starts: string[] = [];
     const includes: string[] = [];
     for (const name of names) {

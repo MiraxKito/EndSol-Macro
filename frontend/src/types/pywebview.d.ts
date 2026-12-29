@@ -31,6 +31,9 @@ interface PyWebViewApi {
   get_biome_detail?(biomeName: string): Promise<Record<string, unknown>>;
   ensure_media_cached?(url: string): Promise<{ success: boolean; local_url?: string; error?: string }>;
   ensure_media_thumbnail?(url: string, maxDim?: number): Promise<Record<string, unknown>>;
+  get_local_reset_status?(): Promise<Record<string, unknown>>;
+  request_local_reset?(confirm: boolean): Promise<Record<string, unknown>>;
+  cancel_local_reset?(): Promise<Record<string, unknown>>;
   reset_config_to_defaults?(): Promise<Record<string, unknown>>;
   get_remote_bot_status?(): Promise<{ running: boolean; enabled: boolean; core?: boolean }>;
   restart_remote_bot?(): Promise<Record<string, unknown>>;

@@ -1144,6 +1144,36 @@ def launch_account(username: str, ps_link: str = "", own_server: bool | None = N
         _LAUNCH_SERIAL.release()
 
 
+def _check_launch_windows() -> tuple[list[int], str]:
+    from .base_support import roblox_top_windows
+    from .windows_process import process_session
+
+    try:
+        session = process_session()
+        ensure_locks()
+        force_singleton_rescan()
+        if not _ensure_singleton_ready(timeout=10.0):
+            with _LOCK:
+                note = str(_STATE.get("singleton_note") or _STATE.get("mutex_note") or "unknown error")
+            return [], f"Could not verify existing Roblox clients (Windows session {session}; {note}). Launch refused to keep them open."
+        live_pids = _roblox_pids()
+        visible = {int(window["pid"]) for window in roblox_top_windows()}
+        missing = visible - set(live_pids)
+        if missing:
+            return [], "Could not match existing Roblox windows to verified client processes: " + ", ".join(map(str, sorted(missing)))
+        current = _singleton_snapshot()
+        with _LOCK:
+            if not _STATE.get("singleton_clean") or _SINGLETON_SNAPSHOT != current or set(current) != set(live_pids):
+                return [], "Roblox clients changed after the launch check. Try again."
+            note = str(_STATE.get("mutex_note") or "")
+        log = getattr(_TRACKER, "append_log", None)
+        if callable(log):
+            log(f"[Launcher] Singleton: session {session}, {len(live_pids)} client process(es), {len(visible)} window(s) - {note}")
+        return live_pids, ""
+    except Exception as exc:
+        return [], f"Could not verify existing Roblox clients: {exc}"
+
+
 def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin: bool,
                     *, expected_user_id=None, ready=None, prepare=None) -> dict[str, Any]:
     username = str(username or "").strip().lower()
@@ -1234,72 +1264,6 @@ def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin
     if own_server is None:
         own_server = bool(account.get("own_server", False))
     ps = None if own_server else _parse_private_server_link(ps_link)
-    if os.name == "nt":
-        # ALWAYS start the singleton stripper before launching, regardless of
-        # the Multiple-Instances toggle: the watcher strips the
-        # ROBLOX_singletonEvent/Mutex handles out of every running client, so
-        # the launched client cannot kill existing instances (and they cannot
-        # kill it). The old mutex-hold approach is dead on current clients.
-        try:
-            ensure_locks()
-        except Exception:
-            pass
-        # Never trust the cached "already stripped" verdict at launch time:
-        # a clean scan from the client's first seconds proves nothing (the
-        # handles may be created later). Force a full re-scan of every
-        # running client NOW, so the takeover cannot kill any of them.
-        force_singleton_rescan()
-        if not _ensure_singleton_ready(timeout=10.0):
-            with _LOCK:
-                note = str(_STATE.get("singleton_note") or _STATE.get("mutex_note") or "")
-            msg = ("Could not strip the Roblox singleton handles "
-                   f"({note or 'unknown error'}) — existing clients could be closed by "
-                   "the takeover. Check the log or try again.")
-            try:
-                log = getattr(_TRACKER, "append_log", None)
-                if callable(log):
-                    log(f"[Launcher] {msg}")
-            except Exception:
-                pass
-            return _launch_fail(username, {"success": False, "error": msg})
-        # the gate passing above means "last strip pass was clean", but a
-        # clean pass can also mean the scan never SAW the running client
-        # (renamed exe, Microsoft Store version, psutil/AV failure) — in that
-        # case the old client is UNPROTECTED and this very launch would kill
-        # it (exactly the friend's report: panel launch succeeds, the old
-        # window closes as the new one appears). Cross-check: a visible
-        # Roblox client window with ZERO matched client processes is a hard
-        # refusal, not a clean state.
-        try:
-            from .base_support import roblox_top_windows
-            live_windows = roblox_top_windows()
-            live_pids = _roblox_pids()
-            if live_windows and not live_pids:
-                msg = ("Roblox client windows are visible, but no RobloxPlayerBeta.exe process "
-                       "was matched — the singleton stripper cannot protect them (renamed client, "
-                       "Microsoft Store version, or psutil failure). Launch refused to protect the "
-                       "running window.")
-                try:
-                    log = getattr(_TRACKER, "append_log", None)
-                    if callable(log):
-                        log(f"[Launcher] {msg}")
-                except Exception:
-                    pass
-                return _launch_fail(username, {"success": False, "error": msg})
-            # one diagnostic line per launch — the strip note tells
-            # exactly what the watcher saw ("no singleton handles present"
-            # with a client running is the suspicious signature).
-            with _LOCK:
-                s_note = str(_STATE.get("mutex_note") or "")
-            try:
-                log = getattr(_TRACKER, "append_log", None)
-                if callable(log):
-                    log(f"[Launcher] Singleton: {len(live_pids)} client process(es), "
-                        f"{len(live_windows)} window(s) — {s_note or 'no strip data yet'}")
-            except Exception:
-                pass
-        except Exception:
-            pass
     if not token:
         try:
             token = _dpapi_unprotect(str(account.get("token_enc", "")))
@@ -1403,10 +1367,16 @@ def _launch_account(username: str, ps_link: str, own_server: bool | None, rejoin
     else:
         final_place = ""
     try:
-        try:
+        if os.name == "nt":
+            existing, error = _check_launch_windows()
+            if error:
+                log = getattr(_TRACKER, "append_log", None)
+                if callable(log):
+                    log(f"[Launcher] {error}")
+                return _launch_fail(username, {"success": False, "error": error})
+            pids_before = set(existing)
+        else:
             pids_before = set(_roblox_pids())
-        except Exception:
-            pids_before = set()
         # A lengthy private-server resolution may overlap Stop or a client's
         # own rejoin. Check the recorded owner again just before launching.
         if ready is not None and not ready():
@@ -1551,11 +1521,7 @@ _DUPLICATE_SAME_ACCESS = 0x00000002
 _DUPLICATE_CLOSE_SOURCE = 0x00000001
 # Lowercased names whose handles must not survive inside Roblox clients.
 # (reference: dat514/Multi-Roblox-Tab, imdaclassic/MultiBlox, sir49/SingleTonEventCloser)
-_SINGLETON_TARGET_NAMES = frozenset({
-    r"\sessions\1\basenamedobjects\roblox_singletonevent",
-    "roblox_singletonevent",
-    "roblox_singletonmutex",
-})
+_SINGLETON_TARGET_NAMES = frozenset({"roblox_singletonevent", "roblox_singletonmutex"})
 
 
 def _ntdll() -> Any:
@@ -1565,11 +1531,17 @@ def _ntdll() -> Any:
     return _NTDLL
 
 
-def _singleton_name_matches(name: str) -> bool:
-    try:
-        return str(name).strip().lower() in _SINGLETON_TARGET_NAMES
-    except Exception:
+def _singleton_name_matches(name: str, session_id: int | None = None) -> bool:
+    value = str(name or "").strip().casefold()
+    if value in _SINGLETON_TARGET_NAMES:
+        return True
+    if session_id is None:
+        from .windows_process import process_session
+        session_id = process_session()
+    if type(session_id) is not int or session_id <= 0:
         return False
+    prefix = rf"\sessions\{session_id}\basenamedobjects" + "\\"
+    return value.startswith(prefix) and value[len(prefix):] in _SINGLETON_TARGET_NAMES
 
 
 def _roblox_pids() -> list[int]:
@@ -1591,9 +1563,7 @@ def _roblox_pids() -> list[int]:
             try:
                 info = proc.info or {}
                 name = str(info.get("name") or "").lower()
-                if in_runtime_session(info.get("pid")) and ("robloxplayerbeta" in name or "windows10universal" in name) and not any(
-                    word in name for word in ("crashhandler", "studio", "launcher")
-                ):
+                if in_runtime_session(info.get("pid")) and name in {"robloxplayerbeta.exe", "windows10universal.exe"}:
                     out.append(int(info.get("pid")))
             except Exception:
                 continue
@@ -1621,6 +1591,7 @@ def _strip_singleton_pass(pids: list[int]) -> dict[str, Any]:
     closed = 0
     touched: list[int] = []
     errors: list[str] = []
+    verified: list[int] = []
     # System-wide handle table (grows until it fits).
     size = 0x100000
     entries = None
@@ -1668,17 +1639,25 @@ def _strip_singleton_pass(pids: list[int]) -> dict[str, Any]:
             touched.append(pid)
         if result.get("error"):
             errors.append(str(result["error"]))
+        elif result.get("closed"):
+            verified.append(pid)
     note = (f"stripped {closed} singleton handle(s) in {len(touched)} client(s)"
             if closed else "no singleton handles present")
     if errors:
         note += "; " + "; ".join(errors[:3])
     return {"ok": not errors, "note": note, "closed": closed, "pids": touched,
-            "errors": errors}
+            "errors": errors, "verified_pids": verified}
 
 
 def _strip_one_pid(pid: int, entries: list[Any]) -> dict[str, Any]:
     """Scan one process's handles and close the singleton ones (Windows only)."""
+    from .windows_process import process_session
+
+    session_id = process_session(pid)
+    if not session_id or session_id != process_session():
+        return {"closed": 0, "error": f"PID {pid}: Windows session changed"}
     closed = 0
+    failed = False
     k32 = _kernel32()
     ntdll = _ntdll()
     src = k32.OpenProcess(_PROCESS_DUP_HANDLE, False, pid)
@@ -1710,17 +1689,19 @@ def _strip_one_pid(pid: int, entries: list[Any]) -> dict[str, Any]:
                     continue
                 name = ctypes.cast(nbuf, ctypes.POINTER(_ObjectNameInformation)
                                    ).contents.Name.Buffer
-                if name and _singleton_name_matches(name):
+                if name and _singleton_name_matches(name, session_id):
                     tmp = ctypes.c_void_p()
                     if k32.DuplicateHandle(src, source_handle, cur, ctypes.byref(tmp),
                                            0, False, _DUPLICATE_CLOSE_SOURCE):
                         k32.CloseHandle(tmp)
                         closed += 1
+                    else:
+                        failed = True
             finally:
                 k32.CloseHandle(dup)
     finally:
         k32.CloseHandle(src)
-    return {"closed": closed}
+    return {"closed": closed, "error": f"PID {pid}: could not remove a matched singleton handle" if failed else ""}
 
 
 # pids already handled by the stripper, plus how many consecutive clean
@@ -1747,88 +1728,96 @@ _PID_FIRST_SEEN: dict[int, float] = {}
 _PID_CLEAN_DONE_MIN_AGE = 60.0
 
 
+_SINGLETON_EPOCH = 0
+_SINGLETON_SNAPSHOT: dict[int, float] = {}
+_PID_BIRTHS: dict[int, float] = {}
+_VERIFIED_PIDS: set[int] = set()
+
+
+def _singleton_snapshot() -> dict[int, float]:
+    import psutil
+
+    return {pid: float(psutil.Process(pid).create_time()) for pid in _roblox_pids()}
+
+
+def _singleton_tick() -> None:
+    with _LOCK:
+        epoch = _SINGLETON_EPOCH
+    before = _singleton_snapshot()
+    pids = set(before)
+    now_ts = time.time()
+    with _LOCK:
+        if epoch != _SINGLETON_EPOCH:
+            return
+        stale = {p for p, birth in _PID_BIRTHS.items() if before.get(p) != birth}
+        _STRIPPED_PIDS.difference_update(stale)
+        _VERIFIED_PIDS.difference_update(stale)
+        for p in stale:
+            _PID_FIRST_SEEN.pop(p, None)
+            _PID_CLEAN_SCANS.pop(p, None)
+        _PID_BIRTHS.clear()
+        _PID_BIRTHS.update(before)
+        for p in pids:
+            _PID_FIRST_SEEN.setdefault(p, now_ts)
+        pending = sorted(pids - _STRIPPED_PIDS)
+
+    stats = _strip_singleton_pass(pending) if pending else {
+        "ok": True, "note": f"watcher active - {len(pids)} client(s)", "closed": 0, "pids": [],
+    }
+    after = _singleton_snapshot()
+    completed = set(stats.get("verified_pids", stats.get("pids", []) if stats.get("ok") else []))
+    with _LOCK:
+        for p in completed:
+            if p in before and after.get(p) == before[p] and _PID_BIRTHS.get(p) == before[p]:
+                _VERIFIED_PIDS.add(p)
+        if epoch != _SINGLETON_EPOCH:
+            return
+        _STATE["singleton_last"] = stats
+        _STATE["mutex_exists"] = True
+        stable = before == after
+        ok = bool(stats.get("ok")) and stable
+        if ok:
+            for p in pending:
+                if p in completed:
+                    _STRIPPED_PIDS.add(p)
+                    _PID_CLEAN_SCANS.pop(p, None)
+                elif now_ts - _PID_FIRST_SEEN[p] >= _PID_CLEAN_DONE_MIN_AGE:
+                    n = _PID_CLEAN_SCANS.get(p, 0) + 1
+                    if n >= _PID_CLEAN_SCANS_REQUIRED:
+                        _STRIPPED_PIDS.add(p)
+                        _PID_CLEAN_SCANS.pop(p, None)
+                    else:
+                        _PID_CLEAN_SCANS[p] = n
+        unverified = sorted(pids - _VERIFIED_PIDS)
+        note = str(stats.get("note") or "")
+        if not stable:
+            note += "; client processes changed during scan"
+        if unverified:
+            note += "; no verified removal for PID " + ", ".join(map(str, unverified))
+        _SINGLETON_SNAPSHOT.clear()
+        if ok:
+            _SINGLETON_SNAPSHOT.update(before)
+        _STATE["singleton_clean"] = ok and not unverified
+        _STATE["mutex_held"] = _STATE["singleton_clean"]
+        _STATE["mutex_note"] = note
+        _STATE["singleton_note"] = note
+
+
 def _singleton_loop() -> None:
     while not _SINGLETON_STOP.is_set():
-        # Tighter cadence while a login capture is open: a client started in
-        # that window must not get a chance to kill the login window.
-        try:
-            with _LOCK:
-                capturing = bool(_STATE.get("login_active"))
-            _SINGLETON_STOP.wait(0.3 if capturing else 1.0)
-        except Exception:
-            time.sleep(1.0)
-        if _SINGLETON_STOP.is_set():
+        with _LOCK:
+            capturing = bool(_STATE.get("login_active"))
+        if _SINGLETON_STOP.wait(0.3 if capturing else 1.0):
             break
         try:
-            pids = _roblox_pids()
-            now_ts = time.time()
-            with _LOCK:
-                # Prune dead pids every pass (self-heals Windows pid reuse).
-                _STRIPPED_PIDS.intersection_update(pids)
-                for stale in [p for p in _PID_CLEAN_SCANS if p not in pids]:
-                    _PID_CLEAN_SCANS.pop(stale, None)
-                for stale in [p for p in _PID_FIRST_SEEN if p not in pids]:
-                    _PID_CLEAN_SCANS.pop(stale, None)
-                    _PID_FIRST_SEEN.pop(stale, None)
-                for p in pids:
-                    _PID_FIRST_SEEN.setdefault(p, now_ts)
-                pending = [p for p in pids if p not in _STRIPPED_PIDS]
-            if not pending:
-                # Steady-state fast path: nothing new to strip — skip the
-                # whole handle-table enumeration entirely.
-                with _LOCK:
-                    _STATE["singleton_last"] = {"ok": True, "note": (
-                        f"watcher active — {len(pids)} client(s) already stripped"
-                        if pids else "watcher active — no Roblox clients"),
-                        "closed": 0, "pids": []}
-                    _STATE["singleton_clean"] = True
-                    _STATE["mutex_exists"] = True
-                    _STATE["mutex_held"] = True
-                    _STATE["mutex_note"] = str(_STATE["singleton_last"]["note"])
-                continue
-            stats = _strip_singleton_pass(pending)
-            closed_pids = set(int(p) for p in (stats.get("pids") or []))
-            ok = bool(stats.get("ok"))
-            with _LOCK:
-                _STATE["singleton_last"] = stats
-                _STATE["mutex_exists"] = True
-                if ok:
-                    for p in pending:
-                        if p in closed_pids:
-                            # Handles were found and closed - fully done.
-                            _STRIPPED_PIDS.add(p)
-                            _PID_CLEAN_SCANS.pop(p, None)
-                            continue
-                        # Clean scans only count for a client old enough:
-                        # a just-spawned pid may not have created its
-                        # singleton handles yet, and marking it done now
-                        # would leave it unprotected forever (the next
-                        # launch would kill it through the takeover).
-                        age = now_ts - float(_PID_FIRST_SEEN.get(p, now_ts))
-                        if age < _PID_CLEAN_DONE_MIN_AGE:
-                            _PID_CLEAN_SCANS.pop(p, None)
-                            continue
-                        n = int(_PID_CLEAN_SCANS.get(p, 0)) + 1
-                        if n >= _PID_CLEAN_SCANS_REQUIRED:
-                            _STRIPPED_PIDS.add(p)
-                            _PID_CLEAN_SCANS.pop(p, None)
-                        else:
-                            _PID_CLEAN_SCANS[p] = n
-                _STATE["singleton_clean"] = bool(ok)
-                _STATE["mutex_held"] = _STATE["singleton_clean"]
-                _STATE["mutex_note"] = str(stats.get("note") or "")
+            _singleton_tick()
         except Exception as exc:
-            stats = {"ok": False, "note": f"exception: {exc}", "closed": 0, "pids": []}
             with _LOCK:
-                _STATE["singleton_last"] = stats
+                _SINGLETON_SNAPSHOT.clear()
                 _STATE["singleton_clean"] = False
                 _STATE["mutex_held"] = False
-                _STATE["mutex_note"] = str(stats.get("note") or "")
-        # per-strip success logging removed (fired on every launch);
-        # failures surface through the launch gate's error message and
-        # _STATE["singleton_note"].
-        # strip activity note is visible in the launch-time diagnostic
-        # line ("[Launcher] Singleton: ...") and the Locks line.
+                _STATE["mutex_note"] = f"Singleton scan failed: {exc}"
+                _STATE["singleton_note"] = _STATE["mutex_note"]
 
 
 def _start_singleton_watcher() -> None:
@@ -1838,14 +1827,13 @@ def _start_singleton_watcher() -> None:
     with _LOCK:
         if _SINGLETON_THREAD and _SINGLETON_THREAD.is_alive():
             return
-    _SINGLETON_STOP.clear()
-    with _LOCK:
+        _SINGLETON_STOP.clear()
         _STATE["mutex_exists"] = True
         if not _STATE.get("mutex_note"):
             _STATE["mutex_note"] = "singleton watcher starting..."
-    _SINGLETON_THREAD = threading.Thread(target=_singleton_loop,
-                                         name="EndSol singleton stripper", daemon=True)
-    _SINGLETON_THREAD.start()
+        _SINGLETON_THREAD = threading.Thread(target=_singleton_loop,
+                                             name="EndSol singleton stripper", daemon=True)
+        _SINGLETON_THREAD.start()
 
 
 def force_singleton_rescan() -> None:
@@ -1855,11 +1843,15 @@ def force_singleton_rescan() -> None:
     be verified by a fresh scan, never by a cached verdict."""
     if os.name != "nt":
         return
+    global _SINGLETON_EPOCH
     _start_singleton_watcher()
     with _LOCK:
+        _SINGLETON_EPOCH += 1
         _STRIPPED_PIDS.clear()
         _PID_CLEAN_SCANS.clear()
+        _SINGLETON_SNAPSHOT.clear()
         _STATE["singleton_clean"] = False
+        _STATE["mutex_held"] = False
 
 
 def _ensure_singleton_ready(timeout: float = 5.0) -> bool:
@@ -1869,8 +1861,9 @@ def _ensure_singleton_ready(timeout: float = 5.0) -> bool:
     _start_singleton_watcher()
     deadline = time.time() + timeout
     while time.time() < deadline:
+        current = _singleton_snapshot()
         with _LOCK:
-            if _STATE.get("singleton_clean"):
+            if _STATE.get("singleton_clean") and _SINGLETON_SNAPSHOT == current:
                 return True
         time.sleep(0.15)
     return False

@@ -57,6 +57,7 @@ type MultiState = {
 };
 type LauncherAccount = { username: string; userid: string; added_at?: string; own_server?: boolean };
 type LauncherState = {
+  success?: boolean;
   accounts?: LauncherAccount[];
   mutex_held?: boolean;
   mutex_note?: string;
@@ -80,7 +81,11 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
   const [profiles, setProfiles] = useState<OpenProfile[]>([]);
   const [editingProfile, setEditingProfile] = useState<OpenProfile | null>(null);
   const [launcher, setLauncher] = useState<LauncherState>({});
+  const [launcherStatus, setLauncherStatus] = useState<"loading" | "ready" | "error">("loading");
   const [message, setMessage] = useState("");
+  const [removingAccount, setRemovingAccount] = useState<string | null>(null);
+  const [removalPending, setRemovalPending] = useState(false);
+  const removing = useRef(false);
   const [startingLogin, setStartingLogin] = useState(false);
   // a Launch click disables THAT account's button immediately; it stays
   // disabled until the poll reports the account as running (button turns
@@ -94,19 +99,35 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
   const request = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++request.current;
-    try {
-      const current = await api?.get_multi_instance_state?.();
-      if (id !== request.current) return;
-      if (current) setState(current as MultiState);
-    } catch (error) {
-      if (id === request.current) setMessage(String(error));
-    }
-    try {
-      const res = await api?.open_profiles_view?.();
-      if (id === request.current && res) setProfiles(res.profiles || []);
-      const current = await api?.launcher_get_state?.();
-      if (id === request.current && current) setLauncher(current as LauncherState);
-    } catch { /* Launcher state is optional. */ }
+    const loadLauncher = async () => {
+      try {
+        const current = await api?.launcher_get_state?.();
+        if (id !== request.current) return;
+        if (!current || current.success === false || !Array.isArray(current.accounts)) {
+          setLauncherStatus("error");
+          return;
+        }
+        setLauncher(current as LauncherState);
+        setLauncherStatus("ready");
+      } catch {
+        if (id === request.current) setLauncherStatus("error");
+      }
+    };
+    const loadWindows = async () => {
+      try {
+        const current = await api?.get_multi_instance_state?.();
+        if (id === request.current && current) setState(current as MultiState);
+      } catch (error) {
+        if (id === request.current) setMessage(String(error));
+      }
+    };
+    const loadProfiles = async () => {
+      try {
+        const res = await api?.open_profiles_view?.();
+        if (id === request.current && res && res.success !== false) setProfiles(res.profiles || []);
+      } catch { /* Keep the last successfully loaded profiles. */ }
+    };
+    await Promise.all([loadLauncher(), loadWindows(), loadProfiles()]);
   }, [api]);
   useEffect(() => {
     if (!active) return;
@@ -179,11 +200,16 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
     }
   };
   const removeAccount = async (username: string) => {
+    if (removing.current || removingAccount !== username) return;
+    removing.current = true;
+    setRemovalPending(true);
     try {
       const res = await api?.launcher_remove_account?.(username);
       if (!res?.success) setMessage(res?.error || t("Failed to remove the account."));
+      else setRemovingAccount(null);
       await refresh();
     } catch (error) { setMessage(String(error)); }
+    finally { removing.current = false; setRemovalPending(false); }
   };
   const closeInstance = async (pid: number) => {
     setClosingAt((prev) => ({ ...prev, [pid]: Date.now() }));
@@ -245,7 +271,11 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
     ? (config.open_profile_priority as string[]).filter(id => knownProfileIds.has(id)) : [];
   const accounts = launcher.accounts || [];
   const runningAccounts = new Set(launcher.running_accounts || []);
-  const accountSetupActive = startingLogin || launcher.login_active;
+  const launcherUnavailable = launcherStatus !== "ready";
+  const accountSetupActive = startingLogin || launcher.login_active || launcherUnavailable;
+  useEffect(() => {
+    if (!active || editingProfile) setRemovingAccount(null);
+  }, [active, editingProfile]);
   if (editingProfile) return <main className="multi-page">
     <ProfileEditor profile={profiles.find(p => p.user_id === editingProfile.user_id) || editingProfile}
       onClose={() => setEditingProfile(null)} onUpdated={refresh} />
@@ -297,11 +327,41 @@ export default function MultiInstancePage({ active = true }: { active?: boolean 
             <p>{t("Close all Roblox Player instances, press Add account, then join a game from the browser already signed into that account.")}</p>
           </div>
         </div>
-        {accounts.length ? <div className="window-list">{accounts.map((acc) => { const isRunning = runningAccounts.has(acc.username); const launchTs = launchingAt[acc.username]; const isLaunching = !!launchTs && Date.now() - launchTs < 60000 && !isRunning; const busy = isRunning || isLaunching || accountSetupActive; return <div className="window-row" key={acc.username}><span className="window-order">@</span><div><b>{acc.username}</b><small>{acc.added_at ? t("Added") + " " + acc.added_at : ""}{isRunning ? " · " + t("running") : ""}</small></div><div className="account-actions">{state.enabled && <><label className="own-server-toggle" title={t("Launch this account into its own private server instead of the Webhook link")}><input type="checkbox" checked={!!acc.own_server} onChange={(e) => void setOwnServer(acc.username, e.target.checked)} />{t("Own Server")}</label><button className={"btn" + (isRunning ? " btn-accent" : "")} disabled={busy} title={isRunning ? t("This account already has a running client") : undefined} onClick={() => void launchAccount(acc.username)}>{isRunning ? t("Running") : t("Launch")}</button></>}<button className="account-remove" aria-label={t("Remove the stored session") + " @" + acc.username} onClick={() => void removeAccount(acc.username)} title={t("Remove the stored session")}>✕</button></div></div>; })}</div> : <div className="empty-state">{t("No accounts stored yet — add one below.")}</div>}
+        {launcherStatus === "error" && <p className="form-hint" role="status">{t("Could not load saved accounts. Retrying...")}</p>}
+        {accounts.length ? <div className="window-list">{accounts.map(acc => {
+          const isRunning = runningAccounts.has(acc.username);
+          const launchTs = launchingAt[acc.username];
+          const isLaunching = !!launchTs && Date.now() - launchTs < 60000 && !isRunning;
+          const busy = isRunning || isLaunching || accountSetupActive;
+          const confirming = removingAccount === acc.username;
+          return <div className="window-row" key={acc.username}>
+            <span className="window-order">@</span>
+            <div><b>{acc.username}</b><small>{acc.added_at ? t("Added") + " " + acc.added_at : ""}{isRunning ? " · " + t("running") : ""}</small></div>
+            <div className="account-actions">
+              {state.enabled && <>
+                <label className="own-server-toggle" title={t("Launch this account into its own private server instead of the Webhook link")}>
+                  <input type="checkbox" checked={!!acc.own_server} disabled={launcherUnavailable} onChange={e => void setOwnServer(acc.username, e.target.checked)} />{t("Own Server")}
+                </label>
+                <button className={"btn" + (isRunning ? " btn-accent" : "")} disabled={busy} title={isRunning ? t("This account already has a running client") : undefined} onClick={() => void launchAccount(acc.username)}>{isRunning ? t("Running") : t("Launch")}</button>
+              </>}
+              <button type="button" className="account-remove" aria-label={t("Remove the stored session") + " @" + acc.username} aria-expanded={confirming}
+                disabled={removalPending || launcherUnavailable} onClick={() => setRemovingAccount(acc.username)} title={t("Remove the stored session")}>×</button>
+            </div>
+            {confirming && <div className="account-remove-confirm" role="group" aria-label={t("Remove saved account?")}
+              onKeyDown={e => { if (e.key === "Escape" && !removalPending) setRemovingAccount(null); }}>
+              <strong>{t("Remove saved account?")} @{acc.username}</strong>
+              <p>{t("The saved login will be removed. Your Roblox account and macro profile will remain.")}</p>
+              <div className="account-remove-buttons">
+                <button type="button" className="btn btn-secondary" autoFocus disabled={removalPending} onClick={() => setRemovingAccount(null)}>{t("Cancel")}</button>
+                <button type="button" className="btn btn-stop" disabled={removalPending || launcherUnavailable} onClick={() => void removeAccount(acc.username)}>{t("Remove account")}</button>
+              </div>
+            </div>}
+          </div>;
+        })}</div> : launcherStatus === "ready" ? <div className="empty-state">{t("No accounts stored yet - add one below.")}</div> : launcherStatus === "loading" ? <div className="empty-state">{t("Loading...")}</div> : null}
         <div className="alert-config-row" style={{ alignItems: "center" }}>
           {launcher.login_active
             ? <><span className="form-hint" style={{ margin: 0 }}>{t(launcher.login_status || "Waiting for Roblox Player. Launch from your signed-in browser and join a game.")}</span><button className="btn btn-secondary" onClick={() => void cancelLogin()}>{t("Cancel")}</button></>
-            : state.enabled && <button className="btn" disabled={startingLogin} onClick={() => void startLogin()}>{t("Add account")}</button>}
+            : state.enabled && <button className="btn" disabled={startingLogin || launcherUnavailable} onClick={() => void startLogin()}>{t("Add account")}</button>}
         </div>
         {launcher.login_status && !launcher.login_active && <p className="form-hint">{t(launcher.login_status)}{launcher.login_username ? ` @${launcher.login_username}` : ""}</p>}
         {state.enabled && <p className="muted">{t("Launches join the private server link from the Webhook page. Without it the client opens at the home screen.")}</p>}

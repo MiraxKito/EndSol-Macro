@@ -6,7 +6,7 @@ import { isLinuxDesktop, openPanelSetting } from "../utils/desktop";
 import SessionJournal from "./SessionJournal";
 import "./StatusPage.css";
 
-type Status = { modules: Record<string, { active: boolean; enabled: boolean }>; incompatibilities: string[]; spot_status?: string; rejoin_in_seconds?: number | null; rejoin_waiting?: boolean; offline_waiting?: boolean };
+type Status = { modules: Record<string, { active: boolean; enabled: boolean }>; incompatibilities: string[]; spot_status?: string; rejoin_in_seconds?: number | null; rejoin_waiting?: boolean; rejoin_player_verified?: boolean; offline_waiting?: boolean };
 type Network = { online: boolean; latency_ms?: number; tcp_ms?: number; host?: string; checked_at?: number };
 type Diagnostics = {
     roblox?: { processes?: { pid: number }[]; window_found?: boolean; client_rect?: number[] };
@@ -175,7 +175,8 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
         !isLinuxDesktop || !/^(Multiple-Instances|Secondary windows)/.test(message));
     const offline = overview.data?.offline_waiting;
     const waiting = overview.data?.rejoin_waiting;
-    const state = offline ? "Waiting for network" : waiting ? "Waiting for Roblox" :
+    const playerVerified = waiting && overview.data?.rejoin_player_verified;
+    const state = offline ? "Waiting for network" : playerVerified ? "Waiting for game entry" : waiting ? "Waiting for Roblox" :
         modules["Fish in place"]?.active ? "Fish in place" :
         modules["Macro Idle Mode"]?.active ? "Idle Mode" :
         (modules["Biome Detection"]?.active ?? isMacroRunning) ? "Running" : "Stopped";
@@ -215,7 +216,9 @@ export default function StatusPage({ active = true }: { active?: boolean } = {})
                 <div>{t("The macro is paused. EndSol checks the connection automatically and resumes once you’re back in the game. Stop cancels the wait.")}</div>
             </div>}
             {!overview.failed && overview.data?.rejoin_waiting && <div className="session-note" role="status">
-                <div>{t("Waiting for the selected Roblox account to enter the game. Check the account in Roblox or press Stop to cancel.")}</div>
+                <div>{playerVerified
+                    ? t("Roblox opened on the selected account. EndSol will resume when the game loads. Stop cancels the wait.")
+                    : t("Waiting for the selected Roblox account to enter the game. Check the account in Roblox or press Stop to cancel.")}</div>
             </div>}
             {!overview.failed && !overview.data?.rejoin_waiting && typeof remaining === "number" && <div className="session-rejoin">
                 <span>{t("Scheduled Rejoin")}</span>

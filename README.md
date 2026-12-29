@@ -12,8 +12,7 @@ Track biomes and auras, send Discord alerts, or set up routines for fishing, que
 
 </div>
 
-![EndSol Macro desktop dashboard](https://github.com/user-attachments/assets/9a7b3cd3-d0e7-4c1d-82f5-fa56da0a7eb6)
-
+![EndSol Macro desktop dashboard](https://github.com/user-attachments/assets/5c362477-af4e-4aea-9d40-704cb3380ad0)
 
 EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by xVapure. Thanks to the original author and everyone who has sent in routes, calibrations or bug reports.
 
@@ -30,7 +29,7 @@ EndSol started from [Noteab-Macro](https://github.com/xVapure/Noteab-Macro) by x
 
 ### Linux
 
-Download the Linux **AppImage** and matching **.sha256** file from the [v1.1.9 release](https://github.com/MiraxKito/EndSol-Macro/releases/tag/v1.1.9). The Linux build uses the same panel and catalog. Use an X11 session for actions such as fishing, quests, crafting and merchants. On Wayland, you can still open the panel, Sol’s Book and Sol’s Sim; live game input, screen capture, and visual calibration need X11.
+Download the Linux **AppImage** and matching **.sha256** file from the [latest release](https://github.com/MiraxKito/EndSol-Macro/releases/latest). The Linux build uses the same panel and catalog. Use an X11 session for actions such as fishing, quests, crafting and merchants. On Wayland, you can still open the panel, Sol’s Book and Sol’s Sim; live game input, screen capture, and visual calibration need X11.
 
 Linux uses one running game session. The Windows account launcher, multiple-instance mode, clip hotkeys, and EXE updater are not included. See the [Linux setup and checks](ports/linux/README.md) before turning on game actions.
 
@@ -62,8 +61,8 @@ In **Other Features → Game & Controls**, set Roblox to rejoin every 30 minutes
 <details>
 <summary>Sol's Book and Sol's Sim screenshots</summary>
 
-![Sol's Book entry in EndSol Macro](https://github.com/user-attachments/assets/6955c8f1-9727-426c-b244-d1f49a6c9a50)
-![Sol's Sim rolling interface](https://github.com/user-attachments/assets/38712b9d-7407-4389-a189-fb29d0ea2958)
+![Sol's Book entry in EndSol Macro](https://github.com/user-attachments/assets/1dfa2be2-1725-4efc-a2b4-c9ad8620442c)
+![Sol's Sim rolling interface](https://github.com/user-attachments/assets/b42f4551-bd6e-4024-bbdc-95374d6fbb06)
 
 </details>
 

@@ -13,6 +13,21 @@ export default function NoticePage() {
       </p>
     </div>
     <div className="card" data-no-i18n>
+      <div className="card-header"><div><h3>v1.2.2 - Recovery, festive auras and settings</h3><p>More reliable recovery and fishing, current festive content, and easier account and aura settings.</p></div></div>
+      <div className="changelog-item"><h4>✅ New</h4><ul>
+        <li><b>Sol's Book and Sol's Sim:</b> the current Christmas auras, Aurora biome and Pole Light Catalyst are available.</li>
+        <li>Manage Force Ping, Never Ping, Never Report and Force Record in separate lists with aura suggestions.</li>
+        <li>Account removal now asks for confirmation. Full Local Data Reset is available under Profiles &amp; Backup.</li>
+      </ul></div>
+      <div className="changelog-item"><h4>🛠️ Fixed</h4><ul>
+        <li><b>Reconnect:</b> EndSol gives Roblox time to finish joining after sleep or a network interruption. It also handles a late Play menu or automatic start. Status shows when Roblox has opened and the game is still loading.</li>
+        <li><b>Fishing:</b> improved recognition of faint Fish labels and removed a redundant check before the next cast. An unreadable screen no longer counts as a catch. Fishing waits for rejoin to finish before restarting.</li>
+        <li><b>Fish sales:</b> interrupted sales keep track of selections already submitted. If the confirmation button stops appearing, the log shows how many selections were submitted.</li>
+        <li><b>Multi-instance:</b> the selected mode is retained when starting the macro or saving settings. Improved checks before launching additional accounts on Windows.</li>
+        <li>Aura notifications no longer include the biome where the aura appeared.</li>
+      </ul></div>
+    </div>
+    <div className="card" data-no-i18n>
       <div className="card-header"><div><h3>v1.2.1 — Fishing and session controls</h3><p>More ways to manage your accounts, keep fishing and choose a preset that fits your window.</p></div></div>
       <div className="changelog-item"><h4>✅ New</h4><ul>
         <li><b>Full multi-instance mode (Experimental)</b> is in testing. You can choose up to two additional accounts to take turns with your main account. Each saved profile has its own settings, calibration, activity and alert options. Profiles remain available after closing Roblox; other windows receive Anti-AFK.</li>

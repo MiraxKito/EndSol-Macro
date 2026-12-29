@@ -26,7 +26,7 @@ LINUX = ("api.py", "desktop.py", "inputs.py", "ocr.py", "panel.py", "reconnect.p
 SHARED = """
 __init__ account_profiles activity_quota app_restart aura_alerts aura_classification aura_lookup base_support biome_icons biome_selector book_catalog
 calibration_detection calibration_preview captain_sale config coordinates core custom_path_manager daily_quests defaults
-diagnostics field_input fish_label fishing fishing_controls item_labels jake_catalog jake_craft legacy_tracker merchant merchant_cache_hint
+diagnostics field_input fish_label fishing fishing_controls item_labels jake_catalog jake_craft legacy_tracker local_reset merchant merchant_cache_hint
 mixin_actions mixin_config mixin_detection mixin_extras mixin_lifecycle mixin_memory_match
 mixin_quest_board mixin_recorder mixin_remote mixin_webhook multi_instance npc_dialogue open_profiles panel_settings
 profile_activity profile_binding profile_events profile_games profile_recovery profile_runtime profile_screenshots profile_tasks profile_urgent profile_world
@@ -124,10 +124,11 @@ def release_bytes(name, path):
         raise ValueError(f"Remove the Discord webhook before packaging: {name}")
     if name.endswith(".py"):
         tree = ast.parse(data.decode("utf-8-sig"), filename=name)
-        if name.startswith("biome_tracker/"):
+        if name.startswith("biome_tracker/") or name == "ports/linux/desktop.py":
             # Imports at module scope must resolve before the tracker can start.
             # Lazy Windows-only imports live inside functions and stay optional.
-            for stmt in tree.body:
+            imports = ast.walk(tree) if name == "ports/linux/desktop.py" else tree.body
+            for stmt in imports:
                 if isinstance(stmt, ast.ImportFrom):
                     prefix = stmt.module or ""
                     if stmt.level == 1:

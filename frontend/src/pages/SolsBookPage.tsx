@@ -642,6 +642,7 @@ export default function SolsBookPage({ active }: { active?: boolean }) {
                 {nativeAuras.map((a: Entry, i: number) => <div key={i}>
                   <span>{prettyName(a.name)}</span>
                   <span>{a.native_rarity ? "1 in " + fmtNum(a.native_rarity) : ""}
+                    {a.phase === "day" ? " · " + t("Daytime") : a.phase === "night" ? " · " + t("Nighttime") : ""}
                     {a.exclusive_only ? " · Exclusive" : a.breakthrough_rarity ? " · 1 in " + fmtNum(a.breakthrough_rarity) + " elsewhere" : ""}
                   </span>
                 </div>)}

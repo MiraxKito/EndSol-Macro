@@ -30539,5 +30539,354 @@
     ],
     "fandom_page": "https://sol-rng.fandom.com/wiki/Morning_Star",
     "_metadata_quality": "verified_article_fields"
+  },
+  "Gifted‎‎": {
+    "rarity": 19000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "SNOWY OR AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/19,000 in SNOWY; 1/9,500 in AURORA; 1/9,500 in GLITCHED)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Gifted‎‎",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Gifted%E2%80%8E%E2%80%8ECollection.gif",
+    "exclusive_biomes": [
+      "SNOWY",
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "SNOWY": {
+        "rarity": 19000
+      },
+      "AURORA": {
+        "rarity": 9500
+      },
+      "GLITCHED": {
+        "rarity": 9500
+      }
+    },
+    "name": "Gifted",
+    "availability": "available"
+  },
+  "Mellow": {
+    "rarity": 880000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "SNOWY OR AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/880,000 in SNOWY; 1/440,000 in AURORA; 1/440,000 in GLITCHED; 1/100 from Roulette)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Mellow",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/MellowCollection.gif",
+    "exclusive_biomes": [
+      "SNOWY",
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "SNOWY": {
+        "rarity": 880000
+      },
+      "AURORA": {
+        "rarity": 440000
+      },
+      "GLITCHED": {
+        "rarity": 440000
+      }
+    },
+    "availability": "available"
+  },
+  "Guiding_Star": {
+    "rarity": 1730000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/1,730,000 in AURORA (nighttime); 1/1,730,000 in GLITCHED)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Guiding Star",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/GuidingStarCollection.gif",
+    "exclusive_biomes": [
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "AURORA": {
+        "rarity": 1730000,
+        "phase": "night"
+      },
+      "GLITCHED": {
+        "rarity": 1730000
+      }
+    },
+    "availability": "available"
+  },
+  "Northern_Dream": {
+    "rarity": 47000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/47,000,000 in AURORA (nighttime); 1/47,000,000 in GLITCHED)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Northern Dream",
+    "exclusive_biomes": [
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "AURORA": {
+        "rarity": 47000000,
+        "phase": "night"
+      },
+      "GLITCHED": {
+        "rarity": 47000000
+      }
+    },
+    "availability": "available"
+  },
+  "Krampus": {
+    "rarity": 70000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "SNOWY OR AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/70,000,000 in SNOWY; 1/35,000,000 in AURORA; 1/35,000,000 in GLITCHED; 1/250 from Roulette)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Krampus",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Krampus_collect.gif",
+    "exclusive_biomes": [
+      "SNOWY",
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "SNOWY": {
+        "rarity": 70000000
+      },
+      "AURORA": {
+        "rarity": 35000000
+      },
+      "GLITCHED": {
+        "rarity": 35000000
+      }
+    },
+    "availability": "available"
+  },
+  "Eirlys": {
+    "rarity": 279000000,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/279,000,000 in AURORA (daytime); 1/279,000,000 in GLITCHED (daytime))",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Eirlys",
+    "exclusive_biomes": [
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "AURORA": {
+        "rarity": 279000000,
+        "phase": "day"
+      },
+      "GLITCHED": {
+        "rarity": 279000000,
+        "phase": "day"
+      }
+    },
+    "availability": "available"
+  },
+  "Wishing_Star": {
+    "rarity": 650000056,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/650,000,056 in AURORA (nighttime); 1/650,000,056 in GLITCHED (nighttime))",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Wishing Star",
+    "exclusive_biomes": [
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "AURORA": {
+        "rarity": 650000056,
+        "phase": "night"
+      },
+      "GLITCHED": {
+        "rarity": 650000056,
+        "phase": "night"
+      }
+    },
+    "availability": "available"
+  },
+  "Snow_Spirit": {
+    "rarity": 1427001703,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "SNOWY OR AURORA OR GLITCHED",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1/1,427,001,703 in SNOWY; 1/713,500,852 in AURORA; 1/713,500,852 in GLITCHED)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Snow Spirit",
+    "image_collection_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/SnowSpiritCollection.gif",
+    "exclusive_biomes": [
+      "SNOWY",
+      "AURORA",
+      "GLITCHED"
+    ],
+    "is_exclusive": true,
+    "obtainment_type": "exclusive",
+    "event_rolls": {
+      "SNOWY": {
+        "rarity": 1427001703
+      },
+      "AURORA": {
+        "rarity": 713500852
+      },
+      "GLITCHED": {
+        "rarity": 713500852
+      }
+    },
+    "availability": "available"
+  },
+  "Carillon": {
+    "rarity": null,
+    "native_rarity": null,
+    "luck_exempt": false,
+    "exclusive_biome": [
+      "None",
+      1
+    ],
+    "native_biome": [
+      "None",
+      1
+    ],
+    "limited": true,
+    "obtainment": "Limited (Christmas 2026; 1 in 1,000 from Roulette)",
+    "rarity_name": "Event",
+    "description": "",
+    "flags": [
+      "limited"
+    ],
+    "_metadata_source": "fandom",
+    "_fandom_title": "Carillon",
+    "obtainment_type": "roulette",
+    "event_rolls": {},
+    "availability": "available"
   }
 }

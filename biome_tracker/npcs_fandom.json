@@ -2613,5 +2613,35 @@
     "image_url": "https://static.wikia.nocookie.net/sol-rng/images/b/b7/54_xyz_%28NPC%29.png/revision/latest?cb=20250208172321",
     "_portrait_verified": true,
     "page": "https://sol-rng.fandom.com/wiki/54_xyz_(NPC)"
+  },
+  "Word (NPC)": {
+    "name": "Word (NPC)",
+    "group": "Regular",
+    "summary": "Word is an NPC that stand near collected stat leaderboard. After their first interaction with them, the player will receive one ??? Potion, which gives the effect \"EQUALITY\" that grants the player one day (24 hours) of 2x Final Luck",
+    "sections": [
+      {
+        "title": "Overview",
+        "text": "Word is an NPC that stand near collected stat leaderboard. After their first interaction with them, the player will receive one ??? Potion, which gives the effect \"EQUALITY\" that grants the player one day (24 hours) of 2x Final Luck",
+        "blocks": [
+          {
+            "type": "p",
+            "text": "Word is an NPC that stand near collected stat leaderboard. After their first interaction with them, the player will receive one ??? Potion, which gives the effect \"EQUALITY\" that grants the player one day (24 hours) of 2x Final Luck"
+          }
+        ]
+      },
+      {
+        "title": "Dialogue",
+        "text": "If the quest \"Three Years Together\" is not completed when talking to Word, the following dialogue will play: \"You're not done yet. Take your time, the gift isn't going anywhere.\"",
+        "blocks": [
+          {
+            "type": "p",
+            "text": "If the quest \"Three Years Together\" is not completed when talking to Word, the following dialogue will play: \"You're not done yet. Take your time, the gift isn't going anywhere.\""
+          }
+        ]
+      }
+    ],
+    "image_url": "https://static.wikia.nocookie.net/sol-rng/images/4/49/Word_%28NPC%29.png/revision/latest?cb=20261226174741",
+    "_portrait_verified": true,
+    "page": "https://sol-rng.fandom.com/wiki/Word_(NPC)"
   }
 }

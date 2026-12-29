@@ -192,3 +192,9 @@
   .profile-editor-heading, .profile-editor-actions { align-items: stretch; }
   .profile-editor-actions > .form-input { max-width: 100%; }
 }
+
+.multi-page .window-row .account-remove-confirm{grid-column:1/-1;min-width:0;gap:8px;padding:12px;border:1px solid rgba(239,68,68,.45);background:rgba(239,68,68,.06);overflow-wrap:anywhere}
+.account-remove-confirm strong{font-size:12px}
+.account-remove-confirm p{margin:0;color:var(--text-secondary);font-size:11px;line-height:1.5}
+.multi-page .window-row .account-remove-buttons{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.account-remove:disabled{opacity:.5;cursor:default}

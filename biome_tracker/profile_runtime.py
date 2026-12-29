@@ -258,7 +258,8 @@ class FullFishingTurn:
 
     def sell(self, count):
         self.status("Selling fish")
-        return profile_tasks.sale(self.lease, self.fish_total(), count=count, raw=True)
+        return profile_tasks.sale(self.lease, self.fish_total(), count=count, raw=True,
+                                  progress=self.state.setdefault("sale_progress", {}))
 
     def merchant(self):
         consumed, completed = profile_tasks.merchant_visit(self.actor, self.fish_total())

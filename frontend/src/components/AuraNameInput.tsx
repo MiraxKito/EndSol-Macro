@@ -8,9 +8,12 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
     value: string;
     onValueChange: (value: string) => void;
     csv?: boolean;
+    excluded?: readonly string[];
+    onSuggestionSelect?: (name: string) => void;
+    onEnter?: (value: string) => void;
 };
 
-export default function AuraNameInput({ value, onValueChange, csv = false, ...props }: Props) {
+export default function AuraNameInput({ value, onValueChange, csv = false, excluded, onSuggestionSelect, onEnter, ...props }: Props) {
     const id = useId();
     const input = useRef<HTMLInputElement>(null);
     const list = useRef<HTMLDivElement>(null);
@@ -20,7 +23,7 @@ export default function AuraNameInput({ value, onValueChange, csv = false, ...pr
     const [position, setPosition] = useState<CSSProperties | null>(null);
     const names = useAuraNames(open);
     const token = auraToken(value, caret, csv);
-    const options = open ? matchingAuras(names, token) : [];
+    const options = open ? matchingAuras(names, token, excluded) : [];
     const show = !!options.length && !props.disabled && !props.readOnly;
 
     // The panel scrolls inside its own viewport. A dropdown inside a card can get clipped.
@@ -63,6 +66,12 @@ export default function AuraNameInput({ value, onValueChange, csv = false, ...pr
     }
 
     function choose(name: string) {
+        if (onSuggestionSelect) {
+            onSuggestionSelect(name);
+            setOpen(false);
+            setHighlight(-1);
+            return;
+        }
         const next = completeAura(token, name);
         onValueChange(next.value);
         setOpen(false);
@@ -98,8 +107,11 @@ export default function AuraNameInput({ value, onValueChange, csv = false, ...pr
                 } else if (event.key === "Escape" && show) {
                     setOpen(false);
                     event.stopPropagation();
-                } else if (event.key === "Enter" && show && options[highlight]) {
-                    choose(options[highlight]);
+                } else if (event.key === "Enter" && show && (options[highlight] || onSuggestionSelect)) {
+                    choose(options[highlight] || options[0]);
+                } else if (event.key === "Enter" && onEnter) {
+                    onEnter(value);
+                    setOpen(false);
                 } else return;
                 event.preventDefault();
             }}

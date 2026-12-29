@@ -2785,5 +2785,17 @@
       "5x NULL?"
     ],
     "effects": "Spawns Null biome."
+  },
+  "Pole Light Catalyst": {
+    "name": "Pole Light Catalyst",
+    "category": "Special / Misc",
+    "description": "Christmas 2026 exclusive item. Summons Aurora.",
+    "how_to_get": "Christmas Roulette (1% chance).",
+    "usage": "Use to summon Aurora.",
+    "availability": "available",
+    "flags": [
+      "fandom"
+    ],
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Static-assets-upload18146137088709316141.webp"
   }
 }

@@ -5,7 +5,8 @@ from .diagnostics import redact_log
 from .rejoin_schedule import RejoinSchedule
 from .config import APPDATA_BASE, IMAGES_DIR
 from .merchant import merchant_point_configured
-from .book_catalog import fandom_wikitext, media_url_allowed, valid_aura_index, valid_biome_index
+from .book_catalog import (fandom_wikitext, media_url_allowed, valid_aura_index, valid_biome_index,
+                           normalize_season_auras, normalize_season_biomes)
 from secrets import token_hex
 from urllib.parse import quote
 from copy import deepcopy
@@ -310,7 +311,7 @@ class DetectionMixin:
                 if key in CONCERT_NAMES:
                     merged["category"] = "concert"
                     merged["display_name"] = CONCERT_NAMES[key]
-        data = canonical_data
+        data = normalize_season_biomes(canonical_data)
 
         if events.get("april_fools"):
             glitched = data.get("GLITCHED", {})
@@ -803,6 +804,7 @@ class DetectionMixin:
                     self._waiting_for_pinned_main = False
                     self._reconnect_wait = None
                     self._parked_retry_state = self._parked_retry_guard = None
+                    self._offline_player = self._deferred_outage = self._parked_entry = self._last_play_binding = None
                     self._launcher_reconnect_blocked = False
                     self._reconnect_account = self._reconnect_candidate = self._reconnect_bound_player = None
                     self._pinned_main_auto_due = None
@@ -1071,6 +1073,7 @@ class DetectionMixin:
             self._waiting_for_pinned_main = False
             self._reconnect_wait = None
             self._parked_retry_state = self._parked_retry_guard = None
+            self._offline_player = self._deferred_outage = self._parked_entry = self._last_play_binding = None
             self._launcher_reconnect_blocked = False
             self._reconnect_account = self._reconnect_candidate = self._reconnect_bound_player = None
             self._pinned_main_auto_due = None
@@ -1275,7 +1278,10 @@ class DetectionMixin:
             for f in self._client_log_files():
                 if sys.platform == "win32" and "_player_" not in os.path.basename(f).casefold():
                     continue
-                if (previous and previous[0] == since and f in previous[1]) or self._log_rejected_for(f, target):
+                if previous and previous[0] == since and (
+                        f in previous[1] or os.path.normcase(os.path.abspath(f)) in previous[1]):
+                    continue
+                if self._log_rejected_for(f, target):
                     continue
                 try:
                     ctime = os.path.getctime(f)
@@ -1633,6 +1639,7 @@ class DetectionMixin:
             pos, event = events[-1]
             if event == "in_game":
                 scan.pop("menu_auto_start_at", None)
+            scan["event_offset"] = start + pos
             scan["disconnected"] = event == "disconnect"
             scan["state"] = "menu" if event == "disconnect" else event
             scan["menu_marker"] = (log_path, start + pos) if event == "menu" else None
@@ -2056,6 +2063,7 @@ class DetectionMixin:
                         if biome_wiki:
                             self._fandom_biome_wikitext = biome_wiki
                             self._enrich_auras_from_biomes(data, self._parse_fandom_biomes_page(biome_wiki))
+                            normalize_season_auras(data)
                     except Exception as enrich_exc:
                         print(f"Aura/biome enrichment skipped: {enrich_exc}")
                     if valid_aura_index(data, snapshot):
@@ -2321,7 +2329,7 @@ class DetectionMixin:
                 data[name]["obtainment_type"] = "exclusive_unverified"
                 data[name]["rarity_name"] = tier
                 data[name]["obtainment"] = "Exclusive to DREAMSPACE (obtainment not verified)"
-        return data
+        return normalize_season_auras(data)
 
     @staticmethod
     def _old_repair_known_aura_metadata(data):
@@ -3544,7 +3552,7 @@ class DetectionMixin:
         # Time sections are kept for wiki parsing only.
         if "TIME" in results:
             results["TIME"]["hidden"] = True
-        return results
+        return normalize_season_biomes(results)
 
     def _enrich_auras_from_biomes(self, auras, biome_data):
         """Fill native/exclusive biome links for auras from the Biomes page."""
@@ -4103,8 +4111,7 @@ class DetectionMixin:
                 except Exception as error:
                     self.error_logging(error, "Error taking aura screenshot")
 
-            origin = f"[From {biome}!]" if biome and biome != "NORMAL" else ""
-            self.send_aura_webhook(name, rarity, origin, screenshot_path=screenshot)
+            self.send_aura_webhook(name, rarity, screenshot_path=screenshot)
 
         except Exception as e:
             self.error_logging(e, "Error in main check_aura_in_logs function")
@@ -4580,6 +4587,10 @@ class DetectionMixin:
             self._disconnect_recovered_at = time.time()
             self.just_reconnected = True
             self.reconnect_confirm_deadline = time.monotonic() + 60
+            self._parked_entry = None
+            if getattr(self, "_deferred_outage", None):
+                self._offline_since_ts, self._deferred_outage = self._deferred_outage, None
+                self._report_offline_restored()
             self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
             self.save_config()
         except Exception as e:

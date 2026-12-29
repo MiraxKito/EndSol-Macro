@@ -115,3 +115,7 @@
     cursor: pointer;
 }
 .detail-log-categories input { accent-color: var(--accent); }
+
+.other-full-reset{display:grid;gap:7px;min-width:0;max-width:420px;padding:12px;border:1px solid rgba(239,68,68,.45);background:rgba(239,68,68,.06);font-size:.84rem}
+.other-full-reset p{margin:0;color:var(--text-secondary);line-height:1.45}
+.other-full-reset>div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}

@@ -5,6 +5,7 @@ from .aura_alerts import aura_alert, listed, rarity_number as _parse_rarity_valu
 from pathlib import Path
 from collections import deque
 from .activity_quota import ActivityRun, activity_payload
+from .defaults import detailed_log_enabled
 
 CUSTOM_WEBHOOK_MESSAGE_LIMIT = 300
 _CHANNEL_LOOKUP_LOCK = threading.Lock()
@@ -1153,7 +1154,7 @@ class WebhookMixin:
 
         Single source of truth for the real send and for the Discord Webhook
         Customization preview, so the preview shows exactly what Discord
-        receives.
+        receives. The legacy biome_message argument is intentionally ignored.
         """
         real_key, aura_info = self._resolve_aura_info_for_webhook(aura_name)
         data_rarity = aura_info.get("rarity") if isinstance(aura_info, dict) else None
@@ -1194,17 +1195,12 @@ class WebhookMixin:
             if condition_line:
                 _detail_parts.append(condition_line)
             description = f"> ## ✨ Aura equipped: {aura_name}\n" + "\n".join(_detail_parts)
-            if biome_message:
-                description += f" {biome_message}"
         else:
             if is_force_ping:
                 color = 0xed2f59
             # Aura not in auras.json — not enough data to determine source
             unknown_source_line = "> **Source:** 🎲 Unknown source (aura not in the local database)"
-            if biome_message:
-                description = f"> ## ✨ Aura equipped: {aura_name}\n{unknown_source_line} {biome_message}"
-            else:
-                description = f"> ## ✨ Aura equipped: {aura_name}\n{unknown_source_line}"
+            description = f"> ## ✨ Aura equipped: {aura_name}\n{unknown_source_line}"
         return {
             "title": "⭐ Aura Detection ⭐",
             "description": corner_webhook_heading(description),
@@ -1212,7 +1208,7 @@ class WebhookMixin:
             "rarity_value": rarity_value,
         }
 
-    def send_aura_webhook(self, aura_name, rarity, biome_message, screenshot_path=None):
+    def send_aura_webhook(self, aura_name, rarity, biome_message="", screenshot_path=None):
         urls = self.get_webhook_list()
         if not urls:
             return
@@ -1220,7 +1216,7 @@ class WebhookMixin:
         if not decision.report:
             return
 
-        built = self.build_aura_webhook_description(aura_name, rarity, biome_message)
+        built = self.build_aura_webhook_description(aura_name, rarity)
         embed = {
             "title": built["title"],
             "description": built["description"],
@@ -1315,6 +1311,20 @@ class WebhookMixin:
                 self.append_log(f"Failed to send webhook status: {problem}")
             except Exception:
                 pass
+        if detailed_log_enabled(getattr(self, "config", {}), "reconnect"):
+            # Never include the embed text, account or destination in this log.
+            for embed in payload.get("embeds", ()):
+                message = str(embed.get("description", "")).removeprefix("> ## ")
+                stage = {
+                    "Fishing did not recover after restarting its route.": "fishing rejoin",
+                    "Roblox opened. Waiting for the game to load.": "Player opened",
+                    "Roblox rejoined the game.": "game entry",
+                }.get(message)
+                if message.endswith(" Waiting for a verified game session."):
+                    stage = "entry wait"
+                if stage:
+                    self.append_log(f"[Webhook] Reconnect {stage} — Discord accepted {sent}/{len(urls)} deliveries.")
+                    break
         return _delivery(sent, len(urls))
 
     def _queue_status(self, urls, payload, timeout):

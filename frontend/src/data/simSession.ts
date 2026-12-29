@@ -315,9 +315,13 @@ export class SimSession {
         this.nextSecond += 1000;
         this.stats.playtime_s++;
         this.expire(at);
+        const previousMinute = this.clock.minute;
         if (!this.biome?.moons) this.clock = readSimClock((next - this.clockOrigin) / 1000);
         if (!this.biome) {
-          const spawn = chooseBiome(this.catalog, this.gear().biomeMult, this.random);
+          const aurora = this.catalog.biomes.get("AURORA");
+          const atTen = previousMinute < 600 && this.clock.minute >= 600;
+          const spawn = aurora && atTen && this.random() < aurora.chance ? aurora
+            : chooseBiome(this.catalog, this.gear().biomeMult, this.random);
           if (spawn) this.changeBiome(spawn, false, at);
         }
       }

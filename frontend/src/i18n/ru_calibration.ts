@@ -90,6 +90,8 @@ export const RU_CALIBRATION: Record<string, string> = {
     "Waiting for reconnect": "Ожидание перезахода",
     "Reconnecting": "Перезаход",
     "Waiting for Roblox": "Ожидание Roblox",
+    "Waiting for game entry": "Ожидание входа в игру",
+    "Roblox opened on the selected account. EndSol will resume when the game loads. Stop cancels the wait.": "Roblox открыт на выбранном аккаунте. EndSol продолжит работу после загрузки игры. Чтобы отменить ожидание, нажмите «Стоп».",
     "Recovery paused": "Восстановление приостановлено",
     "Needs linked account": "Нужен сохранённый аккаунт",
     "Needs server link": "Нужна ссылка на сервер",

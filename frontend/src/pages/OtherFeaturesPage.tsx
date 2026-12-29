@@ -58,6 +58,41 @@ export default function OtherFeaturesPage() {
     const [resetArmed, setResetArmed] = useState(false);
     const [logMsg, setLogMsg] = useState("");
     const [resetMsg, setResetMsg] = useState("");
+    const [fullResetArmed, setFullResetArmed] = useState(false);
+    const [fullResetPending, setFullResetPending] = useState(false);
+    const [fullResetBusy, setFullResetBusy] = useState(false);
+    const [fullResetMsg, setFullResetMsg] = useState("");
+    useEffect(() => {
+        let active = true;
+        let timer = 0;
+        const read = async () => {
+            try {
+                const result = await window.pywebview?.api?.get_local_reset_status?.();
+                if (active && result?.success) { setFullResetPending(!!result.pending); return; }
+            } catch { /* The bridge may still be starting. */ }
+            if (active) timer = window.setTimeout(read, 1000);
+        };
+        void read();
+        return () => { active = false; window.clearTimeout(timer); };
+    }, []);
+    const changeLocalReset = async (cancel: boolean) => {
+        if (fullResetBusy || (!cancel && isMacroRunning)) return;
+        setFullResetBusy(true);
+        try {
+            if (!cancel && !await waitForSaves()) return;
+            const result = cancel
+                ? await window.pywebview?.api?.cancel_local_reset?.()
+                : await window.pywebview?.api?.request_local_reset?.(true);
+            if (!result?.success) {
+                setFullResetMsg(t(String(result?.error || "Reset failed")));
+                return;
+            }
+            setFullResetPending(!!result.pending);
+            setFullResetArmed(false);
+            setFullResetMsg("");
+        } catch { setFullResetMsg(t("Reset failed")); }
+        finally { setFullResetBusy(false); }
+    };
     const [bookCacheUnit, setBookCacheUnit] = useState<"MB" | "GB">("MB");
     const [bookCacheInput, setBookCacheInput] = useState<string | null>(null);
     const bookCacheMb = Number(config?.sol_book_media_cache_mb) || 300;
@@ -547,6 +582,25 @@ export default function OtherFeaturesPage() {
                         </button>
                         {resetMsg && <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: 420, textAlign: 'right' }}>{resetMsg}</div>}
                     </div>
+                </div>
+                <div className="setting-row other-setting-line">
+                    <div>
+                        <div style={{ fontWeight: 600, color: "var(--text-bright)" }}>{t("Full Local Data Reset")}</div>
+                        <div className="other-settings-message" style={{padding:0}}>{t("Deletes all local EndSol data, including settings, saved accounts, profiles, calibrations, logs and caches. No backup is kept.")}</div>
+                    </div>
+                    {fullResetPending ? <div className="other-full-reset">
+                        <p role="status">{t("Full reset scheduled. Close and reopen EndSol to complete it.")}</p>
+                        <button className="btn btn-secondary" type="button" disabled={fullResetBusy} onClick={() => void changeLocalReset(true)}>{t("Cancel scheduled reset")}</button>
+                    </div> : fullResetArmed ? <div className="other-full-reset" role="group" aria-label={t("Delete all local data?")}
+                        onKeyDown={e => { if (e.key === "Escape" && !fullResetBusy) setFullResetArmed(false); }}>
+                        <strong>{t("Delete all local data?")}</strong>
+                        <p>{t("This cannot be undone. EndSol will start fresh the next time it opens.")}</p>
+                        <div>
+                            <button className="btn btn-secondary" type="button" autoFocus disabled={fullResetBusy} onClick={() => setFullResetArmed(false)}>{t("Cancel")}</button>
+                            <button className="btn btn-stop" type="button" disabled={isMacroRunning || fullResetBusy} onClick={() => void changeLocalReset(false)}>{t("Delete on next launch")}</button>
+                        </div>
+                    </div> : <button className="btn btn-stop" type="button" disabled={isMacroRunning || fullResetBusy} onClick={() => setFullResetArmed(true)}>{t("Reset local folder")}</button>}
+                    {fullResetMsg && <p role="status" className="other-settings-message">{fullResetMsg}</p>}
                 </div>
             </SettingsSection>
 

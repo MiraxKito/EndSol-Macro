@@ -1,5 +1,5 @@
 import { useConfig } from "../contexts/ConfigContext";
-import AuraNameInput from "../components/AuraNameInput";
+import AuraListEditor from "../components/AuraListEditor";
 import ToggleSwitch from "../components/ToggleSwitch";
 import { useT } from "../i18n";
 
@@ -20,13 +20,8 @@ export default function AurasPage() {
         void saveConfig({ ...config, [key]: value }).catch(() => {});
     };
     const auraList = (key: string, title: string, note: string) => (
-        <div className="form-group" style={{ marginTop: 14 }}>
-            <label htmlFor={key} className="form-label">{t(title)}</label>
-            <AuraNameInput id={key} csv className="form-input" value={config[key] ?? ""}
-                onValueChange={value => update(key, value)} placeholder={t("Aura names, separated by commas")}
-                aria-describedby={key + "-note"} style={{ width: "100%" }} />
-            <small id={key + "-note"} style={hint}>{t(note)}</small>
-        </div>
+        <AuraListEditor id={key} title={title} note={note} value={String(config[key] ?? "")}
+            onChange={value => update(key, value)} />
     );
     const rarity = (key: string, title: string, fallback: string) => (
         <div className="form-group">

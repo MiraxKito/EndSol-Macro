@@ -23,6 +23,89 @@ _ADMIN = frozenset({"dev_exclusive", "admin", "developer", "admin_only", "admin_
 _STATUS = frozenset({"admin", "available", "unavailable"})
 
 
+
+# Christmas 2026: the individual aura pages and Biomes event table distinguish
+# exclusive rolls, the reduced Aurora denominators and separate Roulette rewards.
+_ACTIVE_SEASON = "Christmas 2026"
+_SEASON_ROLLS = {
+    "gifted": ("Gifted", 19_000, 9_500, None, None),
+    "mellow": ("Mellow", 880_000, 440_000, None, None),
+    "krampus": ("Krampus", 70_000_000, 35_000_000, None, None),
+    "snowspirit": ("Snow Spirit", 1_427_001_703, 713_500_852, None, None),
+    "guidingstar": ("Guiding Star", None, 1_730_000, "night", None),
+    "northerndream": ("Northern Dream", None, 47_000_000, "night", None),
+    "eirlys": ("Eirlys", None, 279_000_000, "day", "day"),
+    "wishingstar": ("Wishing Star", None, 650_000_056, "night", "night"),
+}
+_ROULETTE_ODDS = {"mellow": 100, "krampus": 250, "carillon": 1000}
+
+
+def current_season_aura(name, entry):
+    key = normalize_aura_name(name)
+    return (key in _SEASON_ROLLS or key == "carillon") and _ACTIVE_SEASON.casefold() in str(entry.get("obtainment") or "").casefold()
+
+
+def current_season_biome(name, entry):
+    if str(name).upper() != "AURORA" or str(entry.get("category") or "").casefold() != "event":
+        return False
+    description = str(entry.get("description") or "")
+    current = re.split(r"\b(?:during|in)\s+(?:the\s+)?(?:Christmas|April Fools)\s+20\d{2}\b",
+                       description, maxsplit=1, flags=re.I)[0]
+    mechanics = current + " " + str(entry.get("spawn_chance") or "")
+    return ("pole light catalyst" in current.casefold() and "10:00" in mechanics
+            and re.search(r"\b1\s*(?:/|in\s+)\s*20\b", mechanics, re.I) is not None)
+
+
+def normalize_season_biome(name, entry):
+    if not current_season_biome(name, entry) or availability("biomes", name, entry) != "available":
+        return entry
+    return dict(entry, spawn_chance="1/20 (5%) at 10:00 (daytime transition)", duration="4 minutes")
+
+
+def normalize_season_biomes(data):
+    for key, entry in tuple(data.items()):
+        if isinstance(entry, dict):
+            data[key] = normalize_season_biome(key, entry)
+    return data
+
+
+def normalize_season_aura(name, entry):
+    if not current_season_aura(name, entry) or availability("auras", name, entry) != "available":
+        return entry
+    key = normalize_aura_name(name)
+    row = dict(entry)
+    if key == "carillon":
+        row.update(rarity=None, native_rarity=None, obtainment_type="roulette", event_rolls={},
+                   obtainment=f"Limited ({_ACTIVE_SEASON}; 1 in 1,000 from Roulette)")
+        return row
+    label, snowy, aurora, aurora_phase, glitched_phase = _SEASON_ROLLS[key]
+    rolls = {"AURORA": {"rarity": aurora}, "GLITCHED": {"rarity": aurora}}
+    if snowy:
+        rolls = {"SNOWY": {"rarity": snowy}, **rolls}
+    if aurora_phase:
+        rolls["AURORA"]["phase"] = aurora_phase
+    if glitched_phase:
+        rolls["GLITCHED"]["phase"] = glitched_phase
+    parts = [f"1/{r['rarity']:,} in {world}" + (f" ({r['phase']}time)" if r.get("phase") else "")
+             for world, r in rolls.items()]
+    if key in _ROULETTE_ODDS:
+        parts.append(f"1/{_ROULETTE_ODDS[key]:,} from Roulette")
+    row.update(rarity=snowy or aurora, native_rarity=None, native_biome=["None", 1],
+               exclusive_biome=[" OR ".join(rolls), 1], exclusive_biomes=list(rolls),
+               is_exclusive=True, obtainment_type="exclusive", event_rolls=rolls,
+               obtainment=f"Limited ({_ACTIVE_SEASON}; {'; '.join(parts)})")
+    if key == "gifted":
+        row["name"] = label
+    return row
+
+
+def normalize_season_auras(data):
+    for key, entry in tuple(data.items()):
+        if isinstance(entry, dict):
+            data[key] = normalize_season_aura(key, entry)
+    return data
+
+
 def aura_display_name(key, entry):
     # Some wiki titles are redirects. Don't offer "Eggis" for the game's "Aegis_EGGIS".
     key = str(key)
@@ -63,6 +146,9 @@ def availability(kind, name, entry):
     status = entry.get("availability")
     if isinstance(status, str) and status in _STATUS:
         return status
+    if ((kind == "auras" and current_season_aura(name, entry))
+            or (kind == "biomes" and current_season_biome(name, entry))):
+        return "available"
     if ((kind == "items" and name in _CONCERT_ITEMS)
             or (kind == "auras" and name in _CONCERT_AURAS)):
         return "available"
@@ -79,10 +165,14 @@ def catalog_rows(kind, data, fields=None):
     for name, entry in data.items():
         if not isinstance(entry, dict):
             continue
+        if kind == "auras":
+            entry = normalize_season_aura(name, entry)
+        elif kind == "biomes":
+            entry = normalize_season_biome(name, entry)
         row = dict(entry) if fields is None else {k: v for k, v in entry.items() if k in fields}
         row["availability"] = availability(kind, name, entry)
         if kind == "auras":
-            row["display_name"] = aura_display_name(name, entry)
+            row["display_name"] = str(entry.get("name")) if normalize_aura_name(name) == "gifted" and entry.get("name") == "Gifted" else aura_display_name(name, entry)
         rows[name] = row
     return rows
 
@@ -94,13 +184,13 @@ def is_biome_roll(key, entry):
     methods = {str(entry.get("obtainment_type") or "").casefold()}
     if isinstance(flags, (list, tuple, set)):
         methods.update(str(f).casefold() for f in flags)
-    return not methods.intersection({"craftable", "potion", "quest_reward", "boss_drop"})
+    return not methods.intersection({"craftable", "potion", "quest_reward", "boss_drop", "roulette"})
 
 
 def current_biome_rolls(biome_key, biome, auras, lookup=None):
     """The wiki keeps past event rolls alongside the current ones."""
     rolls = biome.get("native_auras")
-    if (not isinstance(rolls, list) or not rolls or not isinstance(auras, dict)
+    if (not isinstance(rolls, list) or not isinstance(auras, dict)
             or availability("biomes", biome_key, biome) != "available"):
         return []
     lookup = lookup or build_aura_lookup(auras)
@@ -117,9 +207,22 @@ def current_biome_rolls(biome_key, biome, auras, lookup=None):
         # The NULL page mentions Breakthrough to explain that it can't roll there.
         if str(biome_key).upper() == "NULL" and normalize_aura_name(key) in {"breakthrough", "breakthroughaura"}:
             continue
+        if current_season_aura(key, auras[key]):
+            continue  # current season uses the individual aura pages, not historical rows
         if is_biome_roll(key, roll) and is_biome_roll(key, auras[key]):
             current.append(roll)
             seen.add(key)
+    for key, entry in auras.items():
+        if not isinstance(entry, dict) or not current_season_aura(key, entry):
+            continue
+        normalized = normalize_season_aura(key, entry)
+        event_roll = (normalized.get("event_rolls") or {}).get(str(biome_key).upper())
+        if availability("auras", key, normalized) != "available" or not event_roll:
+            continue
+        name = _SEASON_ROLLS[normalize_aura_name(key)][0]
+        current.append({"name": name, "native_rarity": event_roll["rarity"],
+                        "exclusive_only": True, "limited": True,
+                        **({"phase": event_roll["phase"]} if event_roll.get("phase") else {})})
     return current
 
 
@@ -127,7 +230,8 @@ def biome_catalog_rows(data, auras):
     rows = catalog_rows("biomes", data)
     lookup = build_aura_lookup(auras) if isinstance(auras, dict) else None
     for name, row in rows.items():
-        if "native_auras" in row:
+        if "native_auras" in row or name in ("AURORA", "SNOWY", "GLITCHED"):
+            row.setdefault("native_auras", [])
             row["native_auras"] = current_biome_rolls(name, row, auras, lookup)
     return rows
 

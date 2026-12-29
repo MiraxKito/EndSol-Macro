@@ -46,7 +46,7 @@ GITHUB_RELEASES_PAGE = f"{GITHUB_URL}/releases/latest"
 RETIRED_CONFIG_KEYS = frozenset({
     "auto_calibration_enabled", "auto_inventory_calibration",
     "automatic_calibration_enabled", "guided_calibration_enabled", "calibration_live_templates",
-    "multi_instance_mode", "multi_instance_max",
+    "multi_instance_max",
     "multi_instance_auto_reconnect", "multi_accounts",
     "multi_managed_windows", "multi_instance_custom_paths",
     "sound_notifications",  # start/stop sounds removed

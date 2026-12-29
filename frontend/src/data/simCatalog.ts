@@ -7,6 +7,7 @@ export type AuraRow = {
   exclusive_biome?: unknown; exclusive_biomes?: unknown[]; native_biome?: unknown;
   flags?: string[]; limited?: boolean; rarity_is_potion?: boolean; is_exclusive?: boolean;
   obtainment?: string; obtainment_type?: string; luck_exempt?: boolean; availability?: string;
+  event_rolls?: Record<string, { rarity: number; phase?: Phase }>;
 };
 type BiomeRow = {
   name?: string; color?: string; category?: string; duration?: string;
@@ -44,7 +45,7 @@ const EXCLUDED_TYPES = new Set(["potion", "quest_reward", "unobtainable", "craft
 const EXCLUDED_TIERS = new Set(["event", "dev exclusive", "removed"]);
 const EXCLUDED_BIOMES = new Set(["PUMPKIN MOON", "GRAVEYARD", "BLOOD RAIN", "THE LIMBO", "DAYTIME", "NIGHTTIME", "TIME"]);
 const BOSS_AURAS = new Set(["FRAGMENTS OF THE CRIMSON MOON", "NEFERKHAF", "MEMORY", "OBLIVION"]);
-const NOT_PER_SECOND = new Set([NORMAL, "GLITCHED", "SINGULARITY", "CYBERSPACE", RADIANT_FOREST]);
+const NOT_PER_SECOND = new Set([NORMAL, "GLITCHED", "SINGULARITY", "CYBERSPACE", "AURORA", RADIANT_FOREST]);
 
 const ready = (a: { availability?: string }) => !a.availability || a.availability === "available";
 const validN = (n: unknown) => Number.isFinite(Number(n)) && Number(n) > 0;
@@ -65,10 +66,12 @@ function refs(raw: unknown) {
 }
 
 export function isSimRollable(name: string, a: AuraRow) {
-  if (!ready(a) || a.rarity_is_potion || a.limited || !validN(a.rarity) && !validN(a.native_rarity)) return false;
-  if (Array.isArray(a.flags) && a.flags.some(f => EXCLUDED_FLAGS.has(String(f).toLowerCase()))) return false;
+  const eventRoll = a.availability === "available" && !!a.event_rolls && Object.values(a.event_rolls).some(r => validN(r?.rarity));
+  if (!ready(a) || a.rarity_is_potion || (a.limited && !eventRoll) || !validN(a.rarity) && !validN(a.native_rarity)) return false;
+  if (Array.isArray(a.flags) && a.flags.some(f => EXCLUDED_FLAGS.has(String(f).toLowerCase()) && !(eventRoll && f.toLowerCase() === "limited"))) return false;
   if (EXCLUDED_TYPES.has(String(a.obtainment_type ?? "").toLowerCase())) return false;
-  if (EXCLUDED_TIERS.has(String(a.rarity_name ?? "").toLowerCase())) return false;
+  const tier = String(a.rarity_name ?? "").toLowerCase();
+  if (EXCLUDED_TIERS.has(tier) && !(eventRoll && tier === "event")) return false;
   if (/only rolls while\b.*\bis active/i.test(a.obtainment ?? "")) return false;
   return !BOSS_AURAS.has(biomeMatchName(name.split("|")[0]));
 }
@@ -96,7 +99,8 @@ export function makeCatalog(data: Sources) {
   for (const [key, b] of Object.entries(data.biomes)) {
     const name = biomeMatchName(b?.name || key);
     const category = String(b?.category || "").toLowerCase();
-    if (!b || !ready(b) || EXCLUDED_BIOMES.has(name) || !["biome", "weather", "rare"].includes(category)) continue;
+    const currentEvent = category === "event" && b?.availability === "available" && name === "AURORA";
+    if (!b || !ready(b) || EXCLUDED_BIOMES.has(name) || (!currentEvent && !["biome", "weather", "rare"].includes(category))) continue;
     const chanceText = String(b.spawn_chance || "");
     const chance = biomeChance(chanceText);
     const duration = biomeDuration(String(b.duration || ""));
@@ -109,7 +113,7 @@ export function makeCatalog(data: Sources) {
       preview: /^https:\/\/(?:sol-rng\.fandom\.com\/wiki\/Special:FilePath\/|static\.wikia\.nocookie\.net\/sol-rng\/)/i.test(preview) ? preview : "",
     };
     biomes.set(name, biome);
-    if (category !== "rare") commonNatives.add(name);
+    if (category !== "rare" && category !== "event") commonNatives.add(name);
     if (!NOT_PER_SECOND.has(name) && chance && !/via |after |per night|per day|admin|summon|replace/i.test(chanceText)) {
       natural.push(biome);
     }
@@ -164,6 +168,13 @@ export function buildPool(
   for (const { raw, name, label, exclusive, native } of catalog.entries) {
     if (!canRollRadiantAura(name, biome === RADIANT_FOREST ? moons : undefined)) continue;
     if (biome === "NULL" && name.toUpperCase() === "BREAKTHROUGH") continue;
+    if (raw.event_rolls && raw.availability === "available") {
+      const roll = raw.event_rolls[biome];
+      if (roll && validN(roll.rarity) && (!roll.phase || roll.phase === phase)) {
+        pool.push({ name, label, N: roll.rarity, native: true, tier: auraTier(raw, roll.rarity), luckExempt: !!raw.luck_exempt });
+      }
+      continue;
+    }
     if (exclusive.length && !exclusive.some(ref => active.has(ref))) continue;
     const inNative = native.some(ref => nativeActive.has(ref)) && validN(raw.native_rarity);
     const N = Number(inNative || (exclusive.length && !validN(raw.rarity)) ? raw.native_rarity : raw.rarity);

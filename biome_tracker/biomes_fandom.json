@@ -2030,12 +2030,68 @@
     "color": "#857EF0",
     "chat_message": "",
     "category": "event",
-    "spawn_chance": "1 in 50,000/s",
-    "duration": "5 minutes",
+    "spawn_chance": "Aurora lasts for 4 minutes and can spawn naturally when it turns daytime (at 10:00) with a 1/20 (5%) chance.",
+    "duration": "4 minutes",
     "how_to_get": "An aurora begins to appear in the sky...",
-    "description": "An aurora begins to appear in the sky... The aurora dissapears... Aurora lasts for 5 minutes and is summoned by using a Glowing Snow Globe during Snowy or naturally at a 1 in 50,000/s (0.002%/s) chance. The Glowing Snow Globe can be obtained by spinning the Christmas Roulette. The biome has a Breakthrough Multiplier of 2x and appears to be the exact same as the Snowy biome, with the only main difference being the Aurora manifesting in the sky",
-    "breakthrough_multiplier": 2,
+    "description": "An aurora begins to appear in the sky... The aurora disappears... Aurora lasts for 4 minutes and can spawn naturally when it turns daytime (at 10:00) with a 1/20 (5%) chance. Alternatively, you can also use a Pole Light Catalyst to spawn it. The biome reduces the rarity of event auras native to Snowy by half and has two themes: Starting at daytime (10:00) where the sky is filled with white fog and a chilly atmosphere and at nighttime (18:20) where the sky turns blueish and an aurora borealis appears. Multiple structures made of ice are present in both themes. The biome will end once the in-game time reaches 6:00",
+    "breakthrough_multiplier": null,
     "native_auras": [
+      {
+        "name": "Eirlys",
+        "native_rarity": 279000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Guiding Star",
+        "native_rarity": 1730000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Northern Dream",
+        "native_rarity": 47000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Wishing Star",
+        "native_rarity": 650000056,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Gifted",
+        "native_rarity": 19000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Mellow",
+        "native_rarity": 880000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Krampus",
+        "native_rarity": 70000000,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
+      {
+        "name": "Snow Spirit",
+        "native_rarity": 1472001703,
+        "breakthrough_rarity": null,
+        "exclusive_only": true,
+        "limited": true
+      },
       {
         "name": "Snowball",
         "native_rarity": 5000,
@@ -2170,9 +2226,10 @@
         "limited": true
       }
     ],
-    "image_file": "Aurora_Biome.png",
+    "image_file": "NewAuroraNight.gif",
     "fandom_page": "https://sol-rng.fandom.com/wiki/AURORA",
-    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/Aurora_Biome.png"
+    "thumbnail_url": "https://sol-rng.fandom.com/wiki/Special:FilePath/NewAuroraNight.gif",
+    "availability": "available"
   },
   "EGGLAND": {
     "name": "EGGLAND",

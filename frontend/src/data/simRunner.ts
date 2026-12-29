@@ -204,7 +204,7 @@ export class SimRunner {
     this.lastSent = now;
     const title = alert.type === "aura" ? alert.drop.name : alert.biome.name;
     const body = alert.type === "aura"
-      ? [alert.drop.rarity ? "1 in " + alert.drop.rarity.toLocaleString("en-US") : "Seven Radiant Moons", alert.drop.tier, alert.drop.biome].join(" · ")
+      ? [alert.drop.rarity ? "1 in " + alert.drop.rarity.toLocaleString("en-US") : "Seven Radiant Moons", alert.drop.tier].join(" · ")
       : alert.biome.chanceText;
     void Promise.resolve().then(() => this.env.api()?.sim_notify_discord?.(hook, "Sol's Sim · " + title, body, 0x8971cb))
       .catch(() => undefined).then(response => {

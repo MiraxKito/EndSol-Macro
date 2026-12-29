@@ -2,14 +2,14 @@ from __future__ import annotations
 
 # Keep above every biome_tracker import — base_support reads
 # ENDSOL_MACRO_VERSION at import time (Discord webhook footers).
-current_version = "v1.2.1"
+current_version = "v1.2.2"
 import os as _os
 _os.environ["ENDSOL_MACRO_VERSION"] = current_version
 # The release this build belongs to. A fix release keeps the macro version
 # but gets its own tag (e.g. "v1.1.3-fix" while the version stays "v1.1.3"),
 # so the build has to know the tag to recognise that the newest release is
 # the one it already is.
-current_release_tag = "v1.2.1"
+current_release_tag = "v1.2.2"
 _os.environ["ENDSOL_RELEASE_TAG"] = current_release_tag
 
 import sys
@@ -21,7 +21,7 @@ import sys
 AURA_LIST_FIELDS = frozenset({
     "name", "rarity", "rarity_name", "native_rarity", "color", "category",
     "flags", "limited", "luck_exempt", "is_exclusive", "obtainment_type",
-    "exclusive_biomes", "obtainment", "availability", "display_name",
+    "exclusive_biomes", "obtainment", "availability", "display_name", "event_rolls",
     "rarity_is_potion", "exclusive_biome", "native_biome", "spawn_chance",
     "duration", "image_collection_url", "image_ingame_url", "video_url",
     "video_file", "video_kind", "music_url", "music_file", "fandom_page",
@@ -94,19 +94,6 @@ def _gpu_acceleration_enabled() -> bool:
     return False
 
 
-_webview_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
-if __name__ == "__main__" and sys.platform == "win32" and not _gpu_acceleration_enabled() and "--disable-gpu" not in _webview_args.split():
-    _webview_args = f"{_webview_args} --disable-gpu".strip()
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _webview_args
-_webview_gpu_allowed = "--disable-gpu" not in _webview_args.split()
-
-# paths crafting_files_do_not_open and macoroni logs go into appdata/local instead of next to the EXE (maybe)
-APPDATA_BASE.mkdir(parents=True, exist_ok=True)
-LOGS_DIR = APPDATA_BASE / "logs"
-LOGS_DIR.mkdir(parents=True, exist_ok=True)
-if __name__ == "__main__":
-    os.chdir(APPDATA_BASE)
-
 def _wait_for_previous_instance(pid):
     for _ in range(90):
         try:
@@ -143,6 +130,27 @@ if __name__ == "__main__" and sys.platform == "win32":
         if _busy:
             ctypes.windll.user32.MessageBoxW(0, "EndSol Macro is already running!\\n\\nPlease close the existing instance before opening a new one.", "EndSol Macro", 0x30)
             sys.exit(0)
+
+if __name__ == "__main__" and sys.platform == "win32":
+    try:
+        from biome_tracker.local_reset import apply_pending_reset
+        apply_pending_reset(APPDATA_BASE)
+    except (OSError, ValueError) as error:
+        ctypes.windll.user32.MessageBoxW(0, f"Could not reset EndSol local data: {error}", "EndSol Macro", 0x30)
+        raise SystemExit(1)
+
+_webview_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+if __name__ == "__main__" and sys.platform == "win32" and not _gpu_acceleration_enabled() and "--disable-gpu" not in _webview_args.split():
+    _webview_args = f"{_webview_args} --disable-gpu".strip()
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = _webview_args
+_webview_gpu_allowed = "--disable-gpu" not in _webview_args.split()
+
+# paths crafting_files_do_not_open and macoroni logs go into appdata/local instead of next to the EXE (maybe)
+APPDATA_BASE.mkdir(parents=True, exist_ok=True)
+LOGS_DIR = APPDATA_BASE / "logs"
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
+if __name__ == "__main__":
+    os.chdir(APPDATA_BASE)
 
 try:
     import numpy
@@ -1498,6 +1506,10 @@ class Api:
         then the live-refreshed cache; triggers a background wiki refresh
         when the auto-update setting is on and the cache is stale."""
         data = self._sol_book_cached("items") or self._sol_book_bundled("items")
+        if "Pole Light Catalyst" not in data:
+            seasonal = self._sol_book_bundled("items").get("Pole Light Catalyst")
+            if seasonal:
+                data = {**data, "Pole Light Catalyst": seasonal}
         self._maybe_refresh_sol_book("items")
         from biome_tracker.book_catalog import catalog_rows
         return catalog_rows("items", data)
@@ -1514,10 +1526,11 @@ class Api:
         The bundled/cached records are cleaned through the same block parser
         the live refresh uses, so the panel never renders raw wikitext
         ("|-|New=", File: gallery lines, Category:NPC)."""
-        data = self._sol_book_cached("npcs") or self._sol_book_bundled("npcs")
+        bundled = self._sol_book_bundled("npcs") or {}
+        cached = self._sol_book_cached("npcs") or {}
+        data = {**bundled, **cached}
         try:
             from biome_tracker import sol_book_data as _sbd
-            bundled = self._sol_book_bundled("npcs") or {}
             if isinstance(data, dict) and isinstance(bundled, dict):
                 for name, rec in data.items():
                     if isinstance(rec, dict) and not rec.get("_portrait_verified"):
@@ -2162,7 +2175,8 @@ class Api:
         if getattr(self._tracker, "is_offline_waiting", lambda: False)() is True:
             return "OFFLINE"
         if (getattr(self._tracker, "detection_running", False)
-                and isinstance(getattr(self._tracker, "_reconnect_wait", None), tuple)):
+                and (isinstance(getattr(self._tracker, "_reconnect_wait", None), tuple)
+                     or getattr(self._tracker, "_reconnect_in_progress", False) is True)):
             return "REJOIN_WAIT"
         if (getattr(self._tracker, "detection_running", False)
                 or getattr(self._tracker, "_spot_fishing_active", False)):
@@ -2343,6 +2357,7 @@ class Api:
             _API_HTTP_DENY = {
                 "apply_update", "import_config", "import_calibration_file",
                 "import_theme_file", "reset_config_to_defaults", "close_window",
+                "request_local_reset", "cancel_local_reset",
                 "test_webhook", "sim_notify_discord", "dismiss_developer_notice",
                 "set_remote_access", "restart_remote_bot",
                 "start_remote_bot", "stop_remote_bot",
@@ -2635,6 +2650,7 @@ class Api:
             "rejoin_in_seconds": remaining,
             "offline_waiting": offline,
             "rejoin_waiting": waiting,
+            "rejoin_player_verified": waiting and bool(getattr(t, "_reconnect_bound_player", None)),
             "incompatibilities": incompatibilities
         }
 
@@ -2795,6 +2811,38 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc), "reason": f"Reset failed: {exc}"}
 
+    def get_local_reset_status(self):
+        try:
+            from biome_tracker.local_reset import reset_pending
+            return {"success": True, "pending": reset_pending(APPDATA_BASE)}
+        except (OSError, ValueError) as exc:
+            return {"success": False, "error": str(exc)}
+
+    def request_local_reset(self, confirm=False):
+        if confirm is not True:
+            return {"success": False, "error": "Confirm the full local data reset first."}
+        tracker = self._tracker
+        if not tracker:
+            return {"success": False, "error": "Macro core is not running yet."}
+        with tracker.lock, _panel_commit_lock:
+            blocker = tracker._remote_stopped_blocker()
+            if blocker or getattr(tracker, "_remote_idle_ticket", None) is not None or getattr(tracker, "_remote_app_restart_ticket", None) is not None:
+                return {"success": False, "error": blocker or "EndSol is busy. Try again when it is idle."}
+            try:
+                from biome_tracker.local_reset import request_reset
+                request_reset(APPDATA_BASE)
+                return {"success": True, "pending": True}
+            except (OSError, ValueError) as exc:
+                return {"success": False, "error": str(exc)}
+
+    def cancel_local_reset(self):
+        try:
+            from biome_tracker.local_reset import cancel_reset
+            cancel_reset(APPDATA_BASE)
+            return {"success": True, "pending": False}
+        except (OSError, ValueError) as exc:
+            return {"success": False, "error": str(exc)}
+
     def get_macro_logs(self, max_lines=50):
         try:
             return {"lines": read_session_tail(LOGS_DIR / "macro_logs.txt", max_lines)}
@@ -2952,6 +3000,8 @@ class Api:
         scheduler = getattr(tracker, "_action_scheduler", None)
         if not scheduler:
             return False
+        if not after_sale and not scheduler.actions_pending():
+            return None
         if after_sale and self._fishing_can_run() and not scheduler.biome_action_pending():
             tracker._queue_due_custom_paths(fishing=True)
         return bool(scheduler.run_fishing_window(
@@ -3075,7 +3125,7 @@ class Api:
         region, scale = capture_plan(point, rect)
         try:
             raw = screenshot_region(region)
-            if raw.size != tuple(region[2:]):
+            if raw is None or raw.size != tuple(region[2:]):
                 return SaleProbe(False, "incomplete capture")
             matched, reason = inspect_sale(raw, region, scale, point)
         except (OSError, ValueError):
@@ -3274,7 +3324,8 @@ class Api:
             self._fishing_retry_ticket = None
             if getattr(self, "_fishing_gen", None) != generation:
                 # A new macro run starts from its own route, not a stale result.
-                for key in ("fishing_pending_cast", "fishing_pending_result", "fishing_sale_pending", "fishing_recover_route"):
+                for key in ("fishing_pending_cast", "fishing_pending_result", "fishing_sale_pending", "fishing_recover_route",
+                            "sale_progress", "sale_retry_at", "merchant_ocr_retry_at"):
                     self._fishing_runtime_state.pop(key, None)
             self._fishing_gen = generation
             self._fishing_stop_event.clear()
@@ -3288,6 +3339,12 @@ class Api:
                     return tracker.is_roblox_focused() and tracker.is_in_game_now()
 
                 while same_run() and not self._fishing_stop_event.is_set():
+                    if (getattr(tracker, "reconnecting_state", False) is True
+                            or getattr(tracker, "_reconnect_in_progress", False) is True
+                            or getattr(tracker, "_offline_watch_active", False) is True):
+                        if self._fishing_stop_event.wait(0.1):
+                            return
+                        continue
                     handoff = run_fishing_loop(
                         stop_event=self._fishing_stop_event,
                         session_running_cb=same_run,
@@ -3307,6 +3364,7 @@ class Api:
                         on_f2_pressed_cb=lambda: (self.set_biome_detection(False), self._emit_shortcut("STOP")),
                         merchant_ocr_check_cb=lambda: self._tracker._scheduled_merchant_ocr_check(fishing=True),
                         run_safe_window_cb=self._run_fishing_window,
+                        input_session_cb=getattr(tracker, "_input_session_key", None),
                         run_pre_cast_cb=self._run_fishing_pre_cast,
                         run_post_sale_cb=lambda: self._run_fishing_window(after_sale=True),
                         invalid_calibration_cb=self._invalid_fishing_calibration,
@@ -3605,6 +3663,14 @@ class Api:
 
     def set_biome_detection(self, enabled):
         if not self._tracker: return
+        if enabled:
+            from biome_tracker.local_reset import reset_pending
+            try:
+                if reset_pending(APPDATA_BASE):
+                    return {"success": False, "error": "A full local reset is scheduled. Cancel it or reopen EndSol first."}
+            except (OSError, ValueError) as error:
+                return {"success": False, "error": str(error)}
+
         if enabled and getattr(self._tracker, "_spot_fishing_active", False):
             return {"success": True, "pending": True}
         if enabled and getattr(self._tracker, "_is_recording", False) and getattr(self._tracker, "_custom_recording", False):

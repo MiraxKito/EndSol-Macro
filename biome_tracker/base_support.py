@@ -24,7 +24,7 @@ else:
     import pygetwindow as gw
 kb = keyboard
 
-current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.2.1")
+current_ver = os.environ.get("ENDSOL_MACRO_VERSION", "v1.2.2")
 
 # Extra pause after a mouse action in the preparation sequences (character
 # reset, camera, menu tabs). The game UI needs a moment to react - clicking
@@ -38,7 +38,7 @@ current_version = current_ver
 # they never match and the "update available" prompt shows up on the very
 # build that IS the update. The build carries its own tag, so it can tell
 # that the newest release is the one it already is.
-current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.2.1")
+current_release_tag = os.environ.get("ENDSOL_RELEASE_TAG", "v1.2.2")
 
 rare_biomes = ["GLITCHED", "DREAMSPACE", "CYBERSPACE", "SINGULARITY", "THE RADIANT FOREST"]
 admin_biomes = ["THE HYPERSPACE REALM", "赤い満月", "THE NULL'S EXISTENCE", "THE CITADEL OF ORDERS"]

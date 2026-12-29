@@ -1,0 +1,22 @@
+.aura-list-editor {
+    margin-top: 16px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+}
+.aura-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.aura-list-heading .form-label { margin: 0; min-width: 0; }
+.aura-list-count { flex: 0 0 auto; padding: 2px 7px; color: var(--text-secondary); background: var(--bg-input); border: 1px solid var(--border); font-variant-numeric: tabular-nums; font-size: 12px; }
+.aura-list-search { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
+.aura-list-search .form-input { flex: 1 1 160px; min-width: 0; max-width: 100%; }
+.aura-list-search .btn { flex: 0 0 auto; }
+.aura-list-table-wrap { margin-top: 8px; max-height: 220px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); background: var(--bg-input); }
+.aura-list-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.aura-list-table td { padding: 5px 10px; text-align: left; vertical-align: middle; overflow-wrap: anywhere; font-size: 13px; }
+.aura-list-table tr + tr td { border-top: 1px solid var(--border); }
+.aura-list-table td:last-child { width: 44px; padding: 3px 6px; text-align: right; }
+.aura-list-remove { width: 29px; height: 29px; padding: 0; color: var(--text-secondary); background: transparent; border: 1px solid var(--border); cursor: pointer; font-size: 19px; line-height: 1; }
+.aura-list-remove:hover, .aura-list-remove:focus-visible { color: var(--text-primary); border-color: var(--border-hover); background: var(--bg-card-hover); }
+.aura-list-empty { padding: 9px 10px; font-size: 12px; color: var(--text-muted); }
+.aura-list-note { display: block; margin-top: 8px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }

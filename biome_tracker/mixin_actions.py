@@ -3505,17 +3505,34 @@ class ActionsMixin:
                 return
             self._offline_watch_active = True
             self._offline_since_ts = time.time()
+            self._deferred_outage = None
             # A fresh event per outage: a previous watcher's cleanup must not
             # erase a cancel that belongs to this wait.
             self._offline_cancel = threading.Event()
             self._offline_seen_log = None
             self._offline_native = None
+            # A timed-out launch may already have a verified Player. A retry
+            # clears the launch fields before probing the network, so retain
+            # its original process, log and last complete record across sleep.
+            self._offline_player = None
+            guard = getattr(self, "_parked_retry_guard", None)
+            bound = getattr(self, "_reconnect_bound_player", None)
+            if bound and bound[0] == getattr(self, "_reconnect_launcher_started_at", None):
+                ticket = (bound[0], self._reconnect_account, getattr(self, "_detection_gen", None))
+                guard = (ticket, bound, self.config.get("private_server_link"))
+            if guard and guard[1]:
+                scan = getattr(self, "_client_state_scan", None) or {}
+                path = scan.get("path")
+                if (path and os.path.normcase(os.path.abspath(path)) == guard[1][3]
+                        and scan.get("offset") is not None):
+                    self._offline_player = (guard, scan.get("identity"), scan["offset"])
             if (getattr(self, "_ordinary_disconnect_recovery", False)
                     and not getattr(self, "_reconnect_launcher_started_at", None)):
                 self._offline_native = (getattr(self, "_disconnect_log_file", None),
                                         getattr(self, "_disconnect_line_offset", None),
                                         self._reconnect_account_key(), getattr(self, "_detection_gen", None))
-            self._offline_handoff_since = getattr(self, "_reconnect_launcher_started_at", None) or self._offline_since_ts
+            launch = None if self._offline_player else getattr(self, "_reconnect_launcher_started_at", None)
+            self._offline_handoff_since = launch or self._offline_since_ts
             self.reconnecting_state = True
             msg = reason or "Cannot verify the Roblox connection; macro paused."
             self.append_log(f"[Offline] {msg}")
@@ -3767,6 +3784,33 @@ class ActionsMixin:
         self._disconnect_handled = False
         return True
 
+    def _restore_offline_player(self):
+        parked = getattr(self, "_offline_player", None)
+        if not parked:
+            return False
+        (ticket, binding, link), identity, offset = parked
+        _, account, generation = ticket
+        if (self._offline_cancel.is_set() or not self.detection_running
+                or generation != getattr(self, "_detection_gen", None)):
+            return True
+        self._offline_player = None
+        self._reconnect_account = account
+        self._reconnect_bound_player = binding
+        self._reconnect_candidate = binding[:3]
+        self._reconnect_launcher_started_at = None
+        self._launcher_reconnect_blocked = True
+        self._parked_entry = dict(binding=binding, identity=identity, offset=offset)
+        self._deferred_outage = self._offline_since_ts
+        # The previous retry deadline could have elapsed entirely in sleep.
+        key = generation, account, link
+        state = getattr(self, "_parked_retry_state", None)
+        attempts = state[1] if state and state[0] == key else 0
+        delay = min(self.PARKED_REJOIN_MAX_DELAY, self.PARKED_REJOIN_INITIAL_DELAY * 2 ** min(attempts, 4))
+        self._parked_retry_state = (key, attempts, time.monotonic() + delay, binding)
+        self._reconnect_wait = ticket
+        self.append_log("[Reconnect] Network restored. Checking the same Player for a fresh game entry before relaunch.")
+        return True
+
     def _restart_after_offline(self):
         self._offline_watch_retry = False
         if self._offline_cancel.is_set() or not self._offline_watch_active:
@@ -3784,6 +3828,8 @@ class ActionsMixin:
                 finally:
                     self._offline_restart_allowed = False
             if not self.detection_running or self._offline_cancel.is_set():
+                return False
+            if self._restore_offline_player():
                 return False
             if self._resume_recovered_client():
                 return True
@@ -3979,8 +4025,12 @@ class ActionsMixin:
         self._offline_watch_retry = False
         self.reconnecting_state = True
         self._reconnect_wait = (since, account, getattr(self, "_detection_gen", None))
+        binding = getattr(self, "_reconnect_bound_player", None)
+        self._parked_entry = dict(binding=binding, played=bool(
+            binding and binding == getattr(self, "_last_play_binding", None)))
         self._notify_wait_status("REJOIN_WAIT")
-        self.set_title_threadsafe(f"EndSol Macro {current_ver} (Waiting for Roblox)")
+        status = "Waiting for game entry" if binding else "Waiting for Roblox"
+        self.set_title_threadsafe(f"EndSol Macro {current_ver} ({status})")
         if self.config.get("auto_reconnect"):
             key = (getattr(self, "_detection_gen", None), account, self.config.get("private_server_link"))
             previous = getattr(self, "_parked_retry_state", None)
@@ -4056,8 +4106,6 @@ class ActionsMixin:
         self.append_log("[Reconnect] Previous launch did not reach the game; retrying the same account.")
         try:
             self._run_reconnect_cycle()
-            if self.detection_running and not self.reconnecting_state:
-                self._notify_wait_status("RUNNING")
         finally:
             if getattr(self, "_parked_retry_guard", None) == (ticket, binding, key[2]):
                 self._parked_retry_guard = None
@@ -4066,6 +4114,35 @@ class ActionsMixin:
                     and not getattr(self, "_offline_watch_active", False) and not self._mode_reconnect_is_parked()):
                 self._reconnect_wait = ticket
                 self._reconnect_bound_player = binding
+
+    def _late_menu_pending(self, ticket, binding, scan):
+        """One late Play opportunity per verified launch, never per repeated RPC."""
+        if not binding or not self.config.get("auto_reconnect") or not scan.get("menu_marker"):
+            return False
+        entry = getattr(self, "_parked_entry", None)
+        if not entry or entry["binding"] != binding:
+            entry = self._parked_entry = dict(binding=binding)
+        now = time.monotonic()
+        notice = scan.get("menu_auto_start_at")
+        if isinstance(notice, (float, int)) and notice >= ticket[0]:
+            age = time.time() - notice
+            if 0 <= age < self.MENU_AUTO_START_WAIT and "countdown" not in entry:
+                entry["countdown"] = now + self.MENU_AUTO_START_WAIT - age
+                entry["played"] = True
+                self.append_log("[Reconnect] The game announced a late automatic start. Waiting for it to finish.")
+            if now < entry.get("countdown", 0):
+                return True
+        if entry.get("played"):
+            return now < entry.get("until", 0)
+        # A late menu can arrive on the exact retry tick, before the window
+        # can accept input. Give it three polls, stopping at the first send.
+        entry["checks"] = entry.get("checks", 0) + 1
+        if entry["checks"] <= 3 and self._press_verified_join(scan["menu_marker"], ticket[0]):
+            entry["played"] = True
+            entry["until"] = now + self.REJOIN_WAIT_SECONDS
+            self.append_log("[Reconnect] Play input sent to the late menu. Waiting for game entry.")
+            return True
+        return entry["checks"] < 3
 
     def _wait_for_reconnect_tick(self):
         ticket = getattr(self, "_reconnect_wait", None)
@@ -4092,6 +4169,11 @@ class ActionsMixin:
             except (psutil.Error, OSError):
                 return True
             if exited and active():
+                # Even a recycled PID with a nearby birth time cannot inherit
+                # a log already attributed to a different process.
+                previous = getattr(self, "_logs_before_dispatch", None)
+                excluded = previous[1] if previous and previous[0] == since else set()
+                self._logs_before_dispatch = (since, set(excluded) | {bound[3]})
                 self._reconnect_bound_player = self._reconnect_candidate = None
         if not active():
             return True
@@ -4101,9 +4183,21 @@ class ActionsMixin:
         path = self.get_log_created_since(since)
         if not active() or not self._reconnect_log_ready(since, path):
             return True
-        if not self.reconnect_logs_state(since):
-            if active():
-                self._retry_parked_reconnect(ticket, getattr(self, "_reconnect_bound_player", None))
+        ready = self.reconnect_logs_state(since)
+        if not active():
+            return True
+        binding = getattr(self, "_reconnect_bound_player", None)
+        entry = getattr(self, "_parked_entry", None)
+        scan = getattr(self, "_client_state_scan", None) or {}
+        if entry and entry["binding"] == binding and "offset" in entry:
+            if scan.get("identity") != entry["identity"]:
+                return True
+            if scan.get("event_offset", -1) < entry["offset"]:
+                self._retry_parked_reconnect(ticket, binding)
+                return True
+        if not ready:
+            if not self._late_menu_pending(ticket, binding, scan) and active():
+                self._retry_parked_reconnect(ticket, binding)
             return True
         if not active() or not self._ensure_roblox_window_ready():
             return True
@@ -4248,6 +4342,9 @@ class ActionsMixin:
             born = proc.create_time()
             if not proc.is_running():
                 return waiting("exited", "The visible Player process has exited.")
+            previous = getattr(self, "_reconnect_closed_player", None)
+            if previous == (since, pid, born):
+                return waiting("closed", f"Previous Player PID {pid} is still present. Waiting for its replacement.")
             if born < since:
                 return waiting("old", f"Player PID {pid} predates this recovery boundary by {since-born:.1f}s; waiting for its replacement.")
             owner = str(psutil.Process().username() or "").strip().casefold()
@@ -4418,6 +4515,10 @@ class ActionsMixin:
             if (not owner or proc.username().strip().casefold() != owner
                     or not is_roblox_process({"name":proc.name(),"exe":proc.exe()})):
                 return False
+            if not self._launcher_recovery_active():
+                return False
+            if not proc.is_running() or psutil.Process(pid).create_time() != born:
+                return True
             proc.terminate()
             proc.wait(timeout=3)
             self.append_log(f"[Reconnect] Closed previous Roblox Player PID {pid} after its window did not close.")
@@ -4529,10 +4630,13 @@ class ActionsMixin:
         self._reconnect_account = self._reconnect_account_key()
         self._reconnect_bound_player = None
         self._reconnect_candidate = None
+        self._reconnect_closed_player = None
         # The whole close-wait-relaunch window is a reconnect: features must
         # not click into the menu while the client is closed or loading.
         self.reconnecting_state = True
         self._arm_rejoin_camera()
+        if not getattr(self, "_offline_watch_active", False):
+            self._notify_wait_status("REJOIN_WAIT")
         try:
             if self._cancel_changed_schedule():
                 return True
@@ -4541,6 +4645,7 @@ class ActionsMixin:
             if not reconnect_deep_links:
                 return self._stop_launcher_reconnect("Set a valid private server link before the next automatic launch.")
             cycle_started_at = time.time()
+            close_cutoff = (cycle_started_at, set(getattr(self, "_client_log_files", lambda: [])()))
             replacement_cutoff = None
             max_retries = current_attempt if getattr(self, "_offline_watch_active", False) else 4
             attempt = current_attempt
@@ -4615,6 +4720,7 @@ class ActionsMixin:
                         hidden_old = self._old_hidden_reconnect_player(
                             older_than=cycle_started_at - 30)
                         if hidden_old:
+                            close_identity = hidden_old
                             if not self._close_old_hidden_reconnect_player(hidden_old):
                                 return self._stop_launcher_reconnect("The previous Roblox Player could not be closed.")
                             old_main_pid, old_client_running = hidden_old[0], True
@@ -4630,14 +4736,15 @@ class ActionsMixin:
                             close_identity and self._finish_old_window_close(close_identity)):
                         return self._stop_launcher_reconnect(
                             f"The previous Roblox Player (PID {old_main_pid}) is still running after the close request.")
-                    # A launcher may create the next process during the cooldown.
-                    # Retain this boundary even if its window appears only after dispatch.
-                    replacement_cutoff = (time.time(), set(getattr(self, "_client_log_files", lambda: [])()))
+                    # A launcher can create a successor during the network check or shutdown.
+                    # Exclude old logs from cycle start; use this cutoff only once closure is confirmed.
+                    replacement_cutoff = close_cutoff
                     pending_since = replacement_cutoff[0]
+                    self._reconnect_closed_player = (pending_since, *close_identity)
                     self._logs_before_dispatch = replacement_cutoff
                     self._reconnect_candidate = self._reconnect_bound_player = None
                     self._parked_retry_guard = None
-                    self.append_log(f"[Reconnect] Roblox client closed; relaunching in {int(self.RECONNECT_CLOSE_DELAY)}s.")
+                    self.append_log(f"[Reconnect] Roblox Player PID {old_main_pid} closed; relaunching in {int(self.RECONNECT_CLOSE_DELAY)}s if no replacement appears.")
                     if not self._sleep_reconnect_delay(self.RECONNECT_CLOSE_DELAY):
                         return False
                 if pending_launch is None and replacement_cutoff is None:
@@ -4884,6 +4991,9 @@ class ActionsMixin:
                 self._wrapper_dispatch_at = None
                 if not getattr(self, "_reconnect_wait", None):
                     self._reconnect_candidate = self._reconnect_bound_player = self._reconnect_account = None
+                    if (self.detection_running and not self.reconnecting_state
+                            and not getattr(self, "_offline_watch_active", False)):
+                        self._notify_wait_status("RUNNING")
 
     def _disconnect_log_patterns(self):
         try:
@@ -5373,7 +5483,14 @@ class ActionsMixin:
         return self._press_verified_join(marker)
 
     def _press_verified_join(self, marker, since=None):
-        if not self.detection_running or not self.ensure_roblox_window_state(reason="reconnect start"):
+        generation = getattr(self, "_detection_gen", None)
+        account = self._reconnect_account_key()
+
+        def same_run():
+            return (self._launcher_recovery_active() and generation == getattr(self, "_detection_gen", None)
+                    and account == self._reconnect_account_key())
+
+        if not same_run() or not self.ensure_roblox_window_state(reason="reconnect start"):
             return False
         hwnd = self._preferred_main_hwnd(self._find_roblox_hwnds())
         rect = get_client_rect_screen(hwnd) if hwnd else None
@@ -5381,10 +5498,10 @@ class ActionsMixin:
             return False
 
         def active_menu():
-            if not self.detection_running or self.reconnect_logs_state(new_log_since=since):
+            if not same_run() or self.reconnect_logs_state(new_log_since=since):
                 return False
             current = (getattr(self, "_client_state_scan", None) or {}).get("menu_marker")
-            return bool(current and current == marker and self.detection_running
+            return bool(current and current == marker and same_run()
                         and self._preferred_main_hwnd(self._find_roblox_hwnds()) == hwnd
                         and get_client_rect_screen(hwnd) == rect)
 
@@ -5396,6 +5513,12 @@ class ActionsMixin:
         return False
 
     def reconnect_check_start_button(self, new_log_since=None):
+        play_inputs = 0
+        generation = getattr(self, "_detection_gen", None)
+
+        def active():
+            return self._launcher_recovery_active() and generation == getattr(self, "_detection_gen", None)
+
         try:
             self.set_title_threadsafe(
                 f"""EndSol Macro {current_ver} (Reconnecting - In Main Menu)""")
@@ -5407,20 +5530,23 @@ class ActionsMixin:
             auto_start_deadline = None
             waited_for_auto_start = False
             click_interval = 2.0
-            clicked_start = False
             saw_menu = False
             while True:
-                if not self.detection_running: return False
+                if not active():
+                    return False
                 mi_mode = bool(self.config.get("multiple_instances_enabled"))
                 self._watch_reconnect_player(new_log_since, mi_mode=mi_mode)
 
                 # Check first: when the place starts the game on its own, the
                 # Start click would land in the game UI instead.
-                if self.reconnect_logs_state(new_log_since=new_log_since):
+                ready = self.reconnect_logs_state(new_log_since=new_log_since)
+                if not active():
+                    return False
+                if ready:
                     notify = getattr(self, "send_webhook_status_async", None) or self.send_webhook_status
                     notify("Roblox rejoined the game.", color=0x4aff65)
                     print("Game has started, exiting click loop.")
-                    if not self.detection_running:
+                    if not active():
                         return False
                     self.set_title_threadsafe(f"""EndSol Macro {current_ver} (Running)""")
                     return True
@@ -5430,7 +5556,7 @@ class ActionsMixin:
                 now = time.monotonic()
                 if scan.get("disconnected"):
                     self.append_log("[Reconnect] Roblox lost the connection before the game loaded. Checking the network.")
-                    if not self._network_ready_for_reconnect() and self.detection_running:
+                    if not self._network_ready_for_reconnect() and active():
                         self._enter_offline_mode("Roblox connection failed during game entry.")
                     return False
                 if menu and not saw_menu:
@@ -5455,9 +5581,10 @@ class ActionsMixin:
                 if auto_start_deadline is not None and now >= auto_start_deadline:
                     auto_start_deadline = None
                 if menu and auto_start_deadline is None and self._press_verified_join(menu, new_log_since):
-                    if not clicked_start:
+                    if not play_inputs:
                         self.append_log("[Reconnect] Clicked Play after Sol's RNG reported In Main Menu.")
-                    clicked_start = True
+                    play_inputs += 1
+                    self._last_play_binding = getattr(self, "_reconnect_bound_player", None)
                 time.sleep(min(click_interval, max(0, deadline - time.monotonic())))
 
             self._trace_reconnect(new_log_since, "timeout", "Failed to confirm that Sol's RNG was ready before the timeout.")
@@ -5466,18 +5593,20 @@ class ActionsMixin:
                 f"{int(time.monotonic() - started)}s.")
             if not saw_menu:
                 self.append_log("[Reconnect] Sol's RNG did not report In Main Menu in the relaunched client log.")
-            elif not clicked_start:
+            elif not play_inputs:
                 self.append_log("[Reconnect] Could not click the saved Join Button. Check the Roblox window and this calibration.")
             else:
                 self.append_log("[Reconnect] Clicked the saved Join Button, but the game did not finish loading.")
-            if not self._network_ready_for_reconnect() and self.detection_running:
+            if not self._network_ready_for_reconnect() and active():
                 self._enter_offline_mode(
                     "Could not join the game or verify the Roblox connection.")
             return False
 
         except Exception as e:
             self.error_logging(e, "Error in reconnect_check_start_button function.")
-
+        finally:
+            if play_inputs:
+                self.append_log(f"[Reconnect] Play inputs sent: {play_inputs}.")
         return False
 
     def reconnect_logs_state(self, new_log_since=None):
@@ -5609,7 +5738,12 @@ class ActionsMixin:
         except psutil.NoSuchProcess:
             return False
         except Exception:
-            return self.check_roblox_procs(force=True)
+            # A hidden or inaccessible Player can still own the old process.
+            # Visible-window enumeration is not evidence that this PID exited.
+            try:
+                return psutil.pid_exists(int(pid))
+            except Exception:
+                return True
 
     def _pid_identity(self, pid) -> tuple[str, str]:
         """(userid, username) named in that PID's own client log."""

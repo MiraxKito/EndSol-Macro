@@ -42,6 +42,14 @@ def singleton(local):
         os.close(descriptor)
 
 
+@contextlib.contextmanager
+def open_workspace(local):
+    from biome_tracker.local_reset import apply_pending_reset
+    with singleton(local):
+        apply_pending_reset(local, keep_desktop_lock=True)
+        yield
+
+
 def doctor():
     checks = {"Panel bundle": (BUNDLE / "index.html").is_file()}
     for module in ("gi", "webview", "tkinter", "ttkbootstrap", "cv2", "numpy", "PIL.ImageTk",
@@ -88,7 +96,15 @@ def offline_check():
         os.environ.update(HOME=work, XDG_CONFIG_HOME=work)
         cwd = Path.cwd()
         try:
-            os.chdir(workspace())
+            local = workspace()
+            from biome_tracker.local_reset import request_reset, reset_pending
+            probe = local / "reset-probe.txt"
+            probe.write_text("temporary check", encoding="utf-8")
+            request_reset(local)
+            with open_workspace(local):
+                if probe.exists() or reset_pending(local) or not (local / "config.json").is_file():
+                    raise RuntimeError("Local data reset check failed.")
+            os.chdir(local)
             import main as shared
             from .api import LinuxApi
             from .panel import serve
@@ -224,7 +240,7 @@ def main():
                 pass
             except psutil.Error as error:
                 raise RuntimeError("The previous EndSol session did not finish.") from error
-        with singleton(local):
+        with open_workspace(local):
             os.chdir(local)
             return run()
     except (RuntimeError, ValueError, ImportError, OSError) as error:

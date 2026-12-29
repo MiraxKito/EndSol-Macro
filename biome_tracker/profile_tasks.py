@@ -426,7 +426,7 @@ def _replay_sale(lease, *, speed_multiplier=1, **_):
         for button in buttons:autoit.mouse_up(button)
 
 
-def sale(lease,fish, *, count=None, raw=False):
+def sale(lease,fish, *, count=None, raw=False, progress=None):
     from .coordinates import valid_client_point,screenshot_region
     from .captain_sale import capture_plan,inspect_sale
     from .fishing import load_fishing_config,_run_sell_fish_sequence
@@ -446,7 +446,7 @@ def sale(lease,fish, *, count=None, raw=False):
         if not lease.ready() or win32gui.WindowFromPoint(tuple(point))!=lease.w["hwnd"]:return False
         region,scale=capture_plan(point,lease.rect)
         raw=screenshot_region(region)
-        return raw.size==tuple(region[2:]) and inspect_sale(raw,region,scale,point)[0] and lease.ready()
+        return raw is not None and raw.size==tuple(region[2:]) and inspect_sale(raw,region,scale,point)[0] and lease.ready()
     def click(point):
         ok=lease.click(point)
         if ok and tuple(point)==confirmed:
@@ -459,7 +459,7 @@ def sale(lease,fish, *, count=None, raw=False):
     from .profile_world import _close_chat
     actor=Actions(lease)
     try:
-        result=_run_sell_fish_sequence(cfg=cfg,fish_sell_count=count,sleep_interruptible=lease.wait,
+        result=_run_sell_fish_sequence(cfg=cfg,fish_sell_count=count,progress=progress,sleep_interruptible=lease.wait,
             should_continue=lease.ready,can_run=lease.ready,click_point=click,
             close_chat_fn=(lambda: _close_chat(actor)) if lease.cfg.get("_full_profile_runtime") else None,
             sale_route=lambda **kw:_replay_sale(lease,**kw),sell_confirmation_visible_cb=verify,
