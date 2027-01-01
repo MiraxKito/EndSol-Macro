@@ -3,97 +3,172 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0b13">
-  <meta name="description" content="EndSol Macro is an independent companion for Sol's RNG. Explore its customizable desktop panel, Discord notifications, Sol's Book and Sol's Sim.">
+  <meta name="theme-color" content="#09090b">
+  <meta name="description" content="EndSol Macro is an independent desktop companion for Sol's RNG. Download the Windows or Linux build, learn about the panel, and get started.">
   <meta property="og:title" content="EndSol Macro">
-  <meta property="og:description" content="Your companion for Sol's RNG. Track, explore and customize.">
+  <meta property="og:description" content="Desktop companion for Sol's RNG. Windows and Linux downloads, panel reference and setup.">
   <meta property="og:image" content="https://miraxkito.github.io/EndSol-Macro/assets/dashboard.webp">
-  <title>EndSol Macro — Your companion for Sol's RNG</title>
+  <title>EndSol Macro</title>
   <link rel="icon" href="assets/logo.webp" type="image/webp">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
   <script src="site.js?v=3" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="top">
-    <div class="shell nav">
-      <a class="brand" href="#main"><img src="assets/logo.webp" width="38" height="38" alt=""><span>EndSol<span class="brand-accent"> Macro</span></span></a>
-      <nav aria-label="Main navigation">
-        <a href="#features">Features</a><a href="#gallery">Gallery</a><a href="#setup">Setup</a>
-        <a class="nav-github" href="https://github.com/MiraxKito/EndSol-Macro">GitHub <span aria-hidden="true">↗</span></a>
-      </nav>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="brand" href="#main">
+        <img src="assets/logo.webp" width="36" height="36" alt="">
+        <span>EndSol Macro</span>
+      </a>
+      <span class="masthead-context">Project home</span>
+      <div class="masthead-links">
+        <a href="https://github.com/MiraxKito/EndSol-Macro">GitHub <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://discord.gg/JxWAVRY8Xj">Discord <span aria-hidden="true">&#8599;</span></a>
+      </div>
     </div>
   </header>
-  <main id="main">
-    <section class="hero shell">
-      <div class="hero-copy">
-        <div class="eyebrow"><span class="pulse"></span> INDEPENDENT SOL'S RNG COMPANION</div>
-        <h1>Make every<br><span class="gradient">roll count.</span></h1>
-        <p>Meet EndSol Macro. A customizable desktop companion with biome and aura tracking, Discord alerts, an in-app encyclopedia, and tools for your Sol's RNG sessions.</p>
-        <div class="actions">
-          <a class="button primary" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg> Get EndSol</a>
-          <a class="button secondary" href="https://discord.gg/JxWAVRY8Xj">Join Discord <span aria-hidden="true">↗</span></a>
+
+  <div class="workspace">
+    <aside class="index">
+      <div class="index-inner">
+        <p class="index-heading">On this page</p>
+        <nav aria-label="Page contents">
+          <a href="#main">Overview</a>
+          <a href="#download">Downloads</a>
+          <a href="#features">Panel reference</a>
+          <a href="#gallery">Book &amp; Sim</a>
+          <a href="#setup">Setup</a>
+          <a href="#support">Community</a>
+        </nav>
+        <div class="index-note">
+          <p>Sol's RNG companion</p>
+          <span>Windows / Linux<br>English / Russian UI</span>
         </div>
-        <div class="meta"><span>Windows / Linux</span><span>English / Russian UI</span><span>Free for personal use</span></div>
       </div>
-      <figure class="hero-art">
-        <div class="orbit-lines" aria-hidden="true"></div>
-        <div class="frame dashboard">
-          <div class="frame-label"><span><i></i> ENDSOL DESKTOP</span><span>01 / OVERVIEW</span></div>
-          <a href="assets/dashboard.webp" aria-label="Open full dashboard screenshot"><img src="assets/dashboard.webp" alt="EndSol macro dashboard showing biome statistics and the Midnight panel theme" width="971" height="543"></a>
-          <div class="frame-foot">Actual EndSol interface <span>↗ View full image</span></div>
+    </aside>
+
+    <main id="main">
+      <section class="intro" aria-labelledby="title">
+        <p class="section-path">EndSol / Overview</p>
+        <h1 id="title">EndSol Macro</h1>
+        <p class="lead">A desktop companion for Sol's RNG.</p>
+        <p>Track auras and biomes, configure Discord notifications and in-game routines, and look up game data without leaving the EndSol panel.</p>
+      </section>
+
+      <section id="download" class="builds" aria-labelledby="download-title">
+        <div class="builds-heading">
+          <h2 id="download-title">Downloads</h2>
+          <a id="latest-release" href="https://github.com/MiraxKito/EndSol-Macro/releases/latest">Release notes <span aria-hidden="true">&#8599;</span></a>
         </div>
-        <div class="caption-chip"><span class="pulse"></span> AURA &amp; BIOME TRACKING</div>
+        <ul class="build-list">
+          <li class="build-row">
+            <div class="platform">
+              <svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true"><path fill="currentColor" d="M2 5l13-2v12H2zm15-2 13-2v14H17zM2 17h13v12L2 27zm15 0h13v14l-13-2z"/></svg>
+              <div><h3>Windows</h3><span>Desktop EXE &middot; WebView2</span></div>
+            </div>
+            <div class="build-version"><span class="field-label">Release</span><strong id="windows-version">Latest release</strong></div>
+            <a class="file-link" id="windows-link" href="https://github.com/MiraxKito/EndSol-Macro/releases/latest/download/EndSolMacro.exe"><span id="windows-label">Download EXE</span><span aria-hidden="true">&#8595;</span></a>
+          </li>
+          <li class="build-row">
+            <div class="platform platform-linux">
+              <svg viewBox="0 0 32 32" width="29" height="29" aria-hidden="true"><path d="m8 10 6 6-6 6m9 0h7M3 5h26v22H3z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="square" stroke-linejoin="round"/></svg>
+              <div><h3>Linux</h3><span>x86_64 AppImage &middot; X11 for live input</span></div>
+            </div>
+            <div class="build-version"><span class="field-label">Release</span><strong id="linux-version">Latest available release</strong><a class="checksum" id="linux-checksum" href="https://github.com/MiraxKito/EndSol-Macro/releases" hidden>SHA-256</a></div>
+            <a class="file-link" id="linux-link" href="https://github.com/MiraxKito/EndSol-Macro/releases"><span id="linux-label">Browse Linux releases</span><span aria-hidden="true">&#8595;</span></a>
+          </li>
+        </ul>
+        <p class="builds-foot">Free for personal use. Files are served directly from GitHub. <a href="https://github.com/MiraxKito/EndSol-Macro/releases">All releases and changelogs</a>.</p>
+      </section>
+
+      <figure class="dashboard screenshot">
+        <figcaption class="shot-title">
+          <span><span class="corner-mark" aria-hidden="true"></span> EndSol desktop / Midnight</span>
+          <a href="assets/dashboard.webp">Full image <span aria-hidden="true">&#8599;</span></a>
+        </figcaption>
+        <a class="image-link" href="assets/dashboard.webp" aria-label="Open full dashboard screenshot">
+          <img src="assets/dashboard.webp" alt="EndSol Macro desktop dashboard showing biome statistics in the Midnight theme" width="971" height="543" fetchpriority="high">
+        </a>
+        <p class="shot-note">Biome statistics and discovery history in the actual desktop panel.</p>
       </figure>
-    </section>
-    <section class="shell section" id="download" aria-labelledby="download-title">
-      <div class="section-head"><div><p class="eyebrow">01 / GET STARTED</p><h2 id="download-title">Download EndSol</h2></div><a class="text-link" href="https://github.com/MiraxKito/EndSol-Macro/releases">All releases &amp; changelogs ↗</a></div>
-      <div class="downloads">
-        <article class="frame download">
-          <div class="platform-icon"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 5l13-2v12H2zm15-2 13-2v14H17zM2 17h13v12L2 27zm15 0h13v14l-13-2z"/></svg></div>
-          <div class="download-copy"><div class="platform-line"><h3>Windows</h3><span class="tag available">AVAILABLE</span></div><p>Desktop EXE · WebView2</p><span class="version" id="windows-version">Latest release</span></div>
-          <a class="button primary download-link" id="windows-link" href="https://github.com/MiraxKito/EndSol-Macro/releases/latest/download/EndSolMacro.exe"><span id="windows-label">Download EXE</span> <span aria-hidden="true">↓</span></a>
+
+      <section class="manual-section" id="features" aria-labelledby="features-title">
+        <div class="heading-row"><h2 id="features-title">Panel reference</h2></div>
+        <dl class="reference">
+          <div class="reference-row"><dt>Biome &amp; aura tracking</dt><dd>Discovery statistics, rare events and configurable notification thresholds.</dd></div>
+          <div class="reference-row"><dt>Discord tools</dt><dd>Webhook alerts and optional owner-only remote status and controls.</dd></div>
+          <div class="reference-row"><dt>Routines</dt><dd>Fishing, crafting, quests and merchant tasks. Calibrate each routine in your own game window.</dd></div>
+          <div class="reference-row"><dt>Workspace</dt><dd>Choose a panel theme, customize preferences and save calibration presets for different window modes.</dd></div>
+          <div class="reference-row reference-more"><dt>Game data</dt><dd>Two dedicated areas for examining game information and testing roll setups, shown below.</dd></div>
+        </dl>
+      </section>
+
+      <section class="manual-section" id="gallery" aria-labelledby="gallery-title">
+        <h2 id="gallery-title">Sol's Book &amp; Sol's Sim</h2>
+        <article class="book-entry">
+          <div class="entry-intro">
+            <div><p class="entry-kind">Encyclopedia</p><h3>Sol's Book</h3></div>
+            <p>Look up auras, biomes, items, equipment, recipes, achievements and NPC information.</p>
+          </div>
+          <figure class="screenshot book-shot">
+            <a class="image-link" href="assets/book.webp" aria-label="Open full Sol's Book screenshot"><img src="assets/book.webp" alt="Sol's Book catalog in EndSol" width="1600" height="867" loading="lazy"></a>
+            <figcaption class="shot-note">Sol's Book &middot; <a href="assets/book.webp">Open full image <span aria-hidden="true">&#8599;</span></a></figcaption>
+          </figure>
         </article>
-        <article class="frame download">
-          <div class="platform-icon linux"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="m8 10 6 6-6 6m9 0h7M3 5h26v22H3z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-          <div class="download-copy"><div class="platform-line"><h3>Linux</h3><span class="tag available">AVAILABLE</span></div><p>x86_64 AppImage · X11 for live input</p><span class="version" id="linux-version">Latest available release</span> <a class="checksum" id="linux-checksum" href="https://github.com/MiraxKito/EndSol-Macro/releases" hidden>SHA-256</a></div>
-          <a class="button secondary download-link" id="linux-link" href="https://github.com/MiraxKito/EndSol-Macro/releases"><span id="linux-label">Browse Linux releases</span> <span aria-hidden="true">↓</span></a>
+        <article class="sim-entry">
+          <div class="sim-copy">
+            <p class="entry-kind">Simulator</p>
+            <h3>Sol's Sim</h3>
+            <p>Experiment with gear, luck and biomes in a separate roll simulator.</p>
+            <p class="small">Simulated rewards are not transferred to Roblox.</p>
+          </div>
+          <figure class="screenshot">
+            <a class="image-link" href="assets/sim.webp" aria-label="Open full Sol's Sim screenshot"><img src="assets/sim.webp" alt="Sol's Sim interface demonstrating aura rolls" width="1600" height="867" loading="lazy"></a>
+            <figcaption class="shot-note">Sol's Sim &middot; <a href="assets/sim.webp">Open full image <span aria-hidden="true">&#8599;</span></a></figcaption>
+          </figure>
         </article>
-      </div>
-      <p class="small release-note">Downloads come directly from the official GitHub releases. <a id="latest-release" href="https://github.com/MiraxKito/EndSol-Macro/releases/latest">Read the latest release notes ↗</a></p>
-    </section>
-    <section class="shell section" id="features" aria-labelledby="features-title">
-      <div class="section-head"><div><p class="eyebrow">02 / EXPLORE ENDSOL</p><h2 id="features-title">A panel made for the game.</h2></div><p class="section-desc">Configure the tools you need, with your own routes, presets and notification preferences.</p></div>
-      <div class="features">
-        <article class="frame feature"><div class="feature-num">01</div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg><h3>Biome &amp; aura tracking</h3><p>Track discoveries and rare events with customizable notification thresholds and statistics.</p></article>
-        <article class="frame feature"><div class="feature-num">02</div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H9l-5 4zm4 5h8m-8 3h5"/></svg><h3>Discord tools</h3><p>Set up webhook alerts and optional owner-only remote status and controls.</p></article>
-        <article class="frame feature"><div class="feature-num">03</div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l3 3h9m-18 9h6l3-3h9m-6-9v12"/></svg><h3>Configurable routines</h3><p>Manage fishing, crafting, quests and merchant routines with your own calibrations.</p></article>
-        <article class="frame feature"><div class="feature-num">04</div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h6a3 3 0 0 1 3 3 3 3 0 0 1 3-3h6v15h-6a3 3 0 0 0-3 2 3 3 0 0 0-3-2H3zm9 3v14"/></svg><h3>Sol's Book</h3><p>Browse auras, biomes, items, equipment, recipes, achievements and NPC information.</p></article>
-        <article class="frame feature"><div class="feature-num">05</div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5v8l-9 5-9-5V8zm0 9 9-4m-9 4L3 8m9 4v9"/></svg><h3>Sol's Sim</h3><p>Experiment with gear, luck and biomes in a separate roll simulator. No simulated rewards transfer to Roblox.</p></article>
-        <article class="frame feature"><div class="feature-num">06</div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16M8 4v6m8-1v6m-5 0v5"/></svg><h3>Your workspace</h3><p>Choose your panel theme, customize preferences, and save calibration presets for different window modes.</p></article>
-      </div>
-    </section>
-    <section class="shell section" id="gallery" aria-labelledby="gallery-title">
-      <div class="section-head"><div><p class="eyebrow">03 / IN THE PANEL</p><h2 id="gallery-title">More than a macro.</h2></div><p class="section-desc">Real screenshots from the EndSol project.</p></div>
-      <div class="gallery">
-        <article class="frame gallery-card"><a href="assets/book.webp" aria-label="Open full Sol's Book screenshot"><img src="assets/book.webp" alt="Sol's Book catalog in EndSol" width="1600" height="867" loading="lazy"></a><div class="gallery-content"><h3>Sol's Book</h3><span>Explore the catalog ↗</span></div></article>
-        <article class="frame gallery-card"><a href="assets/sim.webp" aria-label="Open full Sol's Sim screenshot"><img src="assets/sim.webp" alt="Sol's Sim interface demonstrating aura rolls" width="1600" height="867" loading="lazy"></a><div class="gallery-content"><h3>Sol's Sim</h3><span>Experiment with rolls ↗</span></div></article>
-      </div>
-    </section>
-    <section class="shell section" id="setup" aria-labelledby="setup-title">
-      <div class="section-head"><div><p class="eyebrow">04 / FIRST SESSION</p><h2 id="setup-title">Get set up in four steps.</h2></div><a class="text-link" href="https://github.com/MiraxKito/EndSol-Macro#readme">Full setup guide ↗</a></div>
-      <ol class="steps">
-        <li><span>01</span><div><h3>Download EndSol</h3><p>Choose the appropriate build above. Windows needs <a href="https://developer.microsoft.com/microsoft-edge/webview2/">WebView2</a>.</p></div></li>
-        <li><span>02</span><div><h3>Open Sol's RNG</h3><p>Use Roblox Player with the game UI in English for text recognition.</p></div></li>
-        <li><span>03</span><div><h3>Apply your calibration</h3><p>Choose the preset matching your window mode and scaling, or set your own points in Macro Calibrations.</p></div></li>
-        <li><span>04</span><div><h3>Start with one feature</h3><p>Enable the options you need and test them. Use <kbd>F1</kbd> / <kbd>F2</kbd> to start and stop on Windows.</p></div></li>
-      </ol>
-      <aside class="notice"><div class="notice-icon" aria-hidden="true">i</div><div><strong>Independent project</strong><p>EndSol is not affiliated with Roblox or Sol's Studio. Check the game and platform rules before using automation. Download from the official repository and keep your security protections enabled.</p></div></aside>
-    </section>
-    <section class="shell section support" id="support">
-      <div class="frame support-panel"><div><p class="eyebrow">05 / COMMUNITY</p><h2>Built with feedback.</h2><p>Have an issue, a working calibration, or an idea for EndSol? Join the community or open a GitHub discussion.</p></div><div class="actions"><a class="button primary" href="https://discord.gg/JxWAVRY8Xj">Discord ↗</a><a class="button secondary" href="https://github.com/MiraxKito/EndSol-Macro/issues">Report a bug ↗</a><a class="button secondary" href="https://github.com/MiraxKito/EndSol-Macro/discussions">Discussions ↗</a></div></div>
-    </section>
-  </main>
-  <footer class="shell footer"><div><a class="brand" href="#main"><img src="assets/logo.webp" width="32" height="32" alt=""><span>EndSol Macro</span></a><p>Based on <a href="https://github.com/xVapure/Noteab-Macro">Noteab-Macro</a> by xVapure. Thanks to everyone who contributes and tests.</p><p>© 2026–<span id="site-year">2027</span> MiraxKito.</p></div><div class="footer-links"><a href="https://github.com/MiraxKito/EndSol-Macro">Source code</a><a href="https://github.com/MiraxKito/EndSol-Macro/blob/main/LICENSE.txt">License</a><a href="https://boosty.to/eds_mirax/donate">Support development</a></div></footer>
+      </section>
+
+      <section class="manual-section" id="setup" aria-labelledby="setup-title">
+        <div class="heading-row">
+          <h2 id="setup-title">First session</h2>
+          <a href="https://github.com/MiraxKito/EndSol-Macro#readme">Full setup guide <span aria-hidden="true">&#8599;</span></a>
+        </div>
+        <ol class="steps">
+          <li><div><h3>Install EndSol</h3><p>Choose the appropriate build above. Windows needs <a href="https://developer.microsoft.com/microsoft-edge/webview2/">WebView2</a>.</p></div></li>
+          <li><div><h3>Open Sol's RNG</h3><p>Use Roblox Player with the game UI in English for text recognition.</p></div></li>
+          <li><div><h3>Set your calibration</h3><p>Select the preset for your window mode and scaling, or set your own points in Macro Calibrations.</p></div></li>
+          <li><div><h3>Test one feature</h3><p>Enable the options you need and test them. Use <kbd>F1</kbd> / <kbd>F2</kbd> to start and stop on Windows.</p></div></li>
+        </ol>
+        <aside class="notice">
+          <strong>Independent project</strong>
+          <p>EndSol is not affiliated with Roblox or Sol's Studio. Check the game and platform rules before using automation. Download from the official repository and keep your security protections enabled.</p>
+        </aside>
+      </section>
+
+      <section class="manual-section community" id="support" aria-labelledby="support-title">
+        <h2 id="support-title">Community</h2>
+        <p>Report an issue, share a working calibration or discuss suggestions for EndSol.</p>
+        <ul class="community-links">
+          <li><a href="https://discord.gg/JxWAVRY8Xj">Discord <span aria-hidden="true">&#8599;</span></a><span>Community and support</span></li>
+          <li><a href="https://github.com/MiraxKito/EndSol-Macro/issues">GitHub issues <span aria-hidden="true">&#8599;</span></a><span>Bug reports</span></li>
+          <li><a href="https://github.com/MiraxKito/EndSol-Macro/discussions">Discussions <span aria-hidden="true">&#8599;</span></a><span>Ideas and feedback</span></li>
+        </ul>
+      </section>
+
+      <footer class="footer">
+        <div>
+          <p>Based on <a href="https://github.com/xVapure/Noteab-Macro">Noteab-Macro</a> by xVapure. Thanks to everyone who contributes and tests.</p>
+          <p>&copy; 2026&ndash;<span id="site-year">2027</span> MiraxKito.</p>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/MiraxKito/EndSol-Macro">Source code</a>
+          <a href="https://github.com/MiraxKito/EndSol-Macro/blob/main/LICENSE.txt">License</a>
+          <a href="https://boosty.to/eds_mirax/donate">Support development</a>
+        </div>
+      </footer>
+    </main>
+  </div>
 </body>
 </html>
