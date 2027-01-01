@@ -89,3 +89,113 @@ const siteYear = document.getElementById('site-year');
 if (siteYear) siteYear.textContent = Math.max(2027, new Date().getFullYear());
 
 refreshDownloads();
+
+function initializeNavigation() {
+  const nav = document.querySelector(".index nav");
+  const index = document.querySelector(".index");
+  const masthead = document.querySelector(".masthead");
+  if (!nav || !index || !masthead) return;
+
+  const entries = Array.from(nav.querySelectorAll('a[href^="#"]'), link => ({
+    link,
+    anchor: document.getElementById(link.hash.slice(1))
+  })).filter(entry => entry.anchor);
+  if (!entries.length) return;
+
+  let current = null;
+  let frame = 0;
+  let chosen = null;
+
+  function activate(entry) {
+    if (current === entry) return;
+    current = entry;
+    for (const item of entries) {
+      if (item === entry) item.link.setAttribute("aria-current", "location");
+      else item.link.removeAttribute("aria-current");
+    }
+
+    // Reveal the active item in the mobile horizontal index without moving the page.
+    const box = nav.getBoundingClientRect();
+    const item = entry.link.getBoundingClientRect();
+    if (item.left < box.left) nav.scrollLeft -= box.left - item.left;
+    else if (item.right > box.right) nav.scrollLeft += item.right - box.right;
+  }
+
+  function update() {
+    frame = 0;
+    const root = document.documentElement;
+    const y = window.scrollY;
+
+    // At the bottom a short section can share the same final scroll position as
+    // its neighbor. Keep the explicitly chosen anchor until the reader scrolls.
+    if (chosen && Math.abs(y - chosen.y) <= 2) {
+      activate(chosen.entry);
+      return;
+    }
+    chosen = null;
+
+    const topLine = parseFloat(getComputedStyle(root).scrollPaddingTop) + 8;
+    const maxY = Math.max(0, root.scrollHeight - window.innerHeight);
+    // Near the document end, let the activation line move down the visible
+    // viewport. Short final sections can become active before reaching the top.
+    const tailRange = Math.max(1, Math.min(window.innerHeight * 0.65, maxY));
+    const tailProgress = Math.max(0, Math.min(1, 1 - (maxY - y) / tailRange));
+    const activationLine = topLine + Math.max(0, window.innerHeight - 32 - topLine) * tailProgress;
+    let entry = entries[0];
+    for (const item of entries) {
+      if (item.anchor.getBoundingClientRect().top <= activationLine) entry = item;
+      else break;
+    }
+    if (maxY > 0 && maxY - y <= 2) entry = entries[entries.length - 1];
+    activate(entry);
+  }
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update);
+  }
+
+  function measure() {
+    const root = document.documentElement;
+    root.style.setProperty("--masthead-height", Math.ceil(masthead.getBoundingClientRect().height) + "px");
+    const indexHeight = getComputedStyle(index).position === "sticky"
+      ? Math.ceil(index.getBoundingClientRect().height) : 0;
+    root.style.setProperty("--index-height", indexHeight + "px");
+    schedule();
+  }
+
+  function selectAnchor(entry) {
+    activate(entry);
+    // Native fragment navigation preserves browser Back/Forward and focus.
+    // The following frame runs after its final scroll position is available.
+    requestAnimationFrame(() => {
+      chosen = { entry, y: window.scrollY };
+      activate(entry);
+    });
+  }
+
+  nav.addEventListener("click", event => {
+    const link = event.target.closest("a");
+    const entry = entries.find(item => item.link === link);
+    if (entry && event.button === 0 && !event.ctrlKey && !event.metaKey &&
+        !event.shiftKey && !event.altKey && !event.defaultPrevented) selectAnchor(entry);
+  });
+
+  function selectHash() {
+    const entry = entries.find(item => item.link.hash === location.hash);
+    if (entry) selectAnchor(entry);
+    else { chosen = null; schedule(); }
+  }
+
+  window.addEventListener("scroll", schedule, { passive: true });
+  window.addEventListener("hashchange", selectHash);
+  window.addEventListener("resize", measure, { passive: true });
+  if ("ResizeObserver" in window) {
+    const observer = new ResizeObserver(measure);
+    observer.observe(masthead);
+    observer.observe(index.querySelector("nav"));
+  }
+  measure();
+  if (location.hash) selectHash();
+}
+
+initializeNavigation();
