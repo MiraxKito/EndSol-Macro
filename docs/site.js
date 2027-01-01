@@ -83,4 +83,9 @@ async function refreshDownloads() {
   }
 }
 
+
+
+const siteYear = document.getElementById('site-year');
+if (siteYear) siteYear.textContent = Math.max(2027, new Date().getFullYear());
+
 refreshDownloads();
